@@ -13,7 +13,7 @@
 ## FAQ
 
 **Does it cache the admin panel or authenticated API requests?**
-No. By default only reads through `cms`, and the pages that contain them, are cached. Admin, `/api` and GraphQL are untouched. The opt-in [`read.http`](without-the-reader.md#cdn-caching-for-rest) caches anonymous REST reads on a separate route, never `/api` itself.
+No. By default only reads through `cms`, and the pages that contain them, are cached. Admin, `/api` and `/api/graphql` are untouched. The opt-in [`read.http`](without-the-reader.md#cdn-caching-for-rest) caches anonymous REST reads and GraphQL queries on a separate route, never `/api` itself.
 
 **Do I have to replace my `payload.find()` calls with `cms`?**
 No. Turn on [`read.tag`](without-the-reader.md#tag-plain-local-api-reads) and keep them inside `"use cache"`, with `overrideAccess: false` for anything access-controlled. `cms` remains the safer default for new code: it reads as the public, handles draft mode and works without Cache Components.
@@ -31,7 +31,7 @@ Yes. Give each its own `namespace` so their tags don't collide.
 Typically 5–15. A publish or unpublish of a document with many indexed fields can send 30–60. Next.js sends them in one platform call.
 
 **What about GraphQL on the frontend?**
-GraphQL queries over HTTP aren't cached or tagged: Payload serves GraphQL over POST, which CDNs don't cache. For server-rendered pages, use the reader or plain Local API reads with [`read.tag`](without-the-reader.md#tag-plain-local-api-reads). For client-side fetching that should be cached at the CDN, use the [public REST route](without-the-reader.md#cdn-caching-for-rest).
+Payload's `/api/graphql` takes POST, which CDNs don't cache. Mount the [public route](without-the-reader.md#graphql) with `graphql: GRAPHQL_POST` and send queries over GET to `/public-api/graphql`: they're cached at the CDN and purged by tag like REST reads, for collections and globals with `read.http`. For server-rendered pages, the reader or plain Local API reads with [`read.tag`](without-the-reader.md#tag-plain-local-api-reads) are simpler.
 
 **Is it safe to cache with `access: 'override'`?**
 Only if everything those reads can return is meant to be public. With `'public'` (the default), the cache can never contain more than an anonymous visitor may read.

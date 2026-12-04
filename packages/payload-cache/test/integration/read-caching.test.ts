@@ -17,6 +17,7 @@ import { createPublicApiRoute } from '../../src/next/public-api.js'
 import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
 import { setNextEnvForTests } from '../../src/plugin/next-env.js'
 import { dbKind } from '../fixtures/config.js'
+import { graphqlHandler } from '../fixtures/graphql.js'
 import { startPayload } from '../fixtures/payload.js'
 
 const tg = createTagger()
@@ -71,6 +72,57 @@ describe('read caching off by default', () => {
     work = { kind: 'cache-scope' }
     await t.payload.find({ collection: 'posts', overrideAccess: false })
     expect(tagged).toEqual([])
+  })
+})
+
+describe('access control warning', () => {
+  let t: TestPayload
+  beforeAll(async () => {
+    fakeNext()
+    work = { kind: 'none' } // beforeEach has not run yet: don't inherit the last test's scope
+    t = await startPayload('reads_access', {
+      collections: { users: { read: { localApi: true } } },
+      read: { tag: true },
+    })
+    await t.reset()
+    await seedPost(t.payload, 'hello')
+  })
+  afterAll(async () => t?.destroy())
+
+  const accessWarnings = (spy: ReturnType<typeof vi.spyOn>) =>
+    spy.mock.calls.filter((c: any[]) => String(c[0]).includes('overrideAccess: true'))
+
+  test('Given a collection anonymous visitors may only partly read, when a cache scope reads it with overrideAccess: true, then a warning says so once', async () => {
+    const warn = vi.spyOn(t.payload.logger, 'warn')
+    work = { kind: 'cache-scope' }
+    // Explicit: Payload 3 defaults to overrideAccess: true, Payload 4 to false.
+    await t.payload.find({ collection: 'posts', overrideAccess: true })
+    await t.payload.find({ collection: 'posts', overrideAccess: true })
+    const warnings = accessWarnings(warn)
+    expect(warnings).toHaveLength(1)
+    expect(String(warnings[0]![0])).toContain("skips posts's read access")
+    warn.mockRestore()
+  })
+
+  test('Given overrideAccess: false, or a collection anyone may read, when a cache scope reads it, then there is no warning', async () => {
+    const warn = vi.spyOn(t.payload.logger, 'warn')
+    work = { kind: 'cache-scope' }
+    await t.payload.find({ collection: 'categories', overrideAccess: false })
+    await t.payload.find({ collection: 'authors', overrideAccess: true })
+    await t.payload.findGlobal({ overrideAccess: true, slug: 'header' })
+    expect(accessWarnings(warn)).toHaveLength(0)
+    warn.mockRestore()
+  })
+
+  test('Given read.localApi, when a page render caches a read with overrideAccess: true, then the same warning applies', async () => {
+    const warn = vi.spyOn(t.payload.logger, 'warn')
+    work = { kind: 'render', route: '/(frontend)/page' }
+    await t.payload.find({ collection: 'users', overrideAccess: true })
+    expect(unstableCalls).toHaveLength(1)
+    const warnings = accessWarnings(warn)
+    expect(warnings).toHaveLength(1)
+    expect(String(warnings[0]![0])).toContain("skips users's read access")
+    warn.mockRestore()
   })
 })
 
@@ -171,6 +223,7 @@ describe('read.http: createPublicApiRoute', () => {
     const tags = (res.headers.get('Cache-Tag') ?? '').split(',')
     expect(tags).toContain(tg.all())
     expect(tags.some((x) => x.startsWith(`${tg.base}:v:posts:slug=`))).toBe(true)
+    expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
   })
 
   test('Given credentials on the request, when the route answers, then they are ignored and drafts stay hidden', async () => {
@@ -179,10 +232,31 @@ describe('read.http: createPublicApiRoute', () => {
     expect(body.docs.map((d: any) => d.slug)).toEqual(['hello'])
   })
 
-  test('Given draft=true, when the route answers, then the response is not cacheable', async () => {
+  test('Given draft=true, when the route answers, then it is refused and not cacheable', async () => {
     const res = await call('posts?draft=true&depth=0')
+    expect(res.status).toBe(400)
     expect(res.headers.get('CDN-Cache-Control')).toBeNull()
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+  })
+
+  test('Given query parameters beyond the limits, when the route answers, then it refuses them with 400 before reading', async () => {
+    for (const query of ['nocache=123', 'depth=3', 'depth=x', 'limit=101', 'limit=0', 'pagination=false', 'trash=true']) {
+      const res = await call(`posts?${query}`)
+      expect(res.status, query).toBe(400)
+      expect(res.headers.get('X-Payload-Cache'), query).toBe('skipped; status 400')
+    }
+    for (const query of ['depth=2&limit=100&page=1&sort=-title', 'where[slug][equals]=hello&select[title]=true&locale=en']) {
+      expect((await call(`posts?${query}`)).status, query).toBe(200)
+    }
+  })
+
+  test('Given custom limits and parameters, when the route answers, then they apply', async () => {
+    const custom = createPublicApiRoute({ config: t.payload.config, maxDepth: 3, maxLimit: 5, params: ['depth', 'limit', 'trash'], payloadInstanceCacheKey: t.key })
+    const get = (q: string) => custom(new Request(`http://localhost/public-api/posts?${q}`), { params: { slug: ['posts'] } })
+    expect((await get('depth=3')).status).toBe(200)
+    expect((await get('limit=6')).status).toBe(400)
+    expect((await get('trash=true')).status).toBe(200)
+    expect((await get('sort=title')).status).toBe(400)
   })
 
   test('Given a collection without read.http, when it is requested, then the route answers 404', async () => {
@@ -204,6 +278,125 @@ describe('read.http: createPublicApiRoute', () => {
     const res = await call(dbKind === 'mongo' ? 'posts/0123456789abcdef01234567' : 'posts/999999')
     expect(res.status).toBe(404)
     expect(res.headers.get('CDN-Cache-Control')).toBeNull()
+    expect(res.headers.get('X-Payload-Cache')).toBe('skipped; status 404')
+  })
+})
+
+describe('read.http: responses with too many tags', () => {
+  test('Given a REST list of many documents, when the route answers, then the read itself collapses to collection tags and stays cacheable', async () => {
+    fakeNext()
+    work = { kind: 'none' }
+    const t = await startPayload('reads_http_many', { read: { http: true } })
+    try {
+      await t.reset()
+      for (let i = 0; i < 150; i++) {
+        await t.payload.create({ collection: 'posts', context: { payloadCache: false }, data: { _status: 'published', slug: `p-${i}`, title: `P ${i}` }, locale: 'en', overrideAccess: true })
+      }
+      const GET = createPublicApiRoute({ config: t.payload.config, graphql: graphqlHandler(t.key), maxLimit: 200, payloadInstanceCacheKey: t.key })
+      const rest = await GET(new Request('http://localhost/public-api/posts?limit=150&depth=0'), { params: { slug: ['posts'] } })
+      expect(rest.status).toBe(200)
+      expect((await rest.json()).docs).toHaveLength(150)
+      expect(rest.headers.get('X-Payload-Cache')).toBe('cacheable')
+      const restTags = rest.headers.get('Cache-Tag')!.split(',')
+      expect(restTags).toContain(tg.collection('posts'))
+      expect(restTags.some((x) => x.startsWith(`${tg.base}:d:`))).toBe(false)
+
+      // Six reads of 25 documents each stay under the per-read budget, but not under 128 together.
+      const page = (n: number) => `p${n}: Posts(limit: 25, page: ${n}, sort: "slug") { docs { slug } }`
+      const query = `{ ${[1, 2, 3, 4, 5, 6].map(page).join(' ')} }`
+      const res = await GET(new Request(`http://localhost/public-api/graphql?query=${encodeURIComponent(query)}`), { params: { slug: ['graphql'] } })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('X-Payload-Cache')).toBe('cacheable; collapsed to collection tags')
+      const tags = res.headers.get('Cache-Tag')!.split(',')
+      expect(tags.length).toBeLessThanOrEqual(128)
+      expect(tags).toEqual(expect.arrayContaining([tg.all(), tg.collection('posts'), tg.scope('posts')]))
+      expect(tags.some((x) => x.startsWith(`${tg.base}:d:`))).toBe(false)
+      // Any post write purges it.
+      t.transport.clear()
+      const one = await t.payload.find({ collection: 'posts', limit: 1, overrideAccess: true })
+      await t.payload.update({ collection: 'posts', data: { title: 'changed' }, id: one.docs[0]!.id, overrideAccess: true })
+      await waitForInvalidations()
+      expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
+    } finally {
+      await t.destroy()
+    }
+  })
+})
+
+describe('read.http: GraphQL over GET', () => {
+  let t: TestPayload
+  let GET: ReturnType<typeof createPublicApiRoute>
+  let authorId: number | string
+  const gql = (query: string, extra = '') =>
+    GET(new Request(`http://localhost/public-api/graphql?query=${encodeURIComponent(query)}${extra}`), { params: { slug: ['graphql'] } })
+
+  beforeAll(async () => {
+    fakeNext()
+    t = await startPayload('reads_graphql', {
+      collections: { authors: { read: { http: true } }, posts: { read: { http: true } } },
+      globals: { settings: { read: { http: true } } },
+    })
+    await t.reset()
+    const author = await t.payload.create({ collection: 'authors', data: { name: 'Ada', slug: 'ada' }, overrideAccess: true })
+    authorId = author.id
+    await t.payload.create({ collection: 'posts', data: { _status: 'published', author: author.id, slug: 'hello', title: 'Hello' }, locale: 'en', overrideAccess: true })
+    await seedPost(t.payload, 'secret', 'draft')
+    GET = createPublicApiRoute({ config: t.payload.config, graphql: graphqlHandler(t.key), payloadInstanceCacheKey: t.key })
+  })
+  afterAll(async () => t?.destroy())
+
+  test('Given a query of opted-in collections, when it is sent over GET, then the response is cacheable and an edit to a related document purges it', async () => {
+    const res = await gql('{ Posts(where: { slug: { equals: "hello" } }) { docs { title author { name } } } }')
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.data.Posts.docs).toEqual([{ author: { name: 'Ada' }, title: 'Hello' }])
+    expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
+    const tags = res.headers.get('Cache-Tag')!.split(',')
+    expect(tags.some((x) => x.startsWith(`${tg.base}:v:posts:slug=`))).toBe(true)
+    t.transport.clear()
+    await t.payload.update({ collection: 'authors', data: { name: 'Ada L.' }, id: authorId, overrideAccess: true })
+    await waitForInvalidations()
+    expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
+  })
+
+  test('Given anonymous access rules, when posts are queried, then drafts stay hidden', async () => {
+    const body = await (await gql('{ Posts { docs { slug } } }')).json()
+    expect(body.data.Posts.docs.map((d: any) => d.slug)).toEqual(['hello'])
+  })
+
+  test('Given an opted-in global, when it is queried, then it is cacheable with its global tag', async () => {
+    const res = await gql('{ Setting { siteName } }')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Tag')?.split(',')).toContain(tg.global('settings'))
+  })
+
+  test('Given a query that also reads a collection without read.http, when it is sent, then the response is not cached and says why', async () => {
+    const res = await gql('{ Categories { docs { title } } }')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Tag')).toBeNull()
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(res.headers.get('X-Payload-Cache')).toBe('skipped; collection categories has no read.http')
+  })
+
+  test('Given a mutation over GET, when it is sent, then it is refused and nothing is written', async () => {
+    const res = await gql('mutation { createAuthor(data: { name: "Mallory", slug: "mallory" }) { id } }')
+    expect(res.status).not.toBe(200)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    const found = await t.payload.find({ collection: 'authors', overrideAccess: true, where: { slug: { equals: 'mallory' } } })
+    expect(found.totalDocs).toBe(0)
+  })
+
+  test('Given an invalid query or extra parameters, when they are sent, then the response is not cacheable', async () => {
+    const invalid = await gql('{ Posts { docs { nope } } }')
+    expect(invalid.headers.get('Cache-Control')).toBe('private, no-store')
+    expect((await gql('{ Posts { docs { slug } } }', '&nocache=1')).status).toBe(400)
+    expect((await gql('{ Posts { docs { slug } } }', '&variables=notjson')).status).toBe(400)
+  })
+
+  test('Given a route without the graphql option, when /graphql is requested, then it answers 404', async () => {
+    const plain = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+    const res = await plain(new Request('http://localhost/public-api/graphql?query=%7B__typename%7D'), { params: { slug: ['graphql'] } })
+    expect(res.status).toBe(404)
   })
 })
 

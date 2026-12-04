@@ -2,6 +2,8 @@ import type { PayloadCacheOptions, ResolvedSharedOptions } from '../core/options
 import type { InvalidationBatch } from '../core/types.js'
 
 import { envFlag, SHARED_OPTIONS_KEY } from '../core/options.js'
+import { coarseTags } from '../core/read-tags.js'
+import { MAX_TAGS_PER_READ } from '../core/tags.js'
 import { getSchemaIndex } from '../core/schema.js'
 import { nextTransport } from '../transports/next.js'
 import { JOB_TASK_SLUG } from './dispatcher.js'
@@ -63,9 +65,11 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
     const reads = new ReadCaching(runtime, options)
 
     const shared: ResolvedSharedOptions & {
+      coarseTags: (config: any, tags: ReadonlySet<string>) => string[]
       readOptions: ReadCaching['readOptions']
       runtime: () => CacheRuntime
     } = {
+      coarseTags: (config, tags) => coarseTags(runtime.tagger, getSchemaIndex(config).collections.keys(), tags),
       debug: options.debug ?? envFlag('PAYLOAD_CACHE_DEBUG'),
       enabled,
       localeTags: options.localeTags ?? Boolean(incoming.localization),
@@ -156,12 +160,24 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
         handler: async (req: any) => {
           if (!(await canPurge(req))) return Response.json({ error: 'Forbidden' }, { status: 403 })
           const index = getSchemaIndex(req.payload.config)
+          const collections = [...index.collections.keys()].filter((s) => runtime.collectionOptions(s))
+          const globals = [...index.globals.keys()].filter((s) => runtime.globalOptions(s))
+          // Which opt-in read modes apply where, as resolved (plugin-wide `read` plus overrides).
+          const modes = (kind: 'collection' | 'global', slugs: string[]) =>
+            Object.fromEntries(
+              slugs.flatMap((slug) => {
+                const r = reads.readOptions(kind, slug)
+                if (!r || !(r.tag || r.http || r.localApi)) return []
+                return [[slug, { http: r.http ? { maxAge: r.http.maxAge, staleWhileRevalidate: r.http.staleWhileRevalidate } : false, localApi: r.localApi ?? false, tag: r.tag }]]
+              }),
+            )
           return Response.json({
-            collections: [...index.collections.keys()].filter((s) => runtime.collectionOptions(s)),
-            globals: [...index.globals.keys()].filter((s) => runtime.globalOptions(s)),
+            collections,
+            globals,
             localeTags: shared.localeTags,
             namespace: shared.namespace ?? null,
             prefix: shared.prefix,
+            read: { collections: modes('collection', collections), globals: modes('global', globals) },
             transport: runtime.dispatcher(req.payload).transportName,
           })
         },
@@ -234,6 +250,9 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
   return Object.assign(plugin, { order: 1000, slug: PLUGIN_SLUG })
 }
 
+/** The largest effective `read.tagBudget`: the per-read tag cap minus room for query tags. */
+const MAX_TAG_BUDGET = MAX_TAGS_PER_READ - 16
+
 function preflight(payload: any, runtime: CacheRuntime, options: PayloadCacheOptions) {
   const log = runtime.log(payload)
   try {
@@ -249,6 +268,10 @@ function preflight(payload: any, runtime: CacheRuntime, options: PayloadCacheOpt
     }
     for (const slug of Object.keys(options.globals ?? {})) {
       if (!index.globals.has(slug)) log.warn(`option globals.${slug} does not match any global`)
+    }
+    const budget = options.read?.tagBudget
+    if (budget !== undefined && budget > MAX_TAG_BUDGET) {
+      log.warn(`read.tagBudget is ${budget}, but one read carries at most ${MAX_TAG_BUDGET} document tags (${MAX_TAGS_PER_READ} tags in all); ${MAX_TAG_BUDGET} applies`)
     }
     if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'development' && !options.namespace) {
       // Hobby teams share one Runtime Cache across projects.

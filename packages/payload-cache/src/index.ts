@@ -11,6 +11,7 @@ export { waitForInvalidations, JOB_TASK_SLUG } from './plugin/dispatcher.js'
 
 export type {
   CollectionCacheOptions,
+  GlobalCacheOptions,
   HttpCacheOptions,
   LocalApiCacheOptions,
   PayloadCacheOptions,

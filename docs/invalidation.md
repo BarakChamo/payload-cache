@@ -124,7 +124,7 @@ Bodies: `{ "all": true }`, `{ "collection": "…", "id"?: … }`, `{ "global": "
   ```
 
 - Cross-origin browser requests are rejected (CSRF protection).
-- `GET /api/payload-cache/status` returns the tracked collections and globals, prefix, namespace and transport.
+- `GET /api/payload-cache/status` returns the tracked collections and globals, prefix, namespace, transport, and the read modes (`tag`, `http`, `localApi`) that apply to each collection and global.
 - Hide the panel with `admin: { panel: false }`; the endpoints stay.
 
 ## Profiles
