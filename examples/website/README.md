@@ -30,7 +30,7 @@ needs a replica set for transactions.
 
 | File | What it shows |
 |---|---|
-| `src/payload.config.ts` | `payloadCache()` plugin with defaults; SQLite, Postgres or MongoDB from `DATABASE_URI` / `DATABASE_URL`; webhook fallback for scripts |
+| `src/payload.config.ts` | `payloadCache()` plugin; SQLite, Postgres or MongoDB from `DATABASE_URI` / `DATABASE_URL`; webhook fallback for scripts; opt-in `read: { tag, http }` for posts, authors, categories and the header |
 | `src/app/(frontend)/api/payload-cache/route.ts` | `createRevalidateRoute`: receives invalidations from writes made outside a request |
 | `src/lib/cms.ts` | `createCache({ config })`: the one reader you import everywhere |
 | `src/lib/queries.ts` | `'use cache'` + `cacheLife('max')` data functions; `getHeader` uses `'use cache: remote'` (with notes on when to prefer it) |
@@ -39,6 +39,9 @@ needs a replica set for transactions.
 | `src/app/(frontend)/posts/[slug]/actions.ts` | Server Action writing with `context: { payloadCache: { immediate: true } }` (read-your-own-writes) |
 | `src/app/(frontend)/api/preview/route.ts` | draft mode for logged-in editors; drafts are never stored in the cache |
 | `src/collections/Posts.ts` | drafts, trash, public read access (`_status: published`) and the admin preview link |
+| `src/app/(frontend)/plain/page.tsx` | the home page with plain `payload.find`, `count` and `findGlobal` in `'use cache'`, tagged by `read.tag` instead of `cms` |
+| `src/app/(frontend)/plain/[slug]/page.tsx` | a post page with plain `payload.find`, tagged by `read.tag` |
+| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads with CDN cache headers and tags (`read.http`) |
 | `next.config.mjs` | `cacheComponents: true`, `partialPrefetching: false` (see the comment), no `serverExternalPackages` |
 
 Each cached component renders `<small data-rendered-at="…" data-marker="…">`: the time it last
@@ -57,6 +60,11 @@ Try it:
 5. Save a draft, then use "Preview" in the admin: you see the draft, visitors still see the
    published post.
 6. Click "Like" on a post: the response already shows the new count.
+7. Open `/plain` and `/plain/<slug>`: the same pages with plain Local API calls. Every step above
+   refreshes them the same way.
+8. Open `/public-api/posts?where[slug][equals]=hello-world`: the REST answer for a visitor, with
+   `CDN-Cache-Control` and `Cache-Tag` headers (on Vercel, `Vercel-CDN-Cache-Control` and
+   `Vercel-Cache-Tag`, which the CDN uses and removes).
 
 ## Deploy to Vercel
 

@@ -41,6 +41,12 @@ tarball), `--only scenarios|q5`.
    - edit the header global: every page updates;
    - draft mode via `/api/preview` shows the draft; visitors keep the published, cached page;
    - Server Action with `immediate: true`: its response and the next GET show the new value.
+   - `/plain` and `/plain/[slug]`: the same pages with plain `payload.find`, `count` and
+     `findGlobal` (`read.tag` in the website example, the experimental `read.localApi` in the
+     other). They go through the same checks: cached, edits, publish, unpublish, trash, restore,
+     delete and the header.
+   - `/public-api` (`createPublicApiRoute`, `read.http`, both examples): CDN headers and tags,
+     credentials ignored, 404 for collections without `read.http`, fresh after edits and deletes.
    Edits are stale-while-revalidate (`'max'`), so those checks poll (bounded, 15 s) and record
    how many requests it took; take-downs and immediate writes must be fresh on the first request.
 4. The Q5 race hammer (`q5.ts`): edit -> fetch cycles with concurrent readers, as single edits and

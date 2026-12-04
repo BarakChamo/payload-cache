@@ -513,9 +513,7 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
           // Lexical can link/embed any collection; be conservative.
           targets.push(...index.collections.keys())
         } else if (info.kind === 'join') {
-          const field = findField(entity.fields, info.path)
-          const c = field?.collection
-          targets.push(...(Array.isArray(c) ? c : c ? [c] : []))
+          targets.push(...joinTargets(entity, info.path))
         }
         for (const t of targets) {
           if (!index.collections.has(t)) continue
@@ -530,7 +528,37 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
     }
     frontier = next
   }
-  return [...tags].slice(0, MAX_TAGS_PER_READ)
+  // Join fields return the joined documents' IDs even where population stops (depth 0, or the
+  // last level), so the entities on the unexpanded frontier depend on their joins' membership.
+  for (const entity of frontier) {
+    for (const info of entity.paths.values()) {
+      if (info.kind !== 'join') continue
+      for (const t of joinTargets(entity, info.path)) {
+        if (index.collections.has(t)) tags.add(tagger.collection(t))
+      }
+    }
+  }
+  // Relationships can still point at a document that is gone from public view (trashed); its
+  // permanent deletion only sends existence tags, so every collection the read covers needs one.
+  const covered = [...index.collections.keys()].filter((c) => tags.has(tagger.collection(c)) || tags.has(tagger.scope(c)))
+  for (const slug of covered) tags.add(tagger.existence(slug))
+  if (tags.size <= MAX_TAGS_PER_READ) return [...tags]
+  // Too many: drop the query refinements (value, field, membership tags) in favour of
+  // collection tags, which every visible change to that collection invalidates.
+  const coarse = new Set<string>([tagger.all()])
+  if (op.kind !== 'findGlobal') coarse.add(tagger.collection(op.collection))
+  for (const t of tags) if (t.startsWith(`${tagger.base}:d:`) || t.startsWith(`${tagger.base}:g:`) || t.startsWith(`${tagger.base}:x:`) || t.startsWith(`${tagger.base}:h:`)) coarse.add(t)
+  for (const slug of new Set([...covered, ...(op.kind === 'findGlobal' ? [] : [op.collection])])) {
+    coarse.add(tagger.collection(slug))
+    coarse.add(tagger.scope(slug))
+    coarse.add(tagger.existence(slug))
+  }
+  return [...coarse]
+}
+
+function joinTargets(entity: EntityInfo, path: string): string[] {
+  const c = findField(entity.fields, path)?.collection
+  return Array.isArray(c) ? c : c ? [c] : []
 }
 
 function findField(fields: AnyField[], path: string): AnyField | undefined {

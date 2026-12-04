@@ -15,7 +15,7 @@
 
 | Export | Description |
 |---|---|
-| `payloadCache(options?)` | The Payload plugin. See [Configuration](configuration.md#plugin-payloadcacheoptions). |
+| `payloadCache(options?)` | The Payload plugin. See [Configuration](configuration.md#plugin-payloadcacheoptions). Its opt-in `read` options cache reads outside the reader: see [Caching without `cms`](without-the-reader.md). |
 | `purgeCache(payload, scope, options?)` | Purge one document, a collection, a global, specific tags or everything. See [Purging](invalidation.md#purging). |
 | `getTags(payloadOrConfig)` | A tag builder for this config's prefix and namespace, for custom tags. |
 | `nextTransport(options?)` | The default in-process transport (`revalidateTag`). |
@@ -31,6 +31,7 @@
 |---|---|
 | `createCache({ config, ... })` | The cached reader: `find`, `findOne`, `findByID`, `findGlobal`, `count`. See [Reading data](reading.md). |
 | `createRevalidateRoute({ secret, ... })` | A Route Handler that receives `webhookTransport` batches and calls `revalidateTag`. |
+| `createPublicApiRoute({ config })` | A Route Handler serving anonymous REST reads of collections and globals with `read.http`, with CDN cache headers and tags. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest). |
 | `nextTransport(options?)` | Same as the root export. |
 
 ## `payload-cache/vercel`

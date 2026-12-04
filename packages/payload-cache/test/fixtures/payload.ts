@@ -13,6 +13,8 @@ import { dbKind, makeConfig } from './config.js'
 
 export interface TestPayload {
   payload: Payload
+  /** The `getPayload` key of this instance (for `handleEndpoints`). */
+  key: string
   transport: MemoryTransport
   /** Delete all documents (keeps the schema). */
   reset(): Promise<void>
@@ -38,7 +40,8 @@ export async function startPayload(
   const transport = memoryTransport()
   const config = await makeConfig({ name: `${name}_v${payloadMajor}_${dbKind}`, transport, ...options })
   // getPayload caches by config identity; each call builds a fresh config object.
-  const payload = await getPayload({ config, key: `${name}-${Date.now()}-${Math.random()}` } as never)
+  const key = `${name}-${Date.now()}-${Math.random()}`
+  const payload = await getPayload({ config, key } as never)
   if (dbKind === 'mongo') {
     // Fresh databases build indexes in the background; transactions cannot lock a collection
     // whose index build is in progress. Wait for every model to finish.
@@ -75,6 +78,7 @@ export async function startPayload(
         // ignore
       }
     },
+    key,
     payload,
     reset,
     transport,

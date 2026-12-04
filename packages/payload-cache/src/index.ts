@@ -9,7 +9,13 @@ import { getRuntime } from './plugin/index.js'
 export { payloadCache, PLUGIN_SLUG } from './plugin/index.js'
 export { waitForInvalidations, JOB_TASK_SLUG } from './plugin/dispatcher.js'
 
-export type { CollectionCacheOptions, PayloadCacheOptions } from './core/options.js'
+export type {
+  CollectionCacheOptions,
+  HttpCacheOptions,
+  LocalApiCacheOptions,
+  PayloadCacheOptions,
+  ReadCacheOptions,
+} from './core/options.js'
 export type {
   ChangeEvent,
   ChangeKind,

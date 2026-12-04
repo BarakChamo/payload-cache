@@ -107,8 +107,20 @@ Turn on debug logging to see the exact tags for every read and write:
 PAYLOAD_CACHE_DEBUG=1 npm run dev
 ```
 
+## Already using the Local API?
+
+You don't have to switch every read to `cms`. Turn on tagging for plain Local API reads, for all collections or only some:
+
+```ts
+payloadCache({ read: { tag: true } })                          // everything
+payloadCache({ collections: { posts: { read: { tag: true } } } }) // just posts
+```
+
+Then a `payload.find()` inside `"use cache"` is tagged like `cms.find()`. Pass `overrideAccess: false` so the cached result holds only what visitors may see. See [Caching without `cms`](without-the-reader.md), which also covers CDN caching for REST and an experimental mode for pages without `"use cache"`.
+
 ## What next
 
+- Lists, layouts, pages with personal parts, classic ISR: see [Caching your pages](caching-pages.md).
 - Scripts, seeds and jobs write outside a request. Choose a [fallback](transports.md#fallbacks) so their changes still invalidate.
 - Deploying to Vercel? Read [Deploying on Vercel](vercel.md).
 - Using draft previews or localization? Read [Drafts, preview and localization](drafts-and-localization.md).

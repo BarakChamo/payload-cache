@@ -223,7 +223,7 @@ async function runCombo(combo: Combo, tgz: string, o: ReturnType<typeof args>): 
 
     if (o.only === 'all' || o.only === 'scenarios') {
       const t = Date.now()
-      await runScenarios(server.base, api, R, { precise })
+      await runScenarios(server.base, api, R, { precise, publicApi: true })
       R.timings['scenarios ms'] = Date.now() - t
     }
     if (o.q5 > 0 && (o.only === 'all' || o.only === 'q5')) {

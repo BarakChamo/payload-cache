@@ -19,6 +19,7 @@ import { readSharedOptions } from '../core/options.js'
 import { computeReadTags, preReadTags } from '../core/read-tags.js'
 import { getSchemaIndex } from '../core/schema.js'
 import { createTagger } from '../core/tags.js'
+import { READ_CONTEXT_KEY } from '../plugin/reads.js'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -153,6 +154,9 @@ async function defaultLoadNextHeaders(): Promise<NextHeadersModule | null> {
     return null
   }
 }
+
+/** Marks reads made by the reader so the plugin's opt-in read hooks leave them alone. */
+const READER_CONTEXT = { [READ_CONTEXT_KEY]: 'reader' }
 
 type ScopeState = 'disabled' | 'outside' | 'scope' | 'unavailable'
 
@@ -378,7 +382,8 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
   return {
     count: (args) =>
       run({ collection: args.collection, kind: 'count', trash: args.trash, where: args.where }, args, (payload, extra) =>
-        payload.count({ ...pick(args as any, ['collection', 'where', 'locale', 'trash']), overrideAccess: extra.overrideAccess, ...(extra.draft ? { draft: true } : {}) }),
+        payload.count({ ...pick(args as any, ['collection', 'where', 'locale', 'trash']), overrideAccess: extra.overrideAccess,
+            context: READER_CONTEXT, ...(extra.draft ? { draft: true } : {}) }),
       ),
 
     find: (args) =>
@@ -390,6 +395,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
             ...pick(args as any, ['collection', 'where', 'sort', 'limit', 'page', 'pagination', 'joins', 'trash', ...COMMON]),
             draft: extra.draft,
             overrideAccess: extra.overrideAccess,
+            context: READER_CONTEXT,
           }),
       ),
 
@@ -400,6 +406,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
           disableErrors: true,
           draft: extra.draft,
           overrideAccess: extra.overrideAccess,
+            context: READER_CONTEXT,
         })
         return doc ?? null
       }),
@@ -410,6 +417,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
           ...pick(args as any, ['slug', ...COMMON]),
           draft: extra.draft,
           overrideAccess: extra.overrideAccess,
+            context: READER_CONTEXT,
         }),
       ),
 
@@ -423,6 +431,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
             draft: extra.draft,
             limit: 1,
             overrideAccess: extra.overrideAccess,
+            context: READER_CONTEXT,
             pagination: false,
           })
           return res.docs[0] ?? null

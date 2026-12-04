@@ -1,6 +1,6 @@
 # Reading data
 
-All cached reads go through one object, created once per app:
+The recommended way to read is one object, created once per app. To cache existing `payload.find()` calls or REST reads without it, see [Caching without `cms`](without-the-reader.md).
 
 ```ts
 // src/lib/cms.ts

@@ -5,6 +5,7 @@ import { envFlag, SHARED_OPTIONS_KEY } from '../core/options.js'
 import { getSchemaIndex } from '../core/schema.js'
 import { nextTransport } from '../transports/next.js'
 import { JOB_TASK_SLUG } from './dispatcher.js'
+import { ReadCaching } from './reads.js'
 import { CacheRuntime } from './runtime.js'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -59,13 +60,18 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
     const incoming = incomingConfig as Config
     const enabled = options.enabled !== false && !envFlag('PAYLOAD_CACHE_DISABLED')
     const runtime = new CacheRuntime(options)
+    const reads = new ReadCaching(runtime, options)
 
-    const shared: ResolvedSharedOptions & { runtime: () => CacheRuntime } = {
+    const shared: ResolvedSharedOptions & {
+      readOptions: ReadCaching['readOptions']
+      runtime: () => CacheRuntime
+    } = {
       debug: options.debug ?? envFlag('PAYLOAD_CACHE_DEBUG'),
       enabled,
       localeTags: options.localeTags ?? Boolean(incoming.localization),
       namespace: options.namespace,
       prefix: options.prefix ?? 'pc',
+      readOptions: (kind, slug) => reads.readOptions(kind, slug),
       runtime: () => runtime,
       tagBudget: options.read?.tagBudget ?? 32,
     }
@@ -82,11 +88,15 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
         ...(collection.hooks ?? {}),
         afterChange: append(collection.hooks?.afterChange, runtime.collectionAfterChange),
         afterDelete: append(collection.hooks?.afterDelete, runtime.collectionAfterDelete),
-        afterOperation: append(collection.hooks?.afterOperation, runtime.afterOperation),
+        afterOperation: reads.active
+          ? append(append(collection.hooks?.afterOperation, runtime.afterOperation), reads.collectionAfterOperation)
+          : append(collection.hooks?.afterOperation, runtime.afterOperation),
         // Run before other hooks so the snapshot reflects the stored document.
         beforeChange: prepend(collection.hooks?.beforeChange, runtime.collectionBeforeChange),
         beforeDelete: prepend(collection.hooks?.beforeDelete, runtime.collectionBeforeDelete),
-        beforeOperation: prepend(collection.hooks?.beforeOperation, runtime.beforeOperation),
+        beforeOperation: reads.active
+          ? append(prepend(collection.hooks?.beforeOperation, runtime.beforeOperation), reads.collectionBeforeOperation)
+          : prepend(collection.hooks?.beforeOperation, runtime.beforeOperation),
       },
     }))
 
@@ -96,6 +106,12 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
         ...(global.hooks ?? {}),
         afterChange: append(global.hooks?.afterChange, runtime.globalAfterChange),
         beforeChange: prepend(global.hooks?.beforeChange, runtime.globalBeforeChange),
+        ...(reads.active
+          ? {
+              afterRead: append(global.hooks?.afterRead, reads.globalAfterRead),
+              beforeOperation: append(global.hooks?.beforeOperation, reads.globalBeforeOperation),
+            }
+          : {}),
       },
     }))
 
@@ -208,6 +224,7 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
     const previousOnInit = incoming.onInit
     config.onInit = async (payload: any) => {
       if (previousOnInit) await previousOnInit(payload)
+      if (reads.localApiActive) reads.patchLocalApi(payload)
       preflight(payload, runtime, options)
     }
 

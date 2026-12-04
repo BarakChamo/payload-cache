@@ -47,6 +47,9 @@ On Vercel the examples also read the `DATABASE_URL` that the Neon integration se
 | `src/app/(frontend)/posts/[slug]/actions.ts` | A Server Action with `immediate: true`, so its response shows the new value |
 | `src/app/(frontend)/api/preview/route.ts` | Draft mode for logged-in editors; drafts never enter the cache |
 | `src/app/(frontend)/api/payload-cache/route.ts` | `createRevalidateRoute`: receives invalidations from writes outside a request |
+| `src/app/(frontend)/plain/page.tsx` | The home page with plain `payload.find()`, `count()` and `findGlobal()` in `"use cache"`, tagged by the opt-in `read: { tag: true }` |
+| `src/app/(frontend)/plain/[slug]/page.tsx` | The post page with plain `payload.find()` in `"use cache"`, tagged by the opt-in `read: { tag: true }` |
+| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads with CDN cache headers (`read: { http: true }`) |
 | `next.config.mjs` | `cacheComponents: true`, `partialPrefetching: false` |
 
 Every cached component renders a `data-rendered-at` timestamp. Reload a page and it stays the same; edit something the component shows and it changes. Try these:
@@ -64,8 +67,10 @@ The example's [README](../examples/website/README.md) covers deploying to Vercel
 
 The same blog with `cacheComponents` off. The reader notices that `cacheTag` isn't available and caches each read with `unstable_cache`, tagged per collection and global. Writes invalidate those tags, and the ISR pages that used them re-render. Any post edit refreshes every page that read posts. That's coarser, but still correct.
 
+`/plain` and `/plain/[slug]` show the experimental `read: { localApi: true }`: ISR pages that call `payload.find()`, `count()` and `findGlobal()` directly, with no `cms` and no cache directive, and still refresh on edits. `/public-api` works here too: `read.http` doesn't need Cache Components.
+
 See its [README](../examples/without-cache-components/README.md).
 
 ## Tested
 
-Both examples run in CI under `next build && next start` on Payload 3, Payload 4 beta (website only), SQLite, Postgres and MongoDB, through the [end-to-end suite](../e2e/README.md). Both were also deployed to Vercel with Neon Postgres and passed the same suite.
+Both examples, including the `/plain` pages and `/public-api`, run in CI under `next build && next start` on Payload 3, Payload 4 beta (website only), SQLite, Postgres and MongoDB, through the [end-to-end suite](../e2e/README.md). Both were also deployed to Vercel with Neon Postgres and passed the same suite.
