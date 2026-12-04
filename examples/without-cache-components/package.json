@@ -20,7 +20,7 @@
     "graphql": "^16.8.1",
     "next": "16.5.0",
     "payload": "3.94.2",
-    "payload-cache": "file:../../.packs/payload-cache-0.1.0.tgz",
+    "payload-cache": "file:../../.packs/payload-cache-0.1.1.tgz",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sharp": "^0.34.2"

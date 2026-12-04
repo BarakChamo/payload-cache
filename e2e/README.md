@@ -45,8 +45,12 @@ tarball), `--only scenarios|q5`.
      `findGlobal` (`read.tag` in the website example, the experimental `read.localApi` in the
      other). They go through the same checks: cached, edits, publish, unpublish, trash, restore,
      delete and the header.
+   - `/plain-render` (website): plain reads with no cache directive at all under Cache
+     Components, cached by the experimental `read.localApi`. Edits, publish, unpublish,
+     republish, trash, restore, delete and the header.
    - `/public-api` (`createPublicApiRoute`, `read.http`, both examples): CDN headers and tags,
      credentials ignored, 404 for collections without `read.http`, fresh after edits and deletes.
+     On Vercel: served from the CDN cache (`x-vercel-cache: HIT`), and cached again after a purge.
    Edits are stale-while-revalidate (`'max'`), so those checks poll (bounded, 15 s) and record
    how many requests it took; take-downs and immediate writes must be fresh on the first request.
 4. The Q5 race hammer (`q5.ts`): edit -> fetch cycles with concurrent readers, as single edits and
@@ -108,6 +112,8 @@ Next.js 16.5.0, Payload 3.94.2, Neon Postgres (iad1), production deployments, on
 | website with `vercelTransport` as the primary transport, paced (`--write-gap 30000 --q5 6 --q5-pause 45000`) | 70 / 70 | 360 requests, 0 stale; fresh p50 1.1–1.5 s, max 2.8 s | default `raceWindowMs` (2000); unpublish and the Server Action's next GET fresh on the 2nd request (1.2 s) |
 | same, `raceWindowMs: 0` (control) | 68 / 68 + race hammer (16 iterations) | 0 stale | the in-flight render race did not reproduce through the REST API |
 | out-of-request write via `vercelTransport` as `fallback` | pass | — | repeat purge sent 2 s later; live page fresh about 7 s after the script's write |
+| website, 0.1.1 with the opt-in `read` options (`/plain`, `/plain-render`, `/public-api`) | 104 / 104 | 716 requests, 0 stale; fresh p50 1.0–1.6 s, max 2.8 s | `/public-api`: MISS then HIT at the CDN, purged by edits and deletes, cached again after |
+| without-cache-components, 0.1.1 with `read.localApi` and `read.http` | 83 / 83 | 694 requests, 0 stale; fresh p50 1.0–1.1 s, max 2.8 s | collection-level re-renders, as expected |
 
 Writes took 380–520 ms end to end (REST from Asia to iad1), about 930 ms with `vercelTransport` once paced.
 

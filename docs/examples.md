@@ -49,6 +49,7 @@ On Vercel the examples also read the `DATABASE_URL` that the Neon integration se
 | `src/app/(frontend)/api/payload-cache/route.ts` | `createRevalidateRoute`: receives invalidations from writes outside a request |
 | `src/app/(frontend)/plain/page.tsx` | The home page with plain `payload.find()`, `count()` and `findGlobal()` in `"use cache"`, tagged by the opt-in `read: { tag: true }` |
 | `src/app/(frontend)/plain/[slug]/page.tsx` | The post page with plain `payload.find()` in `"use cache"`, tagged by the opt-in `read: { tag: true }` |
+| `src/app/(frontend)/plain-render/page.tsx` | Plain `payload.find()` and `findGlobal()` with no cache directive at all, cached by the experimental `read: { localApi: true }`; Next.js still prerenders it |
 | `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads with CDN cache headers (`read: { http: true }`) |
 | `next.config.mjs` | `cacheComponents: true`, `partialPrefetching: false` |
 

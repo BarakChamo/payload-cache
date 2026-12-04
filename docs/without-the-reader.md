@@ -108,6 +108,8 @@ The plugin wraps `payload.find`, `findByID`, `count` and `findGlobal`. A read is
 - the call has no `req`, `user`, `draft: true` or `showHiddenFields: true`;
 - Next.js is rendering a page or layout that isn't under the admin route.
 
+With Cache Components on, such a page still prerenders: Next.js treats the `unstable_cache` reads as cached data. The website example's `/plain-render` page shows this.
+
 Everything else reads fresh data, every time: server actions and route handlers (writes happen there), hooks that pass `req` (as Payload recommends), scripts, jobs and the admin panel. Inside `"use cache"`, reads are tagged precisely instead, so `localApi` implies `tag`. Results come back through `unstable_cache`, so they're JSON (dates as strings, which is what Payload returns anyway).
 
 | Option | Default | Description |
