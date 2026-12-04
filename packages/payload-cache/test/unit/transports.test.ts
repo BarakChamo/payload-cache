@@ -8,6 +8,7 @@ import { combineTransports } from '../../src/transports/combine.js'
 import { memoryTransport } from '../../src/transports/memory.js'
 import { __setNextCacheModule, __setNextServerModule, isNoRequestScopeError, nextTransport } from '../../src/transports/next.js'
 import { SIGNATURE_HEADER, signWebhook, verifyWebhook, webhookTransport } from '../../src/transports/webhook.js'
+import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
 import { vercelTransport } from '../../src/vercel/index.js'
 
 const revalidated: Array<[string, unknown]> = []
@@ -219,7 +220,7 @@ describe('vercelTransport', () => {
       return new Response('{}', { status: 200 })
     })
     const soft = Array.from({ length: 20 }, (_, i) => `pc:s${i}`)
-    const t = vercelTransport({ fetch: fetchMock as any, projectId: 'prj_1', target: 'production', teamId: 'team_1', token: 'tok' })
+    const t = vercelTransport({ fetch: fetchMock as any, projectId: 'prj_1', raceWindowMs: 0, target: 'production', teamId: 'team_1', token: 'tok' })
     expect(t.afterCommit).toBe(true)
     expect(await t.send(batch({ soft }), ctx)).toEqual({ ok: true })
     expect(calls.map((c) => c.url.split('?')[0])).toEqual([
@@ -238,11 +239,38 @@ describe('vercelTransport', () => {
   test('backs off on 429 and fails fast on 4xx', async () => {
     let n = 0
     const fetch429 = vi.fn(async () => (n++ === 0 ? new Response('', { headers: { 'retry-after': '0' }, status: 429 }) : new Response('{}')))
-    expect(await vercelTransport({ fetch: fetch429 as any, projectId: 'p', token: 't' }).send(batch({ hard: [] }), ctx)).toEqual({ ok: true })
+    expect(await vercelTransport({ fetch: fetch429 as any, projectId: 'p', raceWindowMs: 0, token: 't' }).send(batch({ hard: [] }), ctx)).toEqual({ ok: true })
     expect(fetch429).toHaveBeenCalledTimes(2)
     const fetch403 = vi.fn(async () => new Response('forbidden', { status: 403 }))
-    expect(await vercelTransport({ fetch: fetch403 as any, projectId: 'p', token: 't' }).send(batch(), ctx)).toMatchObject({ ok: false })
+    expect(await vercelTransport({ fetch: fetch403 as any, projectId: 'p', raceWindowMs: 0, token: 't' }).send(batch(), ctx)).toMatchObject({ ok: false })
     expect(fetch403).toHaveBeenCalledTimes(1)
+  })
+
+  test('fails fast when rate limited for longer than maxRetryWaitMs', async () => {
+    const limited = vi.fn(
+      async () => new Response('{"error":{"code":"rate_limited"}}', { headers: { 'retry-after': '60', 'x-ratelimit-limit': '5' }, status: 429 }),
+    )
+    const started = Date.now()
+    const result = await vercelTransport({ fetch: limited as any, projectId: 'p', raceWindowMs: 0, token: 't' }).send(batch(), ctx)
+    expect(result).toMatchObject({ ok: false, reason: 'error' })
+    expect(String((result as any).error)).toContain('rate limited (5 calls per window)')
+    expect(limited).toHaveBeenCalledTimes(1)
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  test('repeats the purge after raceWindowMs, in the background', async () => {
+    const urls: string[] = []
+    const fetchMock = vi.fn(async (url: string) => {
+      urls.push(url.split('?')[0]!.split('/').pop()!)
+      return new Response('{}')
+    })
+    const t = vercelTransport({ fetch: fetchMock as any, projectId: 'p', raceWindowMs: 50, token: 't' })
+    const started = Date.now()
+    expect(await t.send(batch({ hard: ['pc:h'], soft: ['pc:s'] }), ctx)).toEqual({ ok: true })
+    expect(urls).toEqual(['dangerously-delete-by-tags', 'invalidate-by-tags'])
+    await waitForInvalidations()
+    expect(Date.now() - started).toBeGreaterThanOrEqual(45)
+    expect(urls).toEqual(['dangerously-delete-by-tags', 'invalidate-by-tags', 'dangerously-delete-by-tags', 'invalidate-by-tags'])
   })
 
   test('is unavailable without credentials', async () => {

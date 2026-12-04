@@ -57,6 +57,9 @@ E2E_ADMIN_PASSWORD=… node e2e/remote.ts --url https://your-deployment.vercel.a
   [--imprecise]            # the without-cache-components example (collection-level tags)
   [--resolve 76.76.21.21]  # pin the host to an IP when local DNS is wrong
   [--q5 12] [--q5-concurrency 6] [--only scenarios|q5]
+  [--transport vercel]     # the deployment uses vercelTransport (checked on the status endpoint)
+  [--write-gap 30000]      # minimum ms between writes, and
+  [--q5-pause 20000]       # between race-hammer iterations: stays under the purge API's rate limit
 ```
 
 Remote runs settle 3 s after the repeat invalidation (`E2E_SETTLE_MARGIN_MS`) and allow
@@ -87,5 +90,14 @@ Next.js 16.5.0, Payload 3.94.2, Neon Postgres (iad1), production deployments, on
 | website (Cache Components) | 70 / 70 | 739 requests, 0 stale; fresh p50 1.0–1.5 s, max 2.6 s | trash: fresh on the 2nd request (1.2 s) |
 | without-cache-components | 58 / 58 | 774 requests, 0 stale; fresh p50 1.0–1.5 s, max 2.7 s | collection-level re-renders, as expected |
 | out-of-request write via `webhookTransport` | pass | — | live page fresh about 2 s after the script's write |
+| website with `vercelTransport` as the primary transport, paced (`--write-gap 30000 --q5 6 --q5-pause 45000`) | 70 / 70 | 360 requests, 0 stale; fresh p50 1.1–1.5 s, max 2.8 s | default `raceWindowMs` (2000); unpublish and the Server Action's next GET fresh on the 2nd request (1.2 s) |
+| same, `raceWindowMs: 0` (control) | 68 / 68 + race hammer (16 iterations) | 0 stale | the in-flight render race did not reproduce through the REST API |
+| out-of-request write via `vercelTransport` as `fallback` | pass | — | repeat purge sent 2 s later; live page fresh about 7 s after the script's write |
 
-Writes took 380–520 ms end to end (REST from Asia to iad1).
+Writes took 380–520 ms end to end (REST from Asia to iad1), about 930 ms with `vercelTransport` once paced.
+
+**The REST purge API is rate limited.** Unpaced, the first `vercelTransport` run left pages stale:
+`invalidate-by-tags` answered `429 rate_limited` after 5 calls (`x-ratelimit-limit: 5`, 60 s
+window, per endpoint), and the transport's retries then waited out a 60 s `retry-after` until the
+function hit its 300 s limit. The transport now fails fast (`maxRetryWaitMs`, default 5 s) and hands
+the batch to the fallback. The docs recommend it for rare writes only: see docs/transports.md.

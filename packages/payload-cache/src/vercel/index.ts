@@ -1,7 +1,6 @@
 import type { InvalidationBatch, Transport, TransportResult } from '../core/types.js'
-import type { CacheStore } from '../next/reader.js'
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { track } from '../plugin/dispatcher.js'
+import { DEFAULT_RACE_WINDOW_MS } from '../core/race.js'
 
 /** Vercel's tag purge endpoints accept at most 16 tags per call. */
 export const VERCEL_TAGS_PER_CALL = 16
@@ -20,7 +19,22 @@ export interface VercelTransportOptions {
   apiUrl?: string
   /** Retries on 429 and 5xx. @default 4 */
   retries?: number
+  /**
+   * The longest a retry may wait. Vercel limits each purge endpoint to a few calls per minute
+   * (5 per 60 s per endpoint at the time of writing, not documented) and answers 429 with a wait of up to a minute.
+   * A longer wait fails the batch at once, so the plugin's fallback runs, instead of keeping the
+   * function alive for minutes. @default 5000
+   */
+  maxRetryWaitMs?: number
   fetch?: typeof fetch
+  /**
+   * Send every batch once more this long after the first time, to expire pages that were
+   * mid-render when the write landed (see "Renders in flight" in the docs). A safeguard: the
+   * race was reproduced with in-process `revalidateTag`, not with this API. Each repeat costs
+   * calls against the API's rate limit. Must exceed your slowest page render. `0` disables.
+   * @default 2000
+   */
+  raceWindowMs?: number
 }
 
 function chunk<T>(list: T[], size: number): T[][] {
@@ -34,6 +48,9 @@ function chunk<T>(list: T[], size: number): T[][] {
  * `/dangerously-delete-by-tags`). One tag purge reaches the CDN, ISR and Runtime Cache of the
  * project. Works from anywhere: a separate Payload deployment, scripts, jobs. Runs after the
  * database transaction commits.
+ *
+ * Runtime Cache helpers (`vercelRuntimeStore`, `vercelRuntimeCacheTransport`) live in
+ * `payload-cache/vercel/runtime-cache`, so this entry has no dependency on `@vercel/functions`.
  */
 export function vercelTransport(options: VercelTransportOptions = {}): Transport {
   const env = typeof process !== 'undefined' ? process.env : ({} as Record<string, string | undefined>)
@@ -43,6 +60,8 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
   const doFetch = options.fetch ?? globalThis.fetch
   const apiUrl = (options.apiUrl ?? 'https://api.vercel.com').replace(/\/$/, '')
   const retries = options.retries ?? 4
+  const maxRetryWaitMs = options.maxRetryWaitMs ?? 5000
+  const raceWindowMs = options.raceWindowMs ?? DEFAULT_RACE_WINDOW_MS
 
   const call = async (endpoint: string, tags: string[], extra: Record<string, unknown>): Promise<void> => {
     const qs = new URLSearchParams({ projectIdOrName: projectId! })
@@ -62,7 +81,23 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
         lastError = new Error(`Vercel ${endpoint} responded ${res.status}: ${text.slice(0, 300)}`)
         if (res.status !== 429 && res.status < 500) throw lastError
         const retryAfter = Number(res.headers.get('retry-after'))
-        await new Promise((r) => setTimeout(r, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 2 ** attempt * 500))
+        const reset = Number(res.headers.get('x-ratelimit-reset'))
+        const wait =
+          Number.isFinite(retryAfter) && retryAfter > 0
+            ? retryAfter * 1000
+            : res.status === 429 && Number.isFinite(reset) && reset > 0
+              ? reset * 1000 - Date.now()
+              : 2 ** attempt * 500
+        if (wait > maxRetryWaitMs || attempt === retries) {
+          if (res.status === 429) {
+            lastError = new Error(
+              `Vercel ${endpoint} is rate limited (${res.headers.get('x-ratelimit-limit') ?? '?'} calls per window); ` +
+                `retry in ${Math.ceil(wait / 1000)} s. ${text.slice(0, 200)}`,
+            )
+          }
+          throw lastError
+        }
+        await new Promise((r) => setTimeout(r, Math.max(0, wait)))
       } catch (error) {
         if (error === lastError) throw error
         lastError = error
@@ -75,7 +110,7 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
   return {
     afterCommit: true,
     name: 'vercel',
-    async send(batch: InvalidationBatch): Promise<TransportResult> {
+    async send(batch: InvalidationBatch, ctx): Promise<TransportResult> {
       if (!token || !projectId) {
         return {
           error: new Error('vercelTransport needs `token` and `projectId` (or VERCEL_TOKEN / VERCEL_PROJECT_ID)'),
@@ -85,71 +120,27 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
       }
       const soft = batch.immediate ? [] : batch.soft
       const hard = batch.immediate ? [...new Set([...batch.hard, ...batch.soft])] : batch.hard
-      try {
+      const purge = async () => {
         for (const tags of chunk(hard, VERCEL_TAGS_PER_CALL)) {
           await call('dangerously-delete-by-tags', tags, { revalidationDeadlineSeconds: 0 })
         }
         for (const tags of chunk(soft, VERCEL_TAGS_PER_CALL)) await call('invalidate-by-tags', tags, {})
-        return { ok: true }
-      } catch (error) {
-        return { error, ok: false, reason: 'error' }
       }
-    },
-  }
-}
-
-export interface VercelRuntimeStoreOptions {
-  /** Entry lifetime in seconds. Entries also expire by tag. @default 86400 (1 day) */
-  ttl?: number
-  /** Cache namespace passed to `getCache`. @default 'payload-cache' */
-  namespace?: string
-}
-
-/**
- * A `CacheStore` backed by Vercel Runtime Cache (`getCache()` from `@vercel/functions`), for
- * `createCache({ store })`. Entries are regional, keep their tags, and survive deployments.
- * Off Vercel, `getCache()` falls back to an in-memory cache.
- */
-export function vercelRuntimeStore(options: VercelRuntimeStoreOptions = {}): CacheStore {
-  let cache: any
-  const get = async () => {
-    if (!cache) {
-      const mod: any = await import('@vercel/functions')
-      cache = mod.getCache({ namespace: options.namespace ?? 'payload-cache' })
-    }
-    return cache
-  }
-  return {
-    async get(key) {
-      const value = await (await get()).get(key)
-      return value ?? undefined
-    },
-    name: 'vercel-runtime-cache',
-    async set(key, value, { tags }) {
-      await (await get()).set(key, value, { name: '', tags, ttl: options.ttl ?? 86_400 })
-    },
-  }
-}
-
-/**
- * A transport that expires tags in Vercel Runtime Cache with `getCache().expireTag()`, for
- * entries written by `vercelRuntimeStore`. Combine it with the Next.js transport:
- * `transport: combineTransports(nextTransport(), vercelRuntimeCacheTransport())`.
- * Only works inside a Vercel Function invocation.
- */
-export function vercelRuntimeCacheTransport(options: { namespace?: string } = {}): Transport {
-  return {
-    name: 'vercel-runtime-cache',
-    async send(batch) {
       try {
-        const mod: any = await import('@vercel/functions')
-        const cache = mod.getCache({ namespace: options.namespace ?? 'payload-cache' })
-        const tags = [...new Set([...batch.soft, ...batch.hard])]
-        if (tags.length) await cache.expireTag(tags)
-        return { ok: true }
+        await purge()
       } catch (error) {
         return { error, ok: false, reason: 'error' }
       }
+      if (raceWindowMs > 0) {
+        // In the background, kept alive with waitUntil on Vercel and awaited by waitForInvalidations().
+        void track(
+          new Promise((r) => setTimeout(r, raceWindowMs))
+            .then(purge)
+            .then(() => ctx?.log?.debug?.(`repeated Vercel purge of ${soft.length} soft + ${hard.length} hard tags after ${raceWindowMs} ms`))
+            .catch((error) => ctx?.log?.warn(`repeat Vercel purge failed: ${String(error)}`)),
+        )
+      }
+      return { ok: true }
     },
   }
 }

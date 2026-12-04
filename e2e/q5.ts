@@ -23,6 +23,8 @@ export interface Q5Options {
   expectStuck?: boolean
   /** Bound for a page to become fresh after a write. */
   freshTimeoutMs?: number
+  /** Pause between iterations, e.g. to stay under a purge API's rate limit. */
+  pauseMs?: number
 }
 
 export interface Q5Report {
@@ -63,7 +65,11 @@ export async function hammer(base: string, api: Api, R: Results, opts: Q5Options
   const fresh: number[] = []
   const writes: number[] = []
 
+  // Writes inside an iteration must stay back to back (the burst pattern); pace iterations instead.
+  const writeGapMs = api.writeGapMs
+  api.writeGapMs = 0
   for (let i = 1; i <= opts.iterations; i++) {
+    if (i > 1 && opts.pauseMs) await sleep(opts.pauseMs)
     const title = `Q5 ${opts.label} #${i} ${Date.now()}`
     let stop = false
     const readers = Array.from({ length: opts.concurrency }, async (_, n) => {
@@ -106,6 +112,7 @@ export async function hammer(base: string, api: Api, R: Results, opts: Q5Options
     }
   }
 
+  api.writeGapMs = writeGapMs
   report.freshMs = { max: Math.max(0, ...fresh), p50: pct(fresh, 50), p95: pct(fresh, 95) }
   report.writeMs = { max: Math.max(0, ...writes), p50: pct(writes, 50) }
   const permanent = report.stuck.filter((s) => s.afterPause !== 'fresh')

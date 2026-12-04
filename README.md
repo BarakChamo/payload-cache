@@ -79,7 +79,7 @@ That's the whole setup. Edit the post and its page refreshes. So does the home p
 - **Unit tests** cover tag computation, the reader in every mode, transports, the dispatcher and the plugin wiring.
 - **Integration tests** run against real Payload 3.94 and 4.0 beta, each on SQLite, Postgres and MongoDB. They include a randomized invalidation oracle: no stale read across thousands of checks.
 - **End-to-end tests** run both examples under `next build && next start`, on SQLite and Postgres, with Payload 3 and Payload 4. They include a concurrency "race hammer" for in-flight renders.
-- **On Vercel**, both examples were deployed with Neon Postgres and passed the full suite. See [`e2e/`](e2e) and [Deploying on Vercel](docs/vercel.md#behaviour-observed-on-vercel).
+- **On Vercel**, both examples were deployed with Neon Postgres and passed the full suite, with the in-process transport and with `vercelTransport` (REST API). See [`e2e/`](e2e) and [Deploying on Vercel](docs/vercel.md#behaviour-observed-on-vercel).
 
 Background is in the [design proposal](docs/proposal.md) and the [Vercel platform spike report](docs/spikes.md).
 
@@ -89,7 +89,8 @@ Background is in the [design proposal](docs/proposal.md) and the [Vercel platfor
 |---|---|
 | `payload-cache` | The Payload plugin, `purgeCache`, `getTags`, transports |
 | `payload-cache/next` | `createCache` (the cached reader), `createRevalidateRoute`, `nextTransport` |
-| `payload-cache/vercel` | `vercelTransport` (REST API), `vercelRuntimeStore` / `vercelRuntimeCacheTransport` |
+| `payload-cache/vercel` | `vercelTransport` (REST API) |
+| `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore` / `vercelRuntimeCacheTransport` (needs `@vercel/functions`) |
 | `payload-cache/testing` | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy` |
 | `payload-cache/client` | The admin dashboard panel (registered automatically) |
 

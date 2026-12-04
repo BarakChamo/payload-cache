@@ -118,6 +118,19 @@ export function parseMarkers(html: string): Record<string, number> {
 }
 
 export async function get(base: string, path: string, init: { cookie?: string; headers?: Record<string, string> } = {}): Promise<Page> {
+  // GETs are safe to repeat: retry dropped connections (flaky networks on remote runs).
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await getOnce(base, path, init)
+    } catch (error) {
+      const transient = error instanceof TypeError || (error as Error)?.name === 'TimeoutError'
+      if (attempt >= 3 || !transient) throw error
+      await new Promise((r) => setTimeout(r, 250 * attempt))
+    }
+  }
+}
+
+async function getOnce(base: string, path: string, init: { cookie?: string; headers?: Record<string, string> }): Promise<Page> {
   const started = Date.now()
   const res = await fetch(base + path, {
     headers: { ...(init.cookie ? { cookie: init.cookie } : {}), ...init.headers },
@@ -174,17 +187,35 @@ export class Api {
     return `payload-token=${this.token}`
   }
 
+  /** Minimum gap between writes (non-GET), e.g. to stay under a purge API's rate limit. */
+  writeGapMs = 0
+
   async req(method: string, path: string, body?: unknown): Promise<any> {
+    if (method !== 'GET' && this.writeGapMs > 0) {
+      const wait = this.lastWriteAt + this.writeGapMs - Date.now()
+      if (wait > 0) await sleep(wait)
+    }
     const started = Date.now()
-    const res = await fetch(this.base + path, {
-      body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {
-        'content-type': 'application/json',
-        ...(this.token ? { authorization: `JWT ${this.token}` } : {}),
-      },
-      method,
-      signal: AbortSignal.timeout(60_000),
-    })
+    const send = () =>
+      fetch(this.base + path, {
+        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: {
+          'content-type': 'application/json',
+          ...(this.token ? { authorization: `JWT ${this.token}` } : {}),
+        },
+        method,
+        signal: AbortSignal.timeout(60_000),
+      })
+    let res: Response
+    try {
+      res = await send()
+    } catch (error) {
+      // Retry once when the connection failed before the request was sent (flaky networks).
+      const code = (error as { cause?: { code?: string } })?.cause?.code
+      if (!(error instanceof TypeError) || !['ECONNRESET', 'UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED'].includes(code ?? '')) throw error
+      await sleep(500)
+      res = await send()
+    }
     const json: any = await res.json().catch(() => ({}))
     this.lastMs = Date.now() - started
     if (method !== 'GET') this.lastWriteAt = Date.now()

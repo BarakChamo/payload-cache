@@ -37,6 +37,10 @@
       "types": "./dist/vercel/index.d.ts",
       "import": "./dist/vercel/index.js"
     },
+    "./vercel/runtime-cache": {
+      "types": "./dist/vercel/runtime-cache.d.ts",
+      "import": "./dist/vercel/runtime-cache.js"
+    },
     "./client": {
       "types": "./dist/client/index.d.ts",
       "import": "./dist/client/index.js"

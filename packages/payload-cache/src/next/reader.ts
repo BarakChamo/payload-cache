@@ -68,7 +68,7 @@ export type CacheBackend = 'auto' | 'none' | 'unstable_cache'
 
 /**
  * A key-value cache with tag support, e.g. Vercel Runtime Cache (`vercelRuntimeStore()` from
- * `payload-cache/vercel`). Values are JSON-serializable read results.
+ * `payload-cache/vercel/runtime-cache`). Values are JSON-serializable read results.
  */
 export interface CacheStore {
   name: string

@@ -30,13 +30,13 @@ Set `VERCEL_TOKEN` (sensitive), `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID` in the 
 
 ## Separate Payload deployment
 
-When Payload runs in a different project or outside Vercel, invalidate the frontend project through the API:
+When Payload runs in a different project or outside Vercel, use the [webhook transport](transports.md#webhook-separate-cms-and-frontend). The frontend's `createRevalidateRoute` calls `revalidateTag` in-process, which isn't rate limited. With Deployment Protection on, pass the automation bypass header.
+
+The REST API works too, but each purge endpoint allows only 5 calls per minute. Use it only when edits are rare:
 
 ```ts
 payloadCache({ transport: vercelTransport({ projectId: 'my-frontend' }) })
 ```
-
-Or use the [webhook transport](transports.md#webhook-separate-cms-and-frontend) when the frontend should decide. With Deployment Protection on, pass the automation bypass header.
 
 ## Limits that matter
 
@@ -44,7 +44,7 @@ Or use the [webhook transport](transports.md#webhook-separate-cms-and-frontend) 
 - **128 tags per `cacheTag` call.** Handled by the reader.
 - **ISR routes** accept many more propagated tags. 3,000 worked in testing.
 - **REST API: 16 tags per call.** Handled by `vercelTransport`.
-- **Rate limits.** Next.js sends one platform call per request and profile, however many tags there are. No rate limiting was hit at about 300 invalidating requests per second.
+- **Rate limits.** In-process `revalidateTag`: Next.js sends one platform call per request and profile, however many tags there are. No rate limiting was hit at about 300 invalidating requests per second. The REST API is different. `invalidate-by-tags` and `dangerously-delete-by-tags` each allow **5 calls per 60 seconds**, observed in the response headers (`x-ratelimit-limit: 5`) and not documented by Vercel. See [Transports](transports.md#vercel-rest-api).
 
 ## Stale-while-revalidate on Vercel
 
@@ -73,4 +73,4 @@ Measured on production deployments of both examples: Payload 3.94.2, Next.js 16.
 - **Writes outside a request** (a script editing through the Local API) reached the live site through the [webhook fallback](transports.md#fallbacks). The page was fresh about two seconds after the write.
 - **Write latency** with the default transport was 380–520 ms end to end, Payload included.
 
-`vercelTransport` (REST API) is covered by unit tests and its API endpoints by the [spikes](spikes.md). It wasn't exercised end to end, because the validation couldn't create an API token.
+`vercelTransport` (REST API) was validated end to end as the primary transport and as a fallback. With writes paced under the API's rate limit, the website example passed all 70 checks with no stale page in the race hammer. The live page was fresh about 7 seconds after a script's write. Unpaced, the rate limit (5 calls per minute per endpoint) made invalidations fail. That's why the docs recommend the webhook transport for frequent edits from a separate deployment. Details are in [`e2e/README.md`](../e2e/README.md#results-on-vercel-2026-12-04).

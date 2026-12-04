@@ -104,7 +104,7 @@ Choose the backend explicitly with `backend`:
 
 ```ts
 import { createCache } from 'payload-cache/next'
-import { vercelRuntimeStore } from 'payload-cache/vercel'
+import { vercelRuntimeStore } from 'payload-cache/vercel/runtime-cache' // needs @vercel/functions
 
 export const cms = createCache({ config, store: vercelRuntimeStore({ ttl: 86_400 }) })
 ```

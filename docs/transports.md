@@ -6,8 +6,8 @@ A **transport** delivers a batch of tags to whatever holds your cache. The plugi
 |---|---|---|
 | `nextTransport()` (default) | `payload-cache` or `payload-cache/next` | Payload runs inside the Next.js app that serves the pages |
 | `webhookTransport()` + `createRevalidateRoute()` | `payload-cache`, `payload-cache/next` | Payload and the frontend are separate deployments; as a fallback for out-of-request writes |
-| `vercelTransport()` | `payload-cache/vercel` | The frontend is on Vercel; works from anywhere with an API token |
-| `vercelRuntimeCacheTransport()` | `payload-cache/vercel` | Expiring `vercelRuntimeStore` entries from inside a Vercel Function, without Next.js |
+| `vercelTransport()` | `payload-cache/vercel` | Occasional writes from outside the app (scripts, jobs, a separate CMS with few edits); works from anywhere with an API token. Rate limited: see below |
+| `vercelRuntimeCacheTransport()` | `payload-cache/vercel/runtime-cache` | Expiring `vercelRuntimeStore` entries from inside a Vercel Function, without Next.js |
 | `combineTransports(a, b, …)` | `payload-cache` | Several caches at once |
 | `memoryTransport()` | `payload-cache/testing` | Tests |
 
@@ -78,6 +78,18 @@ payloadCache({
 
 One tag invalidation through the API reaches the project's CDN cache, ISR routes, `"use cache: remote"` entries and Runtime Cache. Soft tags go to `invalidate-by-tags` and hard tags to `dangerously-delete-by-tags`, matching the soft and hard profiles. The transport sends 16 tags per call, as the API requires, retries 429s and 5xx, and runs after commit, in the background.
 
+Like the in-process transport, it sends every batch once more `raceWindowMs` (default 2000) later, to expire pages that were mid-render when the write landed (see [Renders in flight](concepts.md#renders-in-flight)). The repeat also runs in the background: `waitUntil` keeps it alive on Vercel, and `waitForInvalidations()` awaits it in scripts.
+
+It's a safeguard. Our tests reproduced the race with in-process `revalidateTag`, but not through this API: 32 paced edit cycles with the repeat off left no page stale. The repeat doubles the API calls per write. Set `vercelTransport({ raceWindowMs: 0 })` if the rate limit matters more to you.
+
+**Rate limit.** Vercel limits each purge endpoint to **5 calls per 60 seconds** (`x-ratelimit-limit: 5`, observed 2026-12-04; the limit isn't in Vercel's documentation, so check the response headers for your plan). `invalidate-by-tags` and `dangerously-delete-by-tags` have separate budgets. A write costs one call per endpoint it uses per 16 tags, twice with the repeat. That's a few writes per minute at most, too few for editors working in the admin panel. So:
+
+- When Payload runs inside the Next.js app, keep the default in-process transport. It has no such limit.
+- When Payload is a separate deployment with frequent edits, use [`webhookTransport`](#webhook-separate-cms-and-frontend). The frontend's `createRevalidateRoute` calls `revalidateTag` in-process.
+- Use `vercelTransport` as a `fallback`, or as the primary transport only when writes are rare.
+
+On a 429 the transport retries only if the wait is under `maxRetryWaitMs` (default 5000). Otherwise it fails at once, with "rate limited" in the error, and the plugin's fallback runs. It doesn't keep the function alive for a minute-long `retry-after`.
+
 Use a token scoped to the project's team with the least access that can purge the cache. Store it as a sensitive environment variable. Without a token or project id the transport reports itself unavailable and the fallback runs.
 
 ## Fallbacks
@@ -101,7 +113,7 @@ Scheduled publishing (`schedulePublish`) runs as a Payload job. With `autoRun` i
 
 ```ts
 import { combineTransports, nextTransport } from 'payload-cache'
-import { vercelRuntimeCacheTransport } from 'payload-cache/vercel'
+import { vercelRuntimeCacheTransport } from 'payload-cache/vercel/runtime-cache' // needs @vercel/functions
 
 payloadCache({ transport: combineTransports(nextTransport(), vercelRuntimeCacheTransport()) })
 ```

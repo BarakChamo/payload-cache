@@ -54,7 +54,7 @@ Mark a single write as urgent with `context: { payloadCache: { immediate: true }
 
 Next.js stamps a prerendered page (and an `unstable_cache` entry) with the time it's *stored*, not the time its render started. A render that read the old content and finishes just after an invalidation would otherwise count as fresh and be served until the next write. This happens when an editor saves twice in quick succession while visitors re-render the page; our end-to-end tests reproduced it.
 
-The in-process transport and `createRevalidateRoute` therefore send every invalidation a second time, `raceWindowMs` (default 2000) after the request, from Next.js's `after()`. The cost:
+The in-process transport, `createRevalidateRoute` and `vercelTransport` therefore send every invalidation a second time, `raceWindowMs` (default 2000) after the request: from Next.js's `after()`, or in the background for `vercelTransport`. The cost:
 - a soft edit can serve stale content once more;
 - the function stays alive about two seconds longer (through `waitUntil` on Vercel).
 

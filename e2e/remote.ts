@@ -3,7 +3,8 @@
  * Vercel. Seed the deployment's database first (see e2e/README.md).
  *
  *   E2E_ADMIN_PASSWORD=… node e2e/remote.ts --url https://my-app.vercel.app [--resolve 76.76.21.21]
- *          [--imprecise] [--q5 <iterations>] [--q5-concurrency <n>] [--only scenarios|q5]
+ *          [--imprecise] [--transport vercel] [--q5 <iterations>] [--q5-concurrency <n>] [--only scenarios|q5]
+ *          [--write-gap <ms>] [--q5-pause <ms>]   (pace writes, e.g. under the Vercel purge API's rate limit)
  *
  * --resolve pins the URL's host to an IP (like curl --resolve), for networks whose DNS is wrong.
  */
@@ -52,13 +53,16 @@ const R = new Results()
 const q5: Q5Report[] = []
 const started = Date.now()
 const api = new Api(base)
+api.writeGapMs = Number(val('write-gap', '0'))
 await api.login(email, password)
 
 R.scenario = 'admin'
 const admin = await fetch(`${base}/admin`, { headers: { cookie: api.cookie } })
 R.check('admin panel renders for a logged-in user', admin.status === 200 && (await admin.text()).includes('payload'), `status ${admin.status}`)
 const status = await api.req('GET', '/api/payload-cache/status')
-R.check('plugin status endpoint reports the next transport', status.transport === 'next', JSON.stringify(status))
+// --transport <name>: the deployment's configured transport (e.g. vercel), default next.
+const transport = a.includes('--transport') ? a[a.indexOf('--transport') + 1] : 'next'
+R.check(`plugin status endpoint reports the ${transport} transport`, status.transport === transport, JSON.stringify(status))
 
 if (only === 'all' || only === 'scenarios') {
   const t = Date.now()
@@ -68,9 +72,11 @@ if (only === 'all' || only === 'scenarios') {
 }
 if (q5Iterations > 0 && (only === 'all' || only === 'q5')) {
   const t = Date.now()
-  const opts = { concurrency: q5Concurrency, iterations: q5Iterations }
-  q5.push(await hammer(base, api, R, { ...opts, label: 'remote', pattern: 'single' }))
-  q5.push(await hammer(base, api, R, { ...opts, label: 'remote', pattern: 'burst' }))
+  const opts = { concurrency: q5Concurrency, iterations: q5Iterations, pauseMs: Number(val('q5-pause', '0')) }
+  // --q5-pattern single|burst: run one pattern only (default both).
+  const pattern = val('q5-pattern', 'both')
+  if (pattern !== 'burst') q5.push(await hammer(base, api, R, { ...opts, label: 'remote', pattern: 'single' }))
+  if (pattern !== 'single') q5.push(await hammer(base, api, R, { ...opts, label: 'remote', pattern: 'burst' }))
   R.timings['q5 ms'] = Date.now() - t
 }
 
