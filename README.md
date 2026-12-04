@@ -1,11 +1,47 @@
-# payload-cache
+<div align="center">
 
-Precise, automatic caching for [Payload CMS](https://payloadcms.com) on Next.js 16 and Vercel.
+<h1>payload-cache</h1>
 
-- **Cache data, not just pages.** Every Payload read on your frontend is tagged with exactly the documents, fields and queries it depends on. It works with `"use cache"`, `"use cache: remote"`, ISR, Partial Prerendering and the Vercel Runtime Cache.
-- **Invalidation you don't write.** A plugin watches every create, update, publish, unpublish, trash, restore and delete. It works out which cached reads the write could have changed and invalidates only those, through `revalidateTag`, a signed webhook or the Vercel API.
-- **Correct by default.** Cached reads run as an anonymous visitor, drafts are never cached, and access rules are respected. Writes that can't be invalidated in-process fall back to a job or a remote transport, never silently.
-- **Payload 3 and Payload 4 beta**, on SQLite, Postgres and MongoDB. Next.js 16 with or without Cache Components.
+<p><strong>Precise, automatic caching for Payload CMS on Next.js 16 and Vercel.</strong></p>
+
+<p>Cache every Payload read. When content changes, refresh exactly the pages that showed it, and nothing else.</p>
+
+<p>
+  <a href="https://github.com/BarakChamo/payload-cache/actions/workflows/ci.yml"><img src="https://github.com/BarakChamo/payload-cache/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Payload-3%20%7C%204%20beta-black" alt="Payload 3 and 4 beta">
+  <img src="https://img.shields.io/badge/Next.js-16-black" alt="Next.js 16">
+</p>
+
+<p>
+  <a href="#quick-start">Quick start</a> &bull;
+  <a href="#documentation">Docs</a> &bull;
+  <a href="docs/examples.md">Examples</a> &bull;
+  <a href="docs/packages.md">Packages</a> &bull;
+  <a href="docs/vercel.md">Vercel</a> &bull;
+  <a href="docs/faq.md">FAQ</a>
+</p>
+
+</div>
+
+## Why payload-cache
+
+Most Payload sites cache whole pages and purge them by hand: a `revalidatePath` hook per collection, a list of paths to remember, and the whole site purged when in doubt. payload-cache does it for you:
+
+- **Caches data, not just pages.** Every read is tagged with exactly the documents, fields and query values it depends on. It works with `"use cache"`, `"use cache: remote"`, ISR, Partial Prerendering and the Vercel Runtime Cache.
+- **Invalidates for you.** The plugin watches every create, update, publish, unpublish, trash, restore and delete, and refreshes only the cached reads that write could have changed.
+- **Correct by default.** Cached reads run as an anonymous visitor, drafts are never cached, and takedowns never serve stale content. Writes outside a request fall back to a job or webhook instead of being lost.
+- **Runs where you do.** Payload 3 and 4 beta, on SQLite, Postgres and MongoDB, with or without Cache Components, on Vercel or your own server.
+
+## Quick start
+
+**1. Install**
+
+```bash
+npm install payload-cache
+```
+
+**2. Add the plugin**
 
 ```ts
 // payload.config.ts
@@ -16,6 +52,20 @@ export default buildConfig({
   plugins: [payloadCache()],
 })
 ```
+
+**3. Turn on Cache Components** (recommended)
+
+```ts
+// next.config.ts
+import { withPayload } from '@payloadcms/next/withPayload'
+
+export default withPayload({
+  cacheComponents: true,
+  partialPrefetching: false,
+})
+```
+
+**4. Read through the cache**
 
 ```ts
 // lib/cms.ts
@@ -33,66 +83,94 @@ async function getPost(slug: string) {
   'use cache'
   return cms.findOne({ collection: 'posts', where: { slug: { equals: slug } }, depth: 1 })
 }
-
-export default async function PostPage({ params }: { params: Promise<{ slug: string }> }) {
-  const post = await getPost((await params).slug)
-  // ...
-}
 ```
 
-That's the whole setup. Edit the post and its page refreshes. So does the home page listing it, and every page showing its author if you rename the author. A page showing an unrelated post stays cached.
+That's it. Edit the post and its page refreshes. So does the home page that lists it, and every page showing its author if you rename the author. A page showing an unrelated post stays cached.
 
-## How it compares
+The [getting started guide](docs/getting-started.md) walks through each step, the Cache Components page rules, and setups without Cache Components.
 
-| | payload-cache | Typical `revalidatePath` hooks / existing plugins |
-|---|---|---|
-| What gets cached | Data reads and pages | Pages |
-| How dependencies are found | Automatically, from what each read returned and queried, including relationships, uploads, joins, blocks and Lexical | You list paths or tags by hand per collection |
-| Invalidation granularity | Document, field, query value, locale | Path or collection |
-| Unrelated edits | Leave cached entries alone (field and value tags) | Usually purge the collection or the whole site |
-| Publish/unpublish, trash, drafts | Handled, including list membership | Often missed (stale lists, leaked drafts) |
-| Writes outside a request (seeds, jobs) | Fall back to a job, webhook or Vercel API | Throw or are silently lost |
-| Next.js 16 `"use cache"` / Cache Components | Native, with an `unstable_cache` fallback when off | Mostly `revalidatePath` |
+## How it works
+
+payload-cache has two halves that share one vocabulary of **tags**:
+
+- The **reader** (`createCache`) runs a normal Payload read and tags the surrounding cache entry with what it returned and queried: `pc:d:posts:42` for a document, `pc:v:posts:slug=hello` for a query value, `pc:g:header` for a global.
+- The **plugin** (`payloadCache()`) compares what the public could see before and after each write and invalidates the matching tags.
+
+| When you… | payload-cache refreshes |
+|---|---|
+| Edit a published post | Reads that returned that post, and queries on the fields you changed |
+| Publish, unpublish, trash, restore or delete | Every list it could join or leave, plus the post itself. Takedowns expire immediately. |
+| Rename an author | Every read that populated that author, at any depth |
+| Edit a global | Every read of that global |
+| Save a draft or autosave | Nothing. The public didn't see it. |
+
+Edits are served stale-while-revalidate, and takedowns expire at once. Read more in [How it works](docs/concepts.md).
+
+## Features
+
+### Reading
+
+`cms` has the Local API's read methods (`find`, `findOne`, `findByID`, `findGlobal`, `count`), with your generated types. Call them inside `"use cache"`, `"use cache: remote"` or `"use cache: private"`. Without Cache Components the reader falls back to `unstable_cache` with collection-level tags, so the same code works on classic ISR.
+
+→ [Reading data](docs/reading.md)
+
+### Invalidation
+
+Automatic by default, with escape hatches when you need them:
+
+- `context: { payloadCache: { immediate: true } }` expires a write's tags right away, and Server Actions see their own writes.
+- Custom tags and `dependsOn` cover pages that depend on data the reader didn't read.
+- `purgeCache()`, an admin dashboard panel and an authenticated endpoint purge one document, a collection, a global, specific tags or everything.
+
+→ [Invalidation](docs/invalidation.md)
+
+### Transports
+
+Where invalidations go:
+
+| Transport | Use it when |
+|---|---|
+| `nextTransport()` (default) | Payload runs inside the Next.js app that serves your pages |
+| `webhookTransport()` + `createRevalidateRoute()` | Payload and the frontend are separate deployments |
+| `vercelTransport()` | Rare writes from scripts and jobs, as a fallback. Vercel rate-limits this API. |
+| `combineTransports()` | Several caches at once |
+
+Writes outside a request, such as seeds, migrations and scheduled publishing, fall back to a job, a webhook or the Vercel API.
+
+→ [Transports](docs/transports.md)
+
+### Drafts, preview and localization
+
+Draft mode reads bypass the cache. Localized fields get per-locale tags, and fallback locales are invalidated with the locale they fall back to.
+
+→ [Drafts, preview and localization](docs/drafts-and-localization.md)
+
+### Vercel
+
+One tag reaches the CDN, ISR, `"use cache: remote"` and the Runtime Cache. Both examples were deployed to Vercel and passed the full test suite there.
+
+→ [Deploying on Vercel](docs/vercel.md)
 
 ## Documentation
 
-1. [Getting started](docs/getting-started.md)
-2. [How it works](docs/concepts.md): tags, soft and hard invalidation, what each write expires
-3. [Reading data](docs/reading.md): `createCache`, `"use cache"`, remote and private caches, without Cache Components, key-value stores
-4. [Invalidation](docs/invalidation.md): request flags, custom tags, `dependsOn`, purging, the admin panel
-5. [Transports](docs/transports.md): in-process, webhook, Vercel API, fallbacks and jobs
-6. [Drafts, preview and localization](docs/drafts-and-localization.md)
-7. [Deploying on Vercel](docs/vercel.md)
-8. [Configuration reference](docs/configuration.md)
-9. [Payload 3 and Payload 4](docs/payload-versions.md)
-10. [Testing and debugging](docs/testing-and-debugging.md)
-11. [Migrating](docs/migrating.md) from the website template, `revalidatePath` hooks or other plugins
-12. [Limits and FAQ](docs/faq.md)
-
-## Examples
-
-- [`examples/website`](examples/website): Payload + Next.js 16 with Cache Components. It shows cached pages and components, `"use cache: remote"`, draft preview, a Server Action with read-your-own-writes, and a webhook fallback for scripts.
-- [`examples/without-cache-components`](examples/without-cache-components): classic ISR with the automatic `unstable_cache` fallback.
-
-## Verified
-
-- **Unit tests** cover tag computation, the reader in every mode, transports, the dispatcher and the plugin wiring.
-- **Integration tests** run against real Payload 3.94 and 4.0 beta, each on SQLite, Postgres and MongoDB. They include a randomized invalidation oracle: no stale read across thousands of checks.
-- **End-to-end tests** run both examples under `next build && next start`, on SQLite, Postgres and MongoDB, with Payload 3 and Payload 4. They include a concurrency "race hammer" for in-flight renders.
-- **On Vercel**, both examples were deployed with Neon Postgres and passed the full suite, with the in-process transport and with `vercelTransport` (REST API). See [`e2e/`](e2e) and [Deploying on Vercel](docs/vercel.md#behaviour-observed-on-vercel).
-
-Background is in the [design proposal](docs/proposal.md) and the [Vercel platform spike report](docs/spikes.md).
-
-## Packages
-
-| Import | For |
+| Guide | What's in it |
 |---|---|
-| `payload-cache` | The Payload plugin, `purgeCache`, `getTags`, transports |
-| `payload-cache/next` | `createCache` (the cached reader), `createRevalidateRoute`, `nextTransport` |
-| `payload-cache/vercel` | `vercelTransport` (REST API) |
-| `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore` / `vercelRuntimeCacheTransport` (needs `@vercel/functions`) |
-| `payload-cache/testing` | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy` |
-| `payload-cache/client` | The admin dashboard panel (registered automatically) |
+| [Getting started](docs/getting-started.md) | Install, Cache Components setup, your first cached read |
+| [How it works](docs/concepts.md) | Tags, soft and hard invalidation, renders in flight, the tag budget |
+| [Reading data](docs/reading.md) | `createCache`, cache scopes, access, without Cache Components, key-value stores |
+| [Invalidation](docs/invalidation.md) | Request flags, custom tags, `dependsOn`, purging, the admin panel |
+| [Transports](docs/transports.md) | In-process, webhook, Vercel API, fallbacks and jobs |
+| [Drafts, preview and localization](docs/drafts-and-localization.md) | Draft mode, preview, per-locale tags |
+| [Deploying on Vercel](docs/vercel.md) | Cache layers, limits, rate limits, observed behaviour |
+| [Configuration](docs/configuration.md) | Every plugin, reader and transport option |
+| [Payload 3 and 4](docs/payload-versions.md) | Version support and the verified matrix |
+| [Testing and debugging](docs/testing-and-debugging.md) | Debug logs, common problems, testing your app |
+| [Migrating](docs/migrating.md) | From the website template, `revalidatePath` hooks or other plugins |
+| [Limits and FAQ](docs/faq.md) | Known limits and answers |
+| [Examples](docs/examples.md) | The two example apps and what each shows |
+| [Packages](docs/packages.md) | Every entry point and what it exports |
+
+Background reading: the [design proposal](docs/proposal.md) and the [Vercel platform spike report](docs/spikes.md).
 
 ## Requirements
 
@@ -101,18 +179,21 @@ Background is in the [design proposal](docs/proposal.md) and the [Vercel platfor
 - `react` 19
 - Node.js 20.9+
 
+## Tested
+
+Every pull request runs unit tests, integration tests on Payload 3 and 4 × SQLite, Postgres and MongoDB, and the end-to-end suite on both examples under `next build && next start`. The integration tests include a randomized **invalidation oracle**, which checks that no cached read goes stale across thousands of random writes. The end-to-end suite includes a concurrency "race hammer". Both examples also passed the end-to-end suite on Vercel. Details are in [`e2e/`](e2e/README.md) and the [verified matrix](docs/payload-versions.md).
+
 ## Development
 
 ```bash
 cd packages/payload-cache
 npm install
-npm run typecheck
-npm run test:unit
-PC_DB=sqlite npm run test:integration     # also: postgres, mongo (see test/fixtures/config.ts)
-cd ../../compat/payload4 && npm install && PC_DB=sqlite npm test   # Payload 4 beta
+npm run typecheck && npm run test:unit
+PC_DB=sqlite npm run test:integration          # also postgres, mongo
+node ../../e2e/run.ts --matrix                 # end-to-end; Docker for Postgres and MongoDB
 ```
 
-The integration suite includes a randomized **invalidation oracle**. It runs about 75 cached queries over many locales and shapes, makes random writes of 33 kinds, and checks that every read whose result changed was invalidated. It runs on Payload 3 and Payload 4 against all three databases.
+See [Testing and debugging](docs/testing-and-debugging.md#running-this-repositorys-tests) for database setup.
 
 ## License
 

@@ -11,5 +11,7 @@ const base = 'https://github.com/BarakChamo/payload-cache/blob/main/'
 const readme = fs
   .readFileSync(path.join(root, 'README.md'), 'utf8')
   .replace(/\]\((?!https?:|#|mailto:)([^)]+)\)/g, (_, link) => `](${base}${link.replace(/^\.\//, '')})`)
+  // HTML attributes too (the centered header uses <a href> and <img src>).
+  .replace(/(href|src)="(?!https?:|#|mailto:)([^"]+)"/g, (_, attr, link) => `${attr}="${base}${link.replace(/^\.\//, '')}"`)
 fs.writeFileSync(path.join(pkgDir, 'README.md'), readme)
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(pkgDir, 'LICENSE'))
