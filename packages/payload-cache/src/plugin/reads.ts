@@ -47,6 +47,8 @@ export class ReadCaching {
   private readonly resolved = new Map<string, null | ResolvedReadOptions>()
   /** Globals read with `draft: true` in the current request (global afterRead has no draft flag). */
   private readonly globalDrafts = new WeakMap<object, Set<string>>()
+  /** Whether an anonymous visitor may read a collection or global, by `kind:slug`. */
+  private readonly anonymousReadable = new Map<string, Promise<boolean>>()
 
   constructor(
     private readonly runtime: CacheRuntime,
@@ -102,7 +104,15 @@ export class ReadCaching {
   }
 
   collectionAfterOperation = async ({ args, collection, operation, req, result }: any) => {
-    if (!READ_OPERATIONS.has(operation) || !req || isOwnRead(req) || (args?.currentDepth ?? 0) > 0) return result
+    if (!READ_OPERATIONS.has(operation) || !req || (args?.currentDepth ?? 0) > 0) return result
+    if (isOwnRead(req)) {
+      // A read.localApi cache miss: the hook sees the resolved overrideAccess (its default differs
+      // between Payload versions), the wrapper only the caller's arguments.
+      if (req.context?.[READ_CONTEXT_KEY] === 'local-api') {
+        await this.warnSkippedAccess(this.runtime.log(req.payload), req.payload, 'collection', collection.slug, args?.overrideAccess, `${operation}(${collection.slug})`, req)
+      }
+      return result
+    }
     const slug: string = collection.slug
     const op: ReadOperation =
       operation === 'findByID'
@@ -140,7 +150,13 @@ export class ReadCaching {
   }
 
   globalAfterRead = async ({ doc, global, overrideAccess, req }: any) => {
-    if (!req || isOwnRead(req)) return doc
+    if (!req) return doc
+    if (isOwnRead(req)) {
+      if (req.context?.[READ_CONTEXT_KEY] === 'local-api') {
+        await this.warnSkippedAccess(this.runtime.log(req.payload), req.payload, 'global', global.slug, overrideAccess, `findGlobal(${global.slug})`, req)
+      }
+      return doc
+    }
     await this.onRead({
       draft: this.globalDrafts.get(req)?.has(global.slug) ?? false,
       kind: 'global',
@@ -157,8 +173,15 @@ export class ReadCaching {
     const opts = this.readOptions(event.kind, event.slug)
     const scope = currentHttpScope()
     if (scope) {
-      const reason = event.draft ? 'draft read' : event.req.user ? 'read with a user' : undefined
-      const tags = reason || !opts?.http ? [] : this.tagsFor(event).tags
+      const name = `${event.kind} ${event.slug}`
+      const reason = event.draft
+        ? `draft read of ${name}`
+        : event.req.user
+          ? `read of ${name} with a user`
+          : !opts?.http
+            ? `${name} has no read.http`
+            : undefined
+      const tags = reason ? [] : this.tagsFor(event).tags
       recordHttpRead(scope, reason ? { http: opts?.http ?? null, reason, tags } : { http: opts?.http ?? null, tags })
       return
     }
@@ -193,6 +216,7 @@ export class ReadCaching {
     if (!next?.cacheTag) return
     const log = this.runtime.log(req.payload)
     if (event.result !== null) this.warnUnsafe(log, event)
+    await this.warnSkippedAccess(log, req.payload, event.kind, event.slug, event.overrideAccess, describe(event.op), req)
     const { tags } = this.tagsFor(event)
     // Inside a cache scope cacheTag does not throw; a failure here is a Next.js change.
     next.cacheTag(...tags)
@@ -233,6 +257,38 @@ export class ReadCaching {
           `cached for every visitor. Read without a user (or use createCache, which reads as the public).`,
       )
     }
+  }
+
+  /**
+   * With `overrideAccess: true` (the Local API default in Payload 3) a read skips access
+   * control, and a cached result is shared with every visitor. Warn once per collection or global when that skipped
+   * access control would not have let an anonymous visitor read it. Collections readable by
+   * anyone (`access.read` returns true without a user) stay quiet.
+   */
+  private async warnSkippedAccess(
+    log: Logger,
+    payload: any,
+    kind: Kind,
+    slug: string,
+    overrideAccess: boolean | undefined,
+    what: string,
+    req?: any,
+  ): Promise<void> {
+    if (overrideAccess === false) return
+    const key = `${kind}:${slug}`
+    let readable = this.anonymousReadable.get(key)
+    if (!readable) {
+      readable = anonymousCanRead(payload, kind, slug, req)
+      this.anonymousReadable.set(key, readable)
+    }
+    if (await readable) return
+    warnOnce(
+      log,
+      `auto-access:${key}`,
+      `${what} was cached with overrideAccess: true (the Local API default in Payload 3), which skips ${slug}'s read access, ` +
+        `and the cached result is shared with every visitor. Pass overrideAccess: false to read as an anonymous ` +
+        `visitor (createCache does this for you).`,
+    )
   }
 
   // ---------------------------------------------------------------- Local API (experimental)
@@ -298,6 +354,24 @@ export class ReadCaching {
 }
 
 const PATCHED = Symbol.for('payload-cache.local-api-patched')
+
+/**
+ * Run the collection's or global's `access.read` as an anonymous visitor. Only `true` counts:
+ * a query constraint (e.g. published documents only) is skipped by `overrideAccess: true`.
+ * A function that throws is treated as not readable.
+ */
+async function anonymousCanRead(payload: any, kind: Kind, slug: string, req?: any): Promise<boolean> {
+  const config =
+    kind === 'collection' ? payload.collections?.[slug]?.config : (payload.config?.globals ?? []).find((g: any) => g.slug === slug)
+  const read = config?.access?.read
+  if (typeof read !== 'function') return false
+  try {
+    const anonymous = { ...(req ?? { context: {}, payload, payloadAPI: 'local' }), user: null }
+    return (await read({ req: anonymous })) === true
+  } catch {
+    return false
+  }
+}
 
 function isOwnRead(req: any): boolean {
   return Boolean(req?.context?.[READ_CONTEXT_KEY])

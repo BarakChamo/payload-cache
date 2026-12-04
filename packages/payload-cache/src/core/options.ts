@@ -1,3 +1,5 @@
+import type { CollectionSlug, GlobalSlug } from 'payload'
+
 import type { InvalidationProfile, InvalidationReport, Transport } from './types.js'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -15,22 +17,27 @@ export interface ReadCacheOptions {
    *
    * Tagging does not change what the read returns: a plain Local API read skips access control
    * by default, and whatever it returns is cached for every visitor. Pass
-   * `overrideAccess: false` (or use `createCache`) for content with read access rules.
+   * `overrideAccess: false` (or use `createCache`) for content with read access rules. The
+   * plugin warns once per collection when a cached read skips access control that would not have
+   * let an anonymous visitor read it.
    * @default false
    */
   tag?: boolean
   /**
-   * Let a CDN cache anonymous `GET` responses of Payload's REST API, tagged so that writes
-   * purge exactly the responses they affect. Requests with a user, drafts and errors are never
-   * marked cacheable. GraphQL is not covered: Payload serves it over POST, which CDNs do not cache.
+   * Let a CDN cache anonymous `GET` responses served by `createPublicApiRoute` (REST, and
+   * GraphQL queries over GET when the route is given Payload's GraphQL handler), tagged so that
+   * writes purge exactly the responses they affect. Drafts and errors are never cached, and
+   * neither is a response that also read a collection or global without `read.http`.
    * @default false
    */
   http?: boolean | HttpCacheOptions
   /**
    * **Experimental.** Cache Local API reads made while rendering a page, even outside
    * `"use cache"`, with `unstable_cache` and collection-level tags. Only reads without `req`,
-   * `user` or `draft: true` qualify; server actions, route handlers, hooks that pass `req`,
-   * scripts and the admin panel always read fresh data. Implies `tag`.
+   * `user`, `draft: true` or `showHiddenFields: true` qualify; server actions, route handlers,
+   * hooks that pass `req`, scripts and the admin panel always read fresh data. Implies `tag`.
+   * Like `tag`, it doesn't change access control: pass `overrideAccess: false` for content with
+   * read access rules.
    * @default false
    */
   localApi?: boolean | LocalApiCacheOptions
@@ -53,6 +60,7 @@ export interface LocalApiCacheOptions {
   revalidate?: false | number
 }
 
+/** Options for one collection: `collections: { posts: { … } }`. */
 export interface CollectionCacheOptions {
   /** Set to false to stop tracking writes to this collection. @default true */
   enabled?: boolean
@@ -68,9 +76,15 @@ export interface CollectionCacheOptions {
    * Return names, not full tags: they are namespaced with `tags.custom`.
    */
   extraTags?: string[] | ((args: { doc: any; previousDoc: any }) => string[])
-  /** Read caching for this collection or global; overrides the plugin's `read` option. */
+  /**
+   * Caching for reads of this collection that don't go through `createCache`. Each key overrides
+   * the same key of the plugin's `read` option. @default the plugin's `read`
+   */
   read?: ReadCacheOptions
 }
+
+/** Options for one global: `globals: { header: { … } }`. The same as a collection's. */
+export type GlobalCacheOptions = CollectionCacheOptions
 
 export interface PayloadCacheOptions {
   /** Turn the plugin off without removing it (also: env `PAYLOAD_CACHE_DISABLED=true`). @default true */
@@ -80,13 +94,16 @@ export interface PayloadCacheOptions {
   /** Tag namespace, for caches shared by several apps (e.g. a Vercel Hobby team). */
   namespace?: string
   /**
-   * Which collections to track. By default every collection except Payload's internal ones
-   * (`payload-preferences`, `payload-migrations`, `payload-locked-documents`, `payload-jobs`,
-   * `payload-kv`, …). Pass `{ slug: false }` to opt one out or an object to configure it.
+   * Per-collection settings, keyed by slug. Every collection is tracked by default except
+   * Payload's internal ones (`payload-preferences`, `payload-migrations`,
+   * `payload-locked-documents`, `payload-jobs`, `payload-kv`, …): list a collection only to
+   * configure it (`{ posts: { immediate: true } }`) or to stop tracking it (`{ logs: false }`).
+   * Slugs are type-checked against your generated Payload types, and unknown slugs are reported
+   * at startup.
    */
-  collections?: Record<string, boolean | CollectionCacheOptions>
-  /** Which globals to track. Default: all. */
-  globals?: Record<string, boolean | CollectionCacheOptions>
+  collections?: Partial<Record<CollectionSlug, boolean | CollectionCacheOptions>>
+  /** Per-global settings, keyed by slug. Every global is tracked by default. */
+  globals?: Partial<Record<GlobalSlug, boolean | GlobalCacheOptions>>
   /**
    * Scope document, field and value tags by locale, so editing the French version only
    * expires French (and fallback-dependent) readers. @default true when localization is configured
@@ -118,12 +135,19 @@ export interface PayloadCacheOptions {
     access?: (args: { req: any }) => boolean | Promise<boolean>
   }
   /**
-   * Read-side options. `tagBudget` is also picked up by `createCache`; the rest turns on caching
-   * for reads that do not go through `createCache` (see `ReadCacheOptions`), for every
-   * collection and global. Override per collection or global with their `read` option.
+   * Read-side options for every collection and global.
+   *
+   * - `tag`, `http`, `localApi`: caching for reads that don't go through `createCache` (all off
+   *   by default; see `ReadCacheOptions`). A collection's or global's own `read` overrides them
+   *   key by key.
+   * - `tagBudget`: how many document tags one read may carry, for `createCache` and these modes.
    */
   read?: ReadCacheOptions & {
-    /** Max document tags per cached read before collapsing to collection tags. @default 32 */
+    /**
+     * Max document tags per cached read before the most numerous collections collapse to
+     * collection tags. At most 48: one read carries at most 64 tags, and query tags need room.
+     * @default 32
+     */
     tagBudget?: number
   }
 }

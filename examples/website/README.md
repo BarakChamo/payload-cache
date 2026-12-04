@@ -42,7 +42,7 @@ needs a replica set for transactions.
 | `src/app/(frontend)/plain/page.tsx` | the home page with plain `payload.find`, `count` and `findGlobal` in `'use cache'`, tagged by `read.tag` instead of `cms` |
 | `src/app/(frontend)/plain/[slug]/page.tsx` | a post page with plain `payload.find`, tagged by `read.tag` |
 | `src/app/(frontend)/plain-render/page.tsx` | plain `payload.find` and `findGlobal` with no directive, cached by the experimental `read.localApi` (collection-level tags) |
-| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads with CDN cache headers and tags (`read.http`) |
+| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads and GraphQL queries (GET) with CDN cache headers and tags (`read.http`) |
 | `next.config.mjs` | `cacheComponents: true`, `partialPrefetching: false` (see the comment), no `serverExternalPackages` |
 
 Each cached component renders `<small data-rendered-at="…" data-marker="…">`: the time it last

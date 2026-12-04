@@ -162,7 +162,12 @@ export async function dbAdapter(kind: DbKind, name: string): Promise<Config['db'
     case 'postgres': {
       const { postgresAdapter } = await import('@payloadcms/db-postgres')
       return postgresAdapter({
-        pool: { connectionString: process.env.PC_POSTGRES_URL ?? 'postgres://postgres:postgres@localhost:54329/payload_cache' },
+        // Small pools: many Payload instances share one server (max_connections 100 by default).
+        pool: {
+          connectionString: process.env.PC_POSTGRES_URL ?? 'postgres://postgres:postgres@localhost:54329/payload_cache',
+          idleTimeoutMillis: 1000,
+          max: 4,
+        },
         push: true,
         schemaName: name.replace(/[^a-z0-9_]/gi, '_').toLowerCase(),
       })

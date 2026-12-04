@@ -1,6 +1,6 @@
 {
   "name": "payload-cache",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Precise, automatic Next.js 16 and Vercel caching for Payload CMS: tag every cached read with exactly what it contains, and invalidate exactly what changed.",
   "license": "MIT",
   "type": "module",
@@ -54,6 +54,7 @@
     "dist",
     "src",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
@@ -90,11 +91,13 @@
     "@payloadcms/db-mongodb": "3.94.2",
     "@payloadcms/db-postgres": "3.94.2",
     "@payloadcms/db-sqlite": "3.94.2",
+    "@payloadcms/graphql": "3.94.2",
     "@payloadcms/richtext-lexical": "3.94.2",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@vercel/functions": "3.12.1",
     "graphql": "^16.8.1",
+    "graphql-http": "^1.22.0",
     "next": "16.5.0",
     "payload": "3.94.2",
     "react": "19.3.1",

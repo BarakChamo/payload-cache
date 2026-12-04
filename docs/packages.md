@@ -31,7 +31,7 @@
 |---|---|
 | `createCache({ config, ... })` | The cached reader: `find`, `findOne`, `findByID`, `findGlobal`, `count`. See [Reading data](reading.md). |
 | `createRevalidateRoute({ secret, ... })` | A Route Handler that receives `webhookTransport` batches and calls `revalidateTag`. |
-| `createPublicApiRoute({ config })` | A Route Handler serving anonymous REST reads of collections and globals with `read.http`, with CDN cache headers and tags. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest). |
+| `createPublicApiRoute({ config })` | A Route Handler serving anonymous REST reads (and, with `graphql`, GraphQL queries over GET) of collections and globals with `read.http`, with CDN cache headers and tags. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest). |
 | `nextTransport(options?)` | Same as the root export. |
 
 ## `payload-cache/vercel`

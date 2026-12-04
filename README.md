@@ -119,7 +119,7 @@ Not ready to switch to `cms`? These are off until you turn them on, globally or 
 | `read` option | Caches |
 |---|---|
 | `tag` | your existing `payload.find()` calls inside `"use cache"`, tagged precisely |
-| `http` | anonymous REST reads at the CDN, through `createPublicApiRoute`, purged by tag |
+| `http` | anonymous REST reads and GraphQL queries (over GET) at the CDN, through `createPublicApiRoute`, purged by tag |
 | `localApi` (experimental) | `payload.find()` while a page renders, without `"use cache"` |
 
 → [Reading data](docs/reading.md) · [Caching without `cms`](docs/without-the-reader.md)
@@ -207,13 +207,13 @@ node ../../e2e/run.ts --matrix                 # end-to-end; Docker for Postgres
 
 See [Testing and debugging](docs/testing-and-debugging.md#running-this-repositorys-tests) for database setup.
 
-**Releasing.** Bump `version` in `packages/payload-cache/package.json` and merge to `main`. Once CI passes, tag that commit and push the tag:
+**Releasing.** Add the release to [CHANGELOG.md](CHANGELOG.md), bump `version` in `packages/payload-cache/package.json` and merge to `main`. Versions follow semver; before 1.0, a minor version (0.2.0) adds features or changes behavior, and a patch version (0.2.1) only fixes bugs. Once CI passes, tag that commit and push the tag:
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The [release workflow](.github/workflows/release.yml) then checks that the tag matches the version and that CI passed on that commit. It publishes to npm with provenance and creates a GitHub release with generated notes. Prereleases such as `0.2.0-beta.1` go to the `next` dist-tag.
+The [release workflow](.github/workflows/release.yml) then checks that the tag matches the version and that CI passed on that commit. It publishes to npm with provenance and creates a GitHub release with that version's CHANGELOG section as its notes. Prereleases such as `0.2.0-beta.1` go to the `next` dist-tag.
 
 ## License
 

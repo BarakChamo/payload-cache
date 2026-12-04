@@ -154,6 +154,8 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     }
     R.check('public API ignores credentials', (await g('/public-api/posts?depth=0', api.cookie)).html.includes('draft-post') === false)
     R.check('public API refuses collections without read.http', (await g('/public-api/users')).status === 404)
+    R.check('public API refuses unknown query parameters', (await g('/public-api/posts?nocache=1')).status === 400)
+    R.check('public API refuses a depth over the limit', (await g('/public-api/posts?depth=5')).status === 400)
     const post = await api.findBySlug('posts', 'tagging-reads')
     const title = `Tagging reads (edited ${Date.now()})`
     await api.req('PATCH', `/api/posts/${post.id}`, { title })
@@ -161,6 +163,21 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     if (first.vercelCache !== null) {
       R.eventually('public API is cached again after the purge', await poll(() => g(path), (p) => p.vercelCache === 'HIT' && p.html.includes(title)), (p) => `x-vercel-cache ${p.vercelCache}`)
     }
+    // The same read over GraphQL (GET), cached and purged the same way.
+    const gqlPath = `/public-api/graphql?query=${encodeURIComponent('{ Posts(where: { slug: { equals: "tagging-reads" } }) { docs { title author { name } } } }')}`
+    // A CDN may still hold a response from before the edit for a moment after the purge.
+    const gql = (await poll(() => g(gqlPath), (p) => p.status === 200 && p.html.includes(title))).last
+    R.check('public API answers GraphQL queries over GET', gql.status === 200 && gql.html.includes(title), `status ${gql.status} ${gql.html.slice(0, 120)}`)
+    if (gql.vercelCache === null) {
+      R.check('GraphQL response carries cache tags', Boolean(gql.headers.get('cache-tag')?.includes(':v:posts:slug=')), `x-payload-cache ${gql.headers.get('x-payload-cache')}`)
+    } else {
+      R.eventually('GraphQL response is served from the CDN cache', await poll(() => g(gqlPath), (p) => p.vercelCache === 'HIT'), (p) => `x-vercel-cache ${p.vercelCache}`)
+    }
+    const mutation = await g(`/public-api/graphql?query=${encodeURIComponent('mutation { createAuthor(data: { name: "x", slug: "x" }) { id } }')}`)
+    R.check('GraphQL mutations over GET are refused', mutation.status !== 200, `status ${mutation.status}`)
+    const gqlTitle = `Tagging reads (GraphQL ${Date.now()})`
+    await api.req('PATCH', `/api/posts/${post.id}`, { title: gqlTitle })
+    R.eventually('GraphQL response shows the new title', await poll(() => g(gqlPath), (p) => p.html.includes(gqlTitle)), (p) => `vercel ${p.vercelCache} ${p.html.slice(0, 120)}`)
   }
 
   // ---------------------------------------------------------------- edit author name

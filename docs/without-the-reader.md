@@ -5,7 +5,7 @@
 | Option | Caches | Needs |
 |---|---|---|
 | [`read.tag`](#tag-plain-local-api-reads) | `payload.find()` & co. inside `"use cache"` | Cache Components |
-| [`read.http`](#cdn-caching-for-rest) | anonymous REST reads at the CDN | a route you mount, a CDN with cache tags |
+| [`read.http`](#cdn-caching-for-rest) | anonymous REST reads, and GraphQL queries over GET, at the CDN | a route you mount, a CDN with cache tags |
 | [`read.localApi`](#local-api-caching-experimental) **experimental** | `payload.find()` & co. while a page renders, without `"use cache"` | nothing else |
 
 ## Turning them on
@@ -58,7 +58,7 @@ Edit the post and this entry is invalidated as precisely as the `cms` version. S
 
 **What it doesn't do.** Tagging decides when an entry is invalidated, not what goes into it:
 
-- **Access control.** The Local API skips access control by default (`overrideAccess: true`). Inside `"use cache"` the result is shared with every visitor, so pass `overrideAccess: false` for anything with read access rules. `cms` does this for you.
+- **Access control.** On Payload 3 the Local API skips access control by default (`overrideAccess: true`; Payload 4 defaults to `false`). Inside `"use cache"` the result is shared with every visitor, so pass `overrideAccess: false` for anything with read access rules. `cms` does this for you. The plugin warns once per collection or global when a cached read skipped access rules that don't let an anonymous visitor read everything; collections anyone may read (`access.read` returns `true` without a user) stay quiet.
 - **Drafts and users.** A read with `draft: true` or a logged-in `user` is cached for everyone, too. The plugin warns once per collection in that case. Read drafts in Next.js draft mode, which skips the cache.
 - **Classic ISR.** Without Cache Components there's no `cacheTag`, so nothing is tagged. Use `cms`, or try `read.localApi`.
 - **Reads outside `"use cache"`.** They aren't cached, so their page renders on every request. In development the plugin logs this once per route and collection; with `debug` on, also in production. See [Caching your pages](caching-pages.md).
@@ -96,7 +96,53 @@ Why a separate route and not `/api` itself:
 
 Options: `http: { maxAge, staleWhileRevalidate, headers: { cacheControl, tags } }`. If several reads in one response have different settings, the shortest lifetimes win.
 
-**GraphQL isn't covered.** Payload serves GraphQL over POST, which CDNs don't cache.
+### What the route accepts
+
+Every distinct URL is its own CDN entry, so a made-up query string (`?nocache=123`) would go straight to your database. The route only accepts what a page needs:
+
+| Route option | Default | Effect |
+|---|---|---|
+| `params` | `PUBLIC_API_PARAMS`: `depth`, `fallback-locale`, `joins`, `limit`, `locale`, `page`, `pagination`, `populate`, `select`, `sort`, `where` | Any other query parameter answers 400. `draft` and `trash` aren't in the list. |
+| `maxDepth` | `2` | A larger `depth` answers 400. |
+| `maxLimit` | `100` | A larger `limit`, `limit=0` or `pagination=false` (every document) answers 400. |
+
+```ts
+export const GET = createPublicApiRoute({ config, maxDepth: 3, maxLimit: 50 })
+```
+
+Varying values of allowed parameters (`where[slug][equals]=…`) still reach the database on a CDN miss, like any page would. Put rate limiting in front of the route if that matters for your site (on Vercel: a Firewall rate-limit rule on `/public-api`).
+
+### Why a response wasn't cached
+
+Every response carries `X-Payload-Cache`:
+
+- `cacheable`: the CDN may cache it, tagged per document.
+- `cacheable; collapsed to collection tags`: the response read more than 128 tags' worth of documents, so it's tagged per collection instead. Any write to those collections purges it. Lower `depth` or `limit` for precise purges.
+- `skipped; <reason>`: not cached, with the reason. For example `status 404`, `draft read of collection posts`, `collection categories has no read.http`, or `the GraphQL response has errors`.
+
+In development the plugin also logs, once, every reason a 200 response wasn't cached precisely.
+
+### GraphQL
+
+Pass Payload's GraphQL handler to serve queries over GET at `/public-api/graphql`:
+
+```ts
+// app/(frontend)/public-api/[...slug]/route.ts
+import config from '@payload-config'
+import { GRAPHQL_POST } from '@payloadcms/next/routes'
+import { createPublicApiRoute } from 'payload-cache/next'
+
+export const GET = createPublicApiRoute({ config, graphql: GRAPHQL_POST })
+```
+
+Then `GET /public-api/graphql?query={Posts{docs{title author{name}}}}` (URL-encoded, with optional `variables` as JSON and `operationName`) answers like Payload's `/api/graphql` would for an anonymous visitor, and is cached and purged like a REST read.
+
+- **Queries only.** Mutations over GET are refused (GraphQL over HTTP forbids them), and so are other query parameters.
+- **Every read must opt in.** A response is cached only when every collection and global it read has `read.http`; otherwise it's `skipped; collection … has no read.http`.
+- **Errors aren't cached.** GraphQL answers errors with status 200; those responses get `no-store`.
+- **Complexity** is Payload's to limit: set `graphQL.maxComplexity` in your Payload config.
+
+Your existing `/api/graphql` (POST) is unchanged and never cached.
 
 ## Local API caching (experimental)
 
@@ -115,5 +161,7 @@ Everything else reads fresh data, every time: server actions and route handlers 
 | Option | Default | Description |
 |---|---|---|
 | `localApi.revalidate` | `false` | Time-based expiry in seconds, or `false` for tags only. |
+
+Access control works as with `read.tag`: pass `overrideAccess: false` for content with read access rules, and the plugin warns when a cached read skipped them.
 
 Why experimental: it changes what `payload.find()` returns on the instance, so anything that reads during a render without passing `req` gets cached data, possibly served stale once after an edit (the soft profile). It relies on Next.js internals to know whether it runs in a render, an action or a cache scope. If a Next.js release moves them, nothing is cached and reads go to the database. Tags are coarser than `cms`'s: any edit to a collection refreshes every cached read of it.

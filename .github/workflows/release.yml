@@ -2,6 +2,7 @@ name: Release
 
 # Publishes packages/payload-cache to npm and creates a GitHub release when a version tag is pushed:
 #
+#   add a '## 0.2.0' section to CHANGELOG.md (it becomes the release notes),
 #   npm version 0.2.0 --no-git-tag-version   (in packages/payload-cache), commit, merge to main
 #   git tag v0.2.0 && git push origin v0.2.0
 #
@@ -67,6 +68,15 @@ jobs:
             exit 1
           fi
 
+      - name: Check the CHANGELOG has this version
+        run: |
+          awk -v v="## ${{ steps.version.outputs.version }}" '$0 == v { found = 1; next } found && /^## / { exit } found { print }' \
+            ../../CHANGELOG.md > "${RUNNER_TEMP}/notes.md"
+          if [ ! -s "${RUNNER_TEMP}/notes.md" ]; then
+            echo "::error::CHANGELOG.md has no '## ${{ steps.version.outputs.version }}' section"
+            exit 1
+          fi
+
       - name: Check the version is not already published
         run: |
           if npm view "payload-cache@${{ steps.version.outputs.version }}" version >/dev/null 2>&1; then
@@ -97,6 +107,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags="--generate-notes --verify-tag --title ${GITHUB_REF_NAME}"
+          flags="--notes-file ${RUNNER_TEMP}/notes.md --verify-tag --title ${GITHUB_REF_NAME}"
           if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then flags="$flags --prerelease"; fi
           gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" $flags

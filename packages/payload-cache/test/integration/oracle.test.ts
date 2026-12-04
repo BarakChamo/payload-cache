@@ -147,7 +147,7 @@ const http = (): Cms => {
     findByID: (args: any) => call(`${args.collection}/${args.id}`, q(args)),
     findGlobal: (args: any) => call(`globals/${args.slug}`, q(args)),
     findOne: (args: any) =>
-      call(args.collection, { ...q(args), limit: 1, pagination: false }).then((r: any) => r?.docs?.[0] ?? null),
+      call(args.collection, { ...q(args), limit: 1 }).then((r: any) => r?.docs?.[0] ?? null),
   } as Cms
 }
 

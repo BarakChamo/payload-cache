@@ -573,3 +573,23 @@ function findField(fields: AnyField[], path: string): AnyField | undefined {
   }
   return undefined
 }
+
+/**
+ * Reduce a response's tags to the coarse set that still guarantees correctness, as reads do
+ * above their tag cap: `all`, the collection and scope tags of every collection the tags
+ * reference, and global and custom tags. Any write to one of those collections then purges the
+ * response, instead of only writes to the documents it showed.
+ */
+export function coarseTags(tagger: Tagger, collections: Iterable<string>, tags: ReadonlySet<string>): string[] {
+  const out = new Set<string>([tagger.all()])
+  for (const c of collections) {
+    if (tags.has(tagger.scope(c)) || tags.has(tagger.collection(c))) {
+      out.add(tagger.collection(c))
+      out.add(tagger.scope(c))
+    }
+  }
+  for (const t of tags) {
+    if (t.startsWith(`${tagger.base}:g:`) || t.startsWith(`${tagger.base}:x:`)) out.add(t)
+  }
+  return [...out]
+}
