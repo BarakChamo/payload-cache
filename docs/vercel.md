@@ -30,7 +30,7 @@ Set `VERCEL_TOKEN` (sensitive), `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID` in the 
 
 ## Separate Payload deployment
 
-When Payload runs in a different project or outside Vercel, use the [webhook transport](transports.md#webhook-separate-cms-and-frontend). The frontend's `createRevalidateRoute` calls `revalidateTag` in-process, which isn't rate limited. With Deployment Protection on, pass the automation bypass header.
+When Payload runs in a different project or outside Vercel, use the [webhook transport](transports.md#webhook-separate-cms-and-frontend). The frontend's `createRevalidateRoute` calls `revalidateTag` in-process, under Vercel's much higher in-function limit (see [Limits that matter](#limits-that-matter)). With Deployment Protection on, pass the automation bypass header.
 
 The REST API works too, but each purge endpoint allows only 5 calls per minute. Use it only when edits are rare:
 
@@ -44,7 +44,16 @@ payloadCache({ transport: vercelTransport({ projectId: 'my-frontend' }) })
 - **128 tags per `cacheTag` call.** Handled by the reader.
 - **ISR routes** accept many more propagated tags. 3,000 worked in testing.
 - **REST API: 16 tags per call.** Handled by `vercelTransport`.
-- **Rate limits.** In-process `revalidateTag`: Next.js sends one platform call per request and profile, however many tags there are. No rate limiting was hit at about 300 invalidating requests per second. The REST API is different. `invalidate-by-tags` and `dangerously-delete-by-tags` each allow **5 calls per 60 seconds**, observed in the response headers (`x-ratelimit-limit: 5`) and not documented by Vercel. See [Transports](transports.md#vercel-rest-api).
+- **Purge rate limits.** Vercel has two separate limits:
+
+  | How the purge is made | Limit | When it's exceeded |
+  |---|---|---|
+  | Inside your functions: `revalidateTag` / `revalidatePath` from `next/cache` (the default transport and `createRevalidateRoute`), or `invalidateByTag` / `expireTag` from `@vercel/functions` | Calls per second, averaged over 30 seconds: Hobby 50 and Pro 200 per team, Enterprise 500 per project (documented). Calls are counted, not tags. | `revalidateTag` logs a warning with status 429 in the runtime logs and doesn't throw. The purge is skipped, and payload-cache can't detect it. |
+  | REST API, CLI and dashboard (`vercelTransport`) | Documented only as "rate limited separately under the REST API rate limits", with no row for these endpoints. We observed **5 calls per 60 seconds per endpoint** (`x-ratelimit-limit: 5`). Unknown whether this is per token, project or team, or whether it differs by plan. | HTTP 429 with a `retry-after` of up to a minute. `vercelTransport` fails at once and the fallback runs; see [Transports](transports.md#vercel-rest-api). |
+
+  Next.js sends one platform call per request and profile, however many tags there are. Our tests reached about 300 invalidating requests per second without rejections; the 30-second average allows bursts. A team's projects on Hobby or Pro share one budget. Bulk imports that write thousands of documents a second could exceed it and silently leave pages stale. For those, use `context: { payloadCache: { skip: true } }` and call `purgeCache` once at the end ([Purging](invalidation.md#purging)).
+
+  Sources: [Purging Vercel CDN Cache](https://vercel.com/docs/caching/cdn-cache/purge#purge-rate-limits), [Data Cache: revalidation rate limit](https://vercel.com/docs/runtime-cache/data-cache), [REST API limits](https://vercel.com/docs/limits#rate-limits), checked 2026-12-04. Vercel changes these numbers; check the live pages.
 
 ## Stale-while-revalidate on Vercel
 

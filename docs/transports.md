@@ -82,7 +82,7 @@ Like the in-process transport, it sends every batch once more `raceWindowMs` (de
 
 It's a safeguard. Our tests reproduced the race with in-process `revalidateTag`, but not through this API: 32 paced edit cycles with the repeat off left no page stale. The repeat doubles the API calls per write. Set `vercelTransport({ raceWindowMs: 0 })` if the rate limit matters more to you.
 
-**Rate limit.** Vercel limits each purge endpoint to **5 calls per 60 seconds** (`x-ratelimit-limit: 5`, observed 2026-12-04; the limit isn't in Vercel's documentation, so check the response headers for your plan). `invalidate-by-tags` and `dangerously-delete-by-tags` have separate budgets. A write costs one call per endpoint it uses per 16 tags, twice with the repeat. That's a few writes per minute at most, too few for editors working in the admin panel. So:
+**Rate limit.** Vercel limits each purge endpoint to **5 calls per 60 seconds** (`x-ratelimit-limit: 5`, observed 2026-12-04). Vercel documents only that REST, CLI and dashboard purges are limited separately from purges made inside functions, which get 50–500 calls per second. Check the response headers on your plan; see [limits on Vercel](vercel.md#limits-that-matter). `invalidate-by-tags` and `dangerously-delete-by-tags` have separate budgets. A write costs one call per endpoint it uses per 16 tags, twice with the repeat. That's a few writes per minute at most, too few for editors working in the admin panel. So:
 
 - When Payload runs inside the Next.js app, keep the default in-process transport. It has no such limit.
 - When Payload is a separate deployment with frequent edits, use [`webhookTransport`](#webhook-separate-cms-and-frontend). The frontend's `createRevalidateRoute` calls `revalidateTag` in-process.
