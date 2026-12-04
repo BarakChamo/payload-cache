@@ -30,4 +30,4 @@ The Payload admin works with `cacheComponents: true` on both 3.94.2 and 4.0.0-be
 | Payload 4.0.0-beta.12, SQLite / Postgres / MongoDB | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | — |
 | Payload 3.94.2 without Cache Components | ✓ (oracle: `unstable_cache` and `read.localApi` paths) | ✓ / ✓ / ✓ | Postgres (Neon) ✓ |
 
-The opt-in `read` options (`tag`, `http`, `localApi`) are covered in every row above except "On Vercel": they haven't been deployed to Vercel yet.
+The opt-in `read` options (`tag`, `http`, `localApi`) are covered in every row above, Vercel included: both examples passed the end-to-end suite on Vercel with them on, including CDN caching and purging of `/public-api` (see [e2e/README.md](../e2e/README.md#results-on-vercel-2026-12-04)).

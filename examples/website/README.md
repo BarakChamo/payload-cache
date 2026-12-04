@@ -41,6 +41,7 @@ needs a replica set for transactions.
 | `src/collections/Posts.ts` | drafts, trash, public read access (`_status: published`) and the admin preview link |
 | `src/app/(frontend)/plain/page.tsx` | the home page with plain `payload.find`, `count` and `findGlobal` in `'use cache'`, tagged by `read.tag` instead of `cms` |
 | `src/app/(frontend)/plain/[slug]/page.tsx` | a post page with plain `payload.find`, tagged by `read.tag` |
+| `src/app/(frontend)/plain-render/page.tsx` | plain `payload.find` and `findGlobal` with no directive, cached by the experimental `read.localApi` (collection-level tags) |
 | `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads with CDN cache headers and tags (`read.http`) |
 | `next.config.mjs` | `cacheComponents: true`, `partialPrefetching: false` (see the comment), no `serverExternalPackages` |
 
@@ -61,7 +62,8 @@ Try it:
    published post.
 6. Click "Like" on a post: the response already shows the new count.
 7. Open `/plain` and `/plain/<slug>`: the same pages with plain Local API calls. Every step above
-   refreshes them the same way.
+   refreshes them the same way. `/plain-render` has no cache directive at all; `read.localApi`
+   caches its reads, and any post or header edit refreshes it.
 8. Open `/public-api/posts?where[slug][equals]=hello-world`: the REST answer for a visitor, with
    `CDN-Cache-Control` and `Cache-Tag` headers (on Vercel, `Vercel-CDN-Cache-Control` and
    `Vercel-Cache-Tag`, which the CDN uses and removes).

@@ -6,6 +6,9 @@ export interface ScenarioOptions {
   precise: boolean
   /** The example serves /public-api (createPublicApiRoute). */
   publicApi: boolean
+  /** The example serves /plain-render: plain reads with no directive, cached by read.localApi
+   *  under Cache Components. */
+  renderReads: boolean
 }
 
 /** nextTransport's default raceWindowMs: every write is invalidated again this much later. */
@@ -47,7 +50,8 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
         // On Vercel a soft-invalidated page is served STALE for every request until its
         // background regeneration lands (about a second), so identical STALE responses are
         // not settled yet.
-        if (fmt(next.markers) === fmt(prev.markers) && next.vercelCache !== 'STALE') break
+        // Locally, x-nextjs-cache: STALE likewise means a background re-render is still on its way.
+        if (fmt(next.markers) === fmt(prev.markers) && next.vercelCache !== 'STALE' && next.cache !== 'STALE') break
         prev = next
       }
       snap[path] = prev
@@ -103,6 +107,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     R.eventually('post page shows the new title', await poll(() => g('/posts/hello-world'), (p) => text(p.html, 'post-title') === title), (p) => `title ${text(p.html, 'post-title')}`)
     R.eventually('/ shows the new title', await poll(() => g('/'), (p) => p.html.includes(title)))
     R.eventually("the author's page shows the new title", await poll(() => g('/authors/alice'), (p) => p.html.includes(title)))
+    if (opts.renderReads) R.eventually('/plain-render shows the new title', await poll(() => g('/plain-render'), (p) => p.html.includes(title)))
     await assertUntouched(snap, ['/posts/tagging-reads', '/posts/postgres-commits', '/authors/bob'])
   }
 
@@ -143,6 +148,9 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     R.check('public API answers with the post', first.status === 200 && body.docs?.[0]?.slug === 'tagging-reads', `status ${first.status}`)
     if (first.vercelCache === null) {
       R.check('public API response carries CDN cache headers', Boolean(cdn) && Boolean(tags?.includes(':v:posts:slug=')), `cdn ${cdn} tags ${tags}`)
+    } else {
+      // On Vercel the CDN consumes those headers: the response itself must come from the cache.
+      R.eventually('public API response is served from the CDN cache', await poll(() => g(path), (p) => p.vercelCache === 'HIT'), (p) => `x-vercel-cache ${p.vercelCache}`)
     }
     R.check('public API ignores credentials', (await g('/public-api/posts?depth=0', api.cookie)).html.includes('draft-post') === false)
     R.check('public API refuses collections without read.http', (await g('/public-api/users')).status === 404)
@@ -150,6 +158,9 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     const title = `Tagging reads (edited ${Date.now()})`
     await api.req('PATCH', `/api/posts/${post.id}`, { title })
     R.eventually('public API shows the new title', await poll(() => g(path), (p) => p.html.includes(title)), (p) => `vercel ${p.vercelCache} ${p.html.slice(0, 120)}`)
+    if (first.vercelCache !== null) {
+      R.eventually('public API is cached again after the purge', await poll(() => g(path), (p) => p.vercelCache === 'HIT' && p.html.includes(title)), (p) => `x-vercel-cache ${p.vercelCache}`)
+    }
   }
 
   // ---------------------------------------------------------------- edit author name
@@ -183,6 +194,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     R.eventually('new post page renders', await poll(() => g(`/posts/${slug}`), (p) => p.status === 200 && text(p.html, 'post-title') === freshTitle), (p) => `status ${p.status} cache ${p.cache} title ${text(p.html, 'post-title')} notFound ${isNotFound(p)}`)
     R.eventually("new post appears on its author's page", await poll(() => g('/authors/carol'), (p) => listedSlugs(p.html).includes(slug)))
     R.eventually('new post appears on /plain', await poll(() => g('/plain'), (p) => listedSlugs(p.html).includes(slug)))
+    if (opts.renderReads) R.eventually('new post appears on /plain-render', await poll(() => g('/plain-render'), (p) => listedSlugs(p.html).includes(slug)))
     R.eventually('new post page renders on /plain', await poll(() => g(`/plain/${slug}`), (p) => p.status === 200 && text(p.html, 'post-title') === freshTitle), (p) => `status ${p.status} title ${text(p.html, 'post-title')}`)
     await assertUntouched(snap, ['/posts/hello-world', '/authors/alice'])
   }
@@ -206,6 +218,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     }
     R.immediately("unpublished post disappears from its author's page on the first request", await poll(() => g('/authors/carol'), (p) => !listedSlugs(p.html).includes(slug)))
     R.immediately('unpublished post disappears from /plain on the first request', await poll(() => g('/plain'), (p) => !listedSlugs(p.html).includes(slug)))
+    if (opts.renderReads) R.immediately('unpublished post disappears from /plain-render on the first request', await poll(() => g('/plain-render'), (p) => !listedSlugs(p.html).includes(slug)))
     R.immediately('unpublished post is gone from /plain/[slug] on the first request', await poll(() => g(`/plain/${slug}`), isNotFound), (p) => `status ${p.status}`)
   }
 
@@ -213,6 +226,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
   {
     await api.req('PATCH', `/api/posts/${freshId}`, { _status: 'published' })
     R.eventually('republished post is back on /', await poll(() => g('/'), (p) => listedSlugs(p.html).includes(slug)))
+    if (opts.renderReads) R.eventually('republished post is back on /plain-render', await poll(() => g('/plain-render'), (p) => listedSlugs(p.html).includes(slug)))
     R.eventually('republished post page renders', await poll(() => g(`/posts/${slug}`), (p) => p.status === 200 && text(p.html, 'post-title') === freshTitle), (p) => `status ${p.status} cache ${p.cache} title ${text(p.html, 'post-title')} notFound ${isNotFound(p)}`)
   }
 
@@ -223,6 +237,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     R.immediately('trashed post disappears from / on the first request', await poll(() => g('/'), (p) => !listedSlugs(p.html).includes(slug)))
     R.immediately('trashed post page is a 404 on the first request', await poll(() => g(`/posts/${slug}`), isNotFound), (p) => `status ${p.status}`)
     R.immediately('trashed post disappears from /plain on the first request', await poll(() => g('/plain'), (p) => !listedSlugs(p.html).includes(slug)))
+    if (opts.renderReads) R.immediately('trashed post disappears from /plain-render on the first request', await poll(() => g('/plain-render'), (p) => !listedSlugs(p.html).includes(slug)))
   }
 
   R.scenario = 'restore'
@@ -230,6 +245,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     await api.req('PATCH', `/api/posts/${freshId}?trash=true`, { deletedAt: null })
     R.eventually('restored post is back on /', await poll(() => g('/'), (p) => listedSlugs(p.html).includes(slug)))
     R.eventually('restored post is back on /plain', await poll(() => g('/plain'), (p) => listedSlugs(p.html).includes(slug)))
+    if (opts.renderReads) R.eventually('restored post is back on /plain-render', await poll(() => g('/plain-render'), (p) => listedSlugs(p.html).includes(slug)))
     R.eventually('restored post page renders', await poll(() => g(`/posts/${slug}`), (p) => p.status === 200 && text(p.html, 'post-title') === freshTitle), (p) => `status ${p.status} cache ${p.cache} title ${text(p.html, 'post-title')} notFound ${isNotFound(p)}`)
   }
 
@@ -243,6 +259,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     R.immediately('deleted post page is a 404 on the first request', await poll(() => g(`/posts/${slug}`), isNotFound), (p) => `status ${p.status}`)
     R.immediately("deleted post disappears from its author's page on the first request", await poll(() => g('/authors/carol'), (p) => !listedSlugs(p.html).includes(slug)))
     R.immediately('deleted post disappears from /plain on the first request', await poll(() => g('/plain'), (p) => !listedSlugs(p.html).includes(slug)))
+    if (opts.renderReads) R.immediately('deleted post disappears from /plain-render on the first request', await poll(() => g('/plain-render'), (p) => !listedSlugs(p.html).includes(slug)))
     R.check('deleted post is gone from the public API', !(await g('/public-api/posts?depth=0&limit=100')).html.includes(slug))
   }
 
@@ -258,6 +275,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     }
     // /plain reads the header itself with payload.findGlobal (read.tag or read.localApi).
     R.eventually('/plain (findGlobal) shows the new site name', await poll(() => g('/plain'), (p) => text(p.html, 'plain-site-name') === siteName), (p) => `plain-site-name ${text(p.html, 'plain-site-name')}`)
+    if (opts.renderReads) R.eventually('/plain-render (findGlobal, no directive) shows the new site name', await poll(() => g('/plain-render'), (p) => text(p.html, 'plain-site-name') === siteName), (p) => `plain-site-name ${text(p.html, 'plain-site-name')}`)
     if (opts.publicApi) {
       R.eventually('public API global shows the new site name', await poll(() => g('/public-api/globals/header'), (p) => p.html.includes(siteName)))
     }
