@@ -46,9 +46,16 @@ export default buildConfig({
       // (the default) just reports them; use webhookTransport(...) or 'job' in production.
       fallback: 'log',
       debug: process.env.PAYLOAD_CACHE_DEBUG === '1',
-      // Experimental, off by default: cache plain `payload.find()` calls made while rendering a
-      // page, without `cms` or "use cache" (see /plain/[slug]).
-      collections: { posts: { read: { localApi: true } } },
+      // Opt-in caching for reads that do not go through `cms` (all off by default):
+      // - localApi (experimental): plain `payload.find()` & co. while a page renders, without
+      //   `cms` or "use cache" (see /plain and /plain/[slug]);
+      // - http: /public-api serves anonymous REST reads with CDN cache headers.
+      collections: {
+        authors: { read: { http: true, localApi: true } },
+        categories: { read: { http: true } },
+        posts: { read: { http: true, localApi: true } },
+      },
+      globals: { header: { read: { http: true, localApi: true } } },
     }),
   ],
 })

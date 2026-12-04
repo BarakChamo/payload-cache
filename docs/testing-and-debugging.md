@@ -77,3 +77,11 @@ PC_ORACLE_ITERATIONS=500 PC_ORACLE_SEED=42 PC_DB=sqlite npx vitest run test/inte
 ```
 
 MongoDB needs a replica set, which transactions require.
+
+What the suites cover:
+
+- **Unit** (`test/unit`): tag building, schema indexing, read and write tags, option resolution, transports, the reader's backends.
+- **Invalidation oracle** (`test/integration/oracle.test.ts`): seeds a content graph, runs ~150 reads through six read paths, then applies random writes and checks every read whose result changed was invalidated. The six paths are `cms` in `"use cache"`, `cms` on `unstable_cache`, `cms` with a key-value store, plain Local API with `read.tag`, plain Local API with `read.localApi`, and REST through `createPublicApiRoute`. It also checks that every path returns the same data as a fresh read. It runs twice: with defaults, and with a custom `prefix`, a `namespace` and `localeTags: false`.
+- **Scenarios** (`test/integration/scenarios.test.ts`): request context flags, collection options, purging, transports and fallbacks.
+- **Read caching** (`test/integration/read-caching.test.ts`): the opt-in `read` options. Defaults off, per-collection and plugin-wide settings, the public route's guards, the Local API mode's bypasses, the uncached-page notice, a disabled plugin, and all modes combined.
+- **End to end** ([`e2e/`](../e2e/README.md)): both examples under `next build && next start`, every page (`cms` and plain Local API) through edits, publish, unpublish, trash, restore, delete, global edits, preview and Server Actions, plus the public REST route and a concurrency race hammer.

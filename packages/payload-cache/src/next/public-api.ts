@@ -17,6 +17,8 @@ import { runHttpScope } from '../plugin/http-scope.js'
 export interface PublicApiRouteOptions {
   /** Your Payload config (the `@payload-config` import). */
   config: any
+  /** The `key` you pass to `getPayload`, if you use one. @default Payload's default instance */
+  payloadInstanceCacheKey?: string
 }
 
 type RouteContext = { params: Promise<{ slug?: string[] }> | { slug?: string[] } }
@@ -64,7 +66,12 @@ export function createPublicApiRoute(
     const path = `${config.routes?.api ?? '/api'}/${segments.map((s) => encodeURIComponent(s)).join('/')}`
 
     const { response, scope } = await runHttpScope(async (scope) => ({
-      response: await handleEndpoints({ config, path, request: anonymous } as any),
+      response: await handleEndpoints({
+        config,
+        path,
+        request: anonymous,
+        ...(options.payloadInstanceCacheKey ? { payloadInstanceCacheKey: options.payloadInstanceCacheKey } : {}),
+      } as any),
       scope,
     }))
 

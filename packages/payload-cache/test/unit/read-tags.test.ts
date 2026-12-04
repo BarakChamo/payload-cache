@@ -174,6 +174,23 @@ describe('preReadTags (unstable_cache backend)', () => {
     const list = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 0)
     expect(list).toEqual(expect.arrayContaining([t.collection('posts'), t.membership('posts')]))
   })
+  test('join fields depend on their collection even at depth 0 (they return IDs)', () => {
+    // authors has a join to posts: unpublishing a post changes every author list.
+    expect(preReadTags(ctx, { collection: 'authors', kind: 'find' }, 0)).toContain(t.collection('posts'))
+  })
+
+  test('every covered collection gets its existence tag (permanent deletes of trashed documents)', () => {
+    const tags = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 1)
+    expect(tags).toEqual(expect.arrayContaining([t.existence('posts'), t.existence('authors')]))
+  })
+
+  test('too many tags collapse to collection tags instead of being cut off', () => {
+    const where = { or: Array.from({ length: 80 }, (_, i) => ({ slug: { equals: `s${i}` } })) }
+    const tags = preReadTags(ctx, { collection: 'posts', kind: 'find', where }, 1)
+    expect(tags.length).toBeLessThanOrEqual(64)
+    expect(tags).toEqual(expect.arrayContaining([t.all(), t.collection('posts'), t.existence('posts'), t.collection('authors')]))
+    expect(tags.some((x) => x.startsWith(`${t.base}:v:`))).toBe(false)
+  })
 })
 
 describe('normalizeValue', () => {

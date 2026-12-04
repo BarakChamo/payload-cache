@@ -14,6 +14,7 @@ import type { TestPayload } from '../fixtures/payload.js'
 
 import { createTagger } from '../../src/core/tags.js'
 import { createPublicApiRoute } from '../../src/next/public-api.js'
+import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
 import { setNextEnvForTests } from '../../src/plugin/next-env.js'
 import { dbKind } from '../fixtures/config.js'
 import { startPayload } from '../fixtures/payload.js'
@@ -157,7 +158,7 @@ describe('read.http: createPublicApiRoute', () => {
     await t.reset()
     await seedPost(t.payload, 'hello')
     await seedPost(t.payload, 'secret', 'draft')
-    GET = createPublicApiRoute({ config: t.payload.config })
+    GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
   })
   afterAll(async () => t?.destroy())
 
@@ -256,5 +257,128 @@ describe('read.localApi (experimental)', () => {
     await t.payload.find({ collection: 'posts', depth: 0 })
     expect(unstableCalls).toHaveLength(0)
     expect(tagged).toContain(tg.membership('posts'))
+  })
+})
+
+describe('configuration combinations', () => {
+  const posts = { collection: 'posts', overrideAccess: false } as const
+
+  test('Given read.tag plugin-wide with one collection opted out, when each is read in a cache scope, then only the opted-in ones are tagged', async () => {
+    fakeNext()
+    const t = await startPayload('reads_cfg_global', { collections: { categories: { read: { tag: false } } }, read: { tag: true } })
+    try {
+      await t.reset()
+      work = { kind: 'cache-scope' }
+      tagged = []
+      await t.payload.find(posts)
+      expect(tagged).toContain(tg.membership('posts'))
+      tagged = []
+      await t.payload.find({ collection: 'categories', overrideAccess: false })
+      expect(tagged).toEqual([])
+      tagged = []
+      await t.payload.findGlobal({ slug: 'header' })
+      expect(tagged).toContain(tg.global('header', 'en'))
+      tagged = []
+      const post = await seedPost(t.payload, 'distinct-a')
+      await t.payload.findDistinct({ collection: 'posts', field: 'slug', overrideAccess: false } as any)
+      expect(tagged).toEqual(expect.arrayContaining([tg.all(), tg.membership('posts'), tg.field('posts', 'slug')]))
+      // Changing a slug invalidates the distinct read.
+      const read = new Set(tagged)
+      work = { kind: 'none' }
+      t.transport.clear()
+      await t.payload.update({ collection: 'posts', data: { slug: 'distinct-b' }, id: post.id, overrideAccess: true })
+      await waitForInvalidations()
+      expect([...t.transport.all].some((x) => read.has(x))).toBe(true)
+    } finally {
+      await t.destroy()
+    }
+  })
+
+  test('Given a custom prefix and namespace, when reads are tagged and served over HTTP, then every tag uses them', async () => {
+    fakeNext()
+    const t = await startPayload('reads_cfg_ns', { namespace: 'site', prefix: 'cms', read: { http: true, tag: true } })
+    try {
+      await t.reset()
+      await seedPost(t.payload, 'hello')
+      const custom = createTagger({ namespace: 'site', prefix: 'cms' })
+      work = { kind: 'cache-scope' }
+      tagged = []
+      await t.payload.find(posts)
+      expect(tagged.length).toBeGreaterThan(0)
+      expect(tagged.every((x) => x.startsWith('cms:site:'))).toBe(true)
+      work = { kind: 'none' }
+      const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+      const res = await GET(new Request('http://localhost/public-api/posts'), { params: { slug: ['posts'] } })
+      const tags = res.headers.get('Cache-Tag')!.split(',')
+      expect(tags).toContain(custom.all())
+      expect(tags.every((x) => x.startsWith('cms:site:'))).toBe(true)
+    } finally {
+      await t.destroy()
+    }
+  })
+
+  test('Given a locale on the public route, when a localized collection is read, then its tags are scoped to that locale', async () => {
+    fakeNext()
+    const t = await startPayload('reads_cfg_locale', { read: { http: true } })
+    try {
+      await t.reset()
+      const post = await seedPost(t.payload, 'hello')
+      // Payload 4 tracks publish status per locale: publish the French version too.
+      await t.payload.update({ collection: 'posts', data: { _status: 'published', title: 'Bonjour' }, id: post.id, locale: 'fr', overrideAccess: true })
+      const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+      const res = await GET(new Request(`http://localhost/public-api/posts/${post.id}?locale=fr`), { params: { slug: ['posts', String(post.id)] } })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('Cache-Tag')!.split(',')).toContain(tg.doc('posts', post.id, 'fr'))
+    } finally {
+      await t.destroy()
+    }
+  })
+
+  test('Given the plugin disabled, when read options are set, then nothing is tagged and the public route caches nothing', async () => {
+    fakeNext()
+    const t = await startPayload('reads_cfg_off', { enabled: false, read: { http: true, localApi: true, tag: true } })
+    try {
+      await t.reset()
+      await seedPost(t.payload, 'hello')
+      work = { kind: 'cache-scope' }
+      tagged = []
+      await t.payload.find(posts)
+      expect(tagged).toEqual([])
+      work = { kind: 'render', route: '/(frontend)/page' }
+      await t.payload.find(posts)
+      expect(unstableCalls).toHaveLength(0)
+      work = { kind: 'none' }
+      const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+      const res = await GET(new Request('http://localhost/public-api/posts'), { params: { slug: ['posts'] } })
+      expect(res.headers.get('CDN-Cache-Control')).toBeNull()
+    } finally {
+      await t.destroy()
+    }
+  })
+
+  test('Given all three modes on one collection, when it is read each way, then each mode applies in its own context', async () => {
+    fakeNext()
+    const t = await startPayload('reads_cfg_all', { collections: { posts: { read: { http: true, localApi: true, tag: true } } } })
+    try {
+      await t.reset()
+      await seedPost(t.payload, 'hello')
+      work = { kind: 'cache-scope' }
+      tagged = []
+      await t.payload.find(posts)
+      expect(tagged).toContain(tg.membership('posts'))
+      expect(unstableCalls).toHaveLength(0)
+      work = { kind: 'render', route: '/(frontend)/page' }
+      await t.payload.find(posts)
+      expect(unstableCalls).toHaveLength(1)
+      work = { kind: 'action', route: '/(frontend)/api/x/route' }
+      await t.payload.find(posts)
+      expect(unstableCalls).toHaveLength(1)
+      work = { kind: 'none' }
+      const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+      const res = await GET(new Request('http://localhost/public-api/posts'), { params: { slug: ['posts'] } })
+      expect(res.headers.get('Cache-Tag')).toContain(tg.membership('posts'))
+    } finally {
+      await t.destroy()
+    }
   })
 })

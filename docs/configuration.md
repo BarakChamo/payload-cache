@@ -85,6 +85,11 @@ export const GET = createPublicApiRoute({ config }) // app/(frontend)/public-api
 
 Serves anonymous `GET` reads of collections and globals with `read.http`. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest).
 
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `config` | `SanitizedConfig \| Promise<…>` | — | Your Payload config (`@payload-config`). |
+| `payloadInstanceCacheKey` | `string` | Payload's default instance | The `key` you pass to `getPayload`, if you use one. |
+
 ## Environment variables
 
 | Variable | Effect |

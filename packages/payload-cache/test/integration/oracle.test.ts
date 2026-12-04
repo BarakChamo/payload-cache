@@ -17,6 +17,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { Seeded } from '../fixtures/content.js'
 import type { TestPayload } from '../fixtures/payload.js'
 
+import { stringify } from 'qs-esm'
+
+import { createPublicApiRoute } from '../../src/next/public-api.js'
 import { createCache } from '../../src/next/reader.js'
 import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
 import { setNextEnvForTests } from '../../src/plugin/next-env.js'
@@ -30,15 +33,70 @@ const LOCALES = ['en', 'fr', 'de'] as const
 let t: TestPayload
 let data: Seeded
 let collector: null | string[] = null
+/** What the fake Next.js reports: outside Next, inside "use cache", or rendering a page. */
+let nextMode = 'none' as 'cache-scope' | 'none' | 'render'
+let route: ReturnType<typeof createPublicApiRoute>
 
+const push = (tags: string[]) => {
+  if (!collector) throw new Error('tags attached outside a read')
+  collector.push(...tags)
+}
+
+/** The reader inside "use cache" (Cache Components). */
 const cms = () =>
   createCache(
     { payload: t.payload },
     {
+      loadNextCache: async () => ({ cacheTag: (...tags: string[]) => push(tags) }),
+      loadNextHeaders: async () => ({ draftMode: async () => ({ isEnabled: false }) }),
+    },
+  )
+
+/** The reader on classic ISR: cacheTag reports Cache Components off, reads go through unstable_cache. */
+const cmsUnstable = () =>
+  createCache(
+    { payload: t.payload },
+    {
       loadNextCache: async () => ({
-        cacheTag: (...tags: string[]) => {
-          if (!collector) throw new Error('cacheTag outside scope')
-          collector.push(...tags)
+        cacheTag: () => {
+          throw new Error('`cacheTag()` is only available with the `cacheComponents` config.')
+        },
+        unstable_cache: ((fn: () => Promise<unknown>, _key: string[], o: { tags: string[] }) => async () => {
+          push(o.tags)
+          return fn()
+        }) as any,
+      }),
+      loadNextHeaders: async () => ({ draftMode: async () => ({ isEnabled: false }) }),
+    },
+  )
+
+/**
+ * The reader with a key-value store, outside "use cache". Entries are dropped when a write's tags
+ * intersect theirs, like a real store; every read is then compared with a fresh read, so a store
+ * entry that outlives the data it holds fails the test.
+ */
+const storeEntries = new Map<string, { t: string[]; v: unknown }>()
+const cmsStore = () =>
+  createCache(
+    {
+      payload: t.payload,
+      store: {
+        get: async (k: string) => {
+          const hit = storeEntries.get(k)
+          if (hit) push(hit.t) // a hit is still a read that depends on these tags
+          return hit
+        },
+        name: 'oracle-store',
+        set: async (k: string, v: any, o: { tags: string[] }) => {
+          push(o.tags)
+          storeEntries.set(k, v)
+        },
+      },
+    },
+    {
+      loadNextCache: async () => ({
+        cacheTag: () => {
+          throw new Error('Route "/": `cacheTag()` can only be called inside a "use cache" function.')
         },
       }),
       loadNextHeaders: async () => ({ draftMode: async () => ({ isEnabled: false }) }),
@@ -48,8 +106,10 @@ const cms = () =>
 type Cms = Pick<ReturnType<typeof cms>, 'count' | 'find' | 'findByID' | 'findGlobal' | 'findOne'>
 
 /**
- * The same reads as plain Local API calls, as an app would write them inside "use cache". Public
- * access (`overrideAccess: false`), so results match the reader's; tags come from the read hooks.
+ * The same reads as plain Local API calls, as an app would write them. Public access
+ * (`overrideAccess: false`), so results match the reader's. Tags come from the plugin: the read
+ * hooks (`read.tag`, run with nextMode 'cache-scope') or the Local API wrapper (`read.localApi`,
+ * run with nextMode 'render').
  */
 const localApi = (): Cms => {
   const p = t.payload as any
@@ -62,6 +122,43 @@ const localApi = (): Cms => {
       p.find({ ...args, limit: 1, overrideAccess: false, pagination: false }).then((r: any) => r.docs[0] ?? null),
   } as Cms
 }
+
+/** Not cached: e.g. a 404 from the public route. Such reads can never be served stale. */
+const UNCACHED = Symbol('uncached')
+
+/**
+ * The same reads over REST, through createPublicApiRoute (`read.http`). Tags come from the
+ * response's Cache-Tag header; responses without one are not cacheable.
+ */
+const http = (): Cms => {
+  const call = async (path: string, query: Record<string, unknown>) => {
+    const qs = stringify(query, { addQueryPrefix: true })
+    const res = await route(new Request(`http://localhost/public-api/${path}${qs}`), { params: { slug: path.split('/') } })
+    const body = res.status === 200 ? await res.json() : null
+    const tags = res.headers.get('Cache-Tag')
+    if (tags) push(tags.split(','))
+    else collector?.push(UNCACHED as any)
+    return body
+  }
+  const q = ({ collection: _c, id: _i, slug: _s, ...rest }: any) => rest
+  return {
+    count: (args: any) => call(`${args.collection}/count`, q(args)),
+    find: (args: any) => call(args.collection, q(args)),
+    findByID: (args: any) => call(`${args.collection}/${args.id}`, q(args)),
+    findGlobal: (args: any) => call(`globals/${args.slug}`, q(args)),
+    findOne: (args: any) =>
+      call(args.collection, { ...q(args), limit: 1, pagination: false }).then((r: any) => r?.docs?.[0] ?? null),
+  } as Cms
+}
+
+const READERS: Array<{ make: () => Cms; mode: typeof nextMode; name: string }> = [
+  { make: cms, mode: 'cache-scope', name: 'cms' },
+  { make: cmsUnstable, mode: 'none', name: 'cms unstable_cache' },
+  { make: cmsStore, mode: 'none', name: 'cms store' },
+  { make: localApi, mode: 'cache-scope', name: 'read.tag' },
+  { make: localApi, mode: 'render', name: 'read.localApi' },
+  { make: http, mode: 'none', name: 'read.http' },
+]
 
 interface Query {
   name: string
@@ -109,19 +206,50 @@ function buildQueries(): Query[] {
 }
 
 async function runAll(queries: Query[]) {
-  const readers: Array<[string, Cms]> = [['cms', cms()], ['local', localApi()]]
-  const out = new Map<string, { result: unknown; tags: Set<string> }>()
-  for (const [mode, c] of readers) {
+  const out = new Map<string, { cached: boolean; result: unknown; tags: Set<string> }>()
+  for (const reader of READERS) {
+    const c = reader.make()
     for (const query of queries) {
       collector = []
-      const result = await query.run(c)
-      const tags = new Set(collector)
+      nextMode = reader.mode
+      let result: unknown
+      try {
+        result = await query.run(c)
+      } finally {
+        nextMode = 'none'
+      }
+      const cached = !collector.includes(UNCACHED as any)
+      const tags = new Set(collector.filter((x) => typeof x === 'string'))
       collector = null
-      if (tags.size === 0) throw new Error(`${mode} read "${query.name}" attached no tags`)
-      out.set(`[${mode}] ${query.name}`, { result: JSON.parse(JSON.stringify(result ?? null)), tags })
+      if (cached && tags.size === 0) throw new Error(`[${reader.name}] read "${query.name}" attached no tags`)
+      out.set(`[${reader.name}] ${query.name}`, { cached, result: JSON.parse(JSON.stringify(result ?? null)), tags })
     }
   }
   return out
+}
+
+function firstDiff(a: any, b: any, path = ''): string {
+  if (isDeepStrictEqual(a, b)) return ''
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (!isDeepStrictEqual(a[k], b[k])) return firstDiff(a[k], b[k], `${path}.${k}`)
+    }
+  }
+  return `${path}: ${JSON.stringify(a)?.slice(0, 80)} vs ${JSON.stringify(b)?.slice(0, 80)}`
+}
+
+/** Every reader must return what the reader without any cache returns (catches stale store hits). */
+function compareReaders(out: Awaited<ReturnType<typeof runAll>>, queries: Query[], failures: string[], at: string) {
+  for (const query of queries) {
+    const truth = out.get(`[cms] ${query.name}`)!.result
+    for (const reader of READERS) {
+      const got = out.get(`[${reader.name}] ${query.name}`)!
+      if (reader.name === 'read.http' && !got.cached) continue // a 404 body, not a document
+      if (!isDeepStrictEqual(got.result, truth)) {
+        failures.push(`${at}: [${reader.name}] "${query.name}" returned something else than a fresh read: ${firstDiff(got.result, truth)}`)
+      }
+    }
+  }
 }
 
 type Write = { name: string; run: (r: ReturnType<typeof rng>) => Promise<string | void> }
@@ -261,19 +389,31 @@ function buildWrites(): Write[] {
   ]
 }
 
-describe(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'})`, () => {
+const VARIANTS: Array<{ name: string; iterations: number; options: Record<string, unknown> }> = [
+  { iterations: ITERATIONS, name: 'default', options: {} },
+  // A custom prefix and namespace, and locale-neutral tags.
+  { iterations: Math.ceil(ITERATIONS / 2), name: 'prefix+namespace, localeTags off', options: { localeTags: false, namespace: 'site', prefix: 'cms' } },
+]
+
+describe.each(VARIANTS)(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'}, $name)`, ({ iterations, name, options }) => {
   beforeAll(async () => {
-    // Plain Local API reads are tagged only while a fake "use cache" scope is open (collector set).
     setNextEnvForTests({
       loadCache: async () => ({
         cacheTag: (...tags: string[]) => {
-          if (!collector) throw new Error('cacheTag outside scope')
-          collector.push(...tags)
+          if (nextMode !== 'cache-scope') throw new Error('cacheTag outside scope')
+          push(tags)
         },
+        unstable_cache: ((fn: () => Promise<unknown>, _key: string[], o: { tags: string[] }) => async () => {
+          push(o.tags)
+          return fn()
+        }) as any,
       }),
-      work: async () => ({ kind: collector ? 'cache-scope' : 'none' }),
+      work: async () => ({ kind: nextMode, route: '/(frontend)/oracle/page' }),
     })
-    t = await startPayload('oracle', { read: { tag: true } })
+    // Every opt-in read mode on, for every collection and global.
+    t = await startPayload(`oracle_${name === 'default' ? 'a' : 'b'}`, { read: { http: true, localApi: true, tag: true }, ...options })
+    route = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+    storeEntries.clear()
     await t.reset()
     data = await seed(t.payload, rng(SEED))
     t.transport.clear()
@@ -284,7 +424,7 @@ describe(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'})`, () => {
     await t?.destroy()
   })
 
-  test(`random writes never leave a changed read un-invalidated (${ITERATIONS} writes)`, async () => {
+  test(`random writes never leave a changed read un-invalidated (${iterations} writes, ${READERS.length} read paths)`, async () => {
     const r = rng(SEED * 7919)
     const writes = buildWrites()
     const failures: string[] = []
@@ -293,8 +433,9 @@ describe(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'})`, () => {
 
     let queries = buildQueries()
     let before = await runAll(queries)
+    compareReaders(before, queries, failures, 'initial')
 
-    for (let i = 0; i < ITERATIONS; i++) {
+    for (let i = 0; i < iterations; i++) {
       const write = r.pick(writes)
       t.transport.clear()
       let detail: string | void
@@ -306,13 +447,16 @@ describe(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'})`, () => {
       await waitForInvalidations()
       const written = t.transport.all
       stats.tagsPerWrite.push(written.size)
+      // The store expires entries by tag, as a real one would on the transport's invalidation.
+      for (const [k, e] of storeEntries) if (e.t.some((tag) => written.has(tag))) storeEntries.delete(k)
 
       queries = buildQueries()
       const after = await runAll(queries)
+      compareReaders(after, queries, failures, `#${i} ${write.name} (${detail ?? ''})`)
       const w = perWrite.get(write.name) ?? { changed: 0, invalidatedUnchanged: 0, unchanged: 0 }
-      for (const [name, a] of after) {
-        const b = before.get(name)
-        if (!b) continue
+      for (const [key, a] of after) {
+        const b = before.get(key)
+        if (!b || !b.cached) continue // never cached: cannot be served stale
         stats.reads++
         const changed = !isDeepStrictEqual(a.result, b.result)
         const invalidated = [...b.tags].some((tag) => written.has(tag))
@@ -321,7 +465,7 @@ describe(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'})`, () => {
           w.changed++
           if (!invalidated) {
             failures.push(
-              `#${i} ${write.name} (${detail ?? ''}) changed "${name}" without invalidating it.\n` +
+              `#${i} ${write.name} (${detail ?? ''}) changed "${key}" without invalidating it.\n` +
                 `   read tags: ${[...b.tags].join(' ')}\n   written:   ${[...written].join(' ')}`,
             )
           }
@@ -341,10 +485,10 @@ describe(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'})`, () => {
     const precision = stats.unchanged ? 1 - stats.invalidatedUnchanged / stats.unchanged : 1
     const avgTags = stats.tagsPerWrite.reduce((a, b) => a + b, 0) / Math.max(1, stats.tagsPerWrite.length)
     const table = [...perWrite.entries()]
-      .map(([name, s]) => `  ${name.padEnd(28)} changed ${String(s.changed).padStart(4)}  spared ${String(s.unchanged - s.invalidatedUnchanged).padStart(5)}/${String(s.unchanged).padEnd(5)}`)
+      .map(([n, x]) => `  ${n.padEnd(28)} changed ${String(x.changed).padStart(4)}  spared ${String(x.unchanged - x.invalidatedUnchanged).padStart(5)}/${String(x.unchanged).padEnd(5)}`)
       .join('\n')
     console.log(
-      `oracle: ${stats.reads} read checks, ${stats.changed} changed, precision ${(precision * 100).toFixed(1)}% ` +
+      `oracle (${name}): ${stats.reads} read checks, ${stats.changed} changed, precision ${(precision * 100).toFixed(1)}% ` +
         `(unchanged reads spared), avg ${avgTags.toFixed(1)} tags/write, max ${Math.max(...stats.tagsPerWrite)}\n${table}`,
     )
     expect(failures.slice(0, 10).join('\n\n')).toBe('')

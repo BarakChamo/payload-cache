@@ -109,8 +109,11 @@ export class ReadCaching {
         ? { collection: slug, id: args.id, kind: 'findByID' }
         : operation === 'count'
           ? { collection: slug, kind: 'count', trash: args.trash, where: args.where }
-          : { collection: slug, kind: 'find', sort: args.sort, trash: args.trash, where: args.where }
-    // findDistinct returns field values, not documents: depend on the whole collection.
+          : operation === 'findDistinct'
+            ? // Distinct values of a field: depends on that field in every matching document (a field
+              // tag, like sorting by it) and on documents joining or leaving (membership).
+              { collection: slug, kind: 'find', sort: args.field, trash: args.trash, where: args.where }
+            : { collection: slug, kind: 'find', sort: args.sort, trash: args.trash, where: args.where }
     const shaped = operation === 'findDistinct' ? { docs: [] } : result
     await this.onRead({
       draft: args.draft === true,

@@ -13,9 +13,18 @@ const RACE_WINDOW_MS = 2000
 
 const POSTS = ['hello-world', 'tagging-reads', 'postgres-commits', 'stale-while-revalidate']
 const AUTHORS = ['alice', 'bob', 'carol']
-export const PAGES = ['/', ...POSTS.map((s) => `/posts/${s}`), ...AUTHORS.map((s) => `/authors/${s}`)]
+/** Pages that read through `cms`, and the same pages written with plain Local API calls (/plain). */
+export const PAGES = [
+  '/',
+  ...POSTS.map((s) => `/posts/${s}`),
+  ...AUTHORS.map((s) => `/authors/${s}`),
+  '/plain',
+  '/plain/hello-world',
+  '/plain/tagging-reads',
+]
 
-const markerOf = (path: string) => (path === '/' ? 'home' : path.startsWith('/posts/') ? 'post' : 'author')
+const markerOf = (path: string) =>
+  path.startsWith('/plain') ? 'plain' : path === '/' ? 'home' : path.startsWith('/posts/') ? 'post' : 'author'
 const fmt = (m: Record<string, number>) => JSON.stringify(m)
 
 export async function runScenarios(base: string, api: Api, R: Results, opts: ScenarioOptions) {
@@ -173,12 +182,14 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     R.eventually('new post appears on /', await poll(() => g('/'), (p) => listedSlugs(p.html).includes(slug)))
     R.eventually('new post page renders', await poll(() => g(`/posts/${slug}`), (p) => p.status === 200 && text(p.html, 'post-title') === freshTitle), (p) => `status ${p.status} cache ${p.cache} title ${text(p.html, 'post-title')} notFound ${isNotFound(p)}`)
     R.eventually("new post appears on its author's page", await poll(() => g('/authors/carol'), (p) => listedSlugs(p.html).includes(slug)))
+    R.eventually('new post appears on /plain', await poll(() => g('/plain'), (p) => listedSlugs(p.html).includes(slug)))
+    R.eventually('new post page renders on /plain', await poll(() => g(`/plain/${slug}`), (p) => p.status === 200 && text(p.html, 'post-title') === freshTitle), (p) => `status ${p.status} title ${text(p.html, 'post-title')}`)
     await assertUntouched(snap, ['/posts/hello-world', '/authors/alice'])
   }
 
   R.scenario = 'unpublish'
   {
-    await settle(['/', `/posts/${slug}`, '/authors/carol'])
+    await settle(['/', `/posts/${slug}`, '/authors/carol', '/plain', `/plain/${slug}`])
     await api.req('PATCH', `/api/posts/${freshId}`, { _status: 'draft' })
     R.timings['unpublish: PATCH ms'] = api.lastMs
     R.immediately('unpublished post disappears from / on the first request', await poll(() => g('/'), (p) => !listedSlugs(p.html).includes(slug)))
@@ -194,6 +205,8 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
       R.check('unpublished post page status is 404', after.status === 404)
     }
     R.immediately("unpublished post disappears from its author's page on the first request", await poll(() => g('/authors/carol'), (p) => !listedSlugs(p.html).includes(slug)))
+    R.immediately('unpublished post disappears from /plain on the first request', await poll(() => g('/plain'), (p) => !listedSlugs(p.html).includes(slug)))
+    R.immediately('unpublished post is gone from /plain/[slug] on the first request', await poll(() => g(`/plain/${slug}`), isNotFound), (p) => `status ${p.status}`)
   }
 
   R.scenario = 'republish'
@@ -205,28 +218,32 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 
   R.scenario = 'trash'
   {
-    await settle(['/', `/posts/${slug}`])
+    await settle(['/', `/posts/${slug}`, '/plain'])
     await api.req('PATCH', `/api/posts/${freshId}`, { deletedAt: new Date().toISOString() })
     R.immediately('trashed post disappears from / on the first request', await poll(() => g('/'), (p) => !listedSlugs(p.html).includes(slug)))
     R.immediately('trashed post page is a 404 on the first request', await poll(() => g(`/posts/${slug}`), isNotFound), (p) => `status ${p.status}`)
+    R.immediately('trashed post disappears from /plain on the first request', await poll(() => g('/plain'), (p) => !listedSlugs(p.html).includes(slug)))
   }
 
   R.scenario = 'restore'
   {
     await api.req('PATCH', `/api/posts/${freshId}?trash=true`, { deletedAt: null })
     R.eventually('restored post is back on /', await poll(() => g('/'), (p) => listedSlugs(p.html).includes(slug)))
+    R.eventually('restored post is back on /plain', await poll(() => g('/plain'), (p) => listedSlugs(p.html).includes(slug)))
     R.eventually('restored post page renders', await poll(() => g(`/posts/${slug}`), (p) => p.status === 200 && text(p.html, 'post-title') === freshTitle), (p) => `status ${p.status} cache ${p.cache} title ${text(p.html, 'post-title')} notFound ${isNotFound(p)}`)
   }
 
   R.scenario = 'delete'
   {
-    await settle(['/', `/posts/${slug}`, '/authors/carol'])
+    await settle(['/', `/posts/${slug}`, '/authors/carol', '/plain'])
     await api.req('DELETE', `/api/posts/${freshId}?trash=true`)
     const left = await api.req('GET', `/api/posts?where[id][equals]=${freshId}&trash=true`)
     R.check('post is permanently deleted', left.docs.length === 0, JSON.stringify(left.docs))
     R.immediately('deleted post disappears from / on the first request', await poll(() => g('/'), (p) => !listedSlugs(p.html).includes(slug)))
     R.immediately('deleted post page is a 404 on the first request', await poll(() => g(`/posts/${slug}`), isNotFound), (p) => `status ${p.status}`)
     R.immediately("deleted post disappears from its author's page on the first request", await poll(() => g('/authors/carol'), (p) => !listedSlugs(p.html).includes(slug)))
+    R.immediately('deleted post disappears from /plain on the first request', await poll(() => g('/plain'), (p) => !listedSlugs(p.html).includes(slug)))
+    R.check('deleted post is gone from the public API', !(await g('/public-api/posts?depth=0&limit=100')).html.includes(slug))
   }
 
   // ---------------------------------------------------------------- header global
@@ -238,6 +255,11 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     R.timings['header: POST ms'] = api.lastMs
     for (const path of PAGES) {
       R.eventually(`${path} shows the new site name`, await poll(() => g(path), (p) => text(p.html, 'site-name') === siteName), (p) => `site-name ${text(p.html, 'site-name')}`)
+    }
+    // /plain reads the header itself with payload.findGlobal (read.tag or read.localApi).
+    R.eventually('/plain (findGlobal) shows the new site name', await poll(() => g('/plain'), (p) => text(p.html, 'plain-site-name') === siteName), (p) => `plain-site-name ${text(p.html, 'plain-site-name')}`)
+    if (opts.publicApi) {
+      R.eventually('public API global shows the new site name', await poll(() => g('/public-api/globals/header'), (p) => p.html.includes(siteName)))
     }
   }
 
