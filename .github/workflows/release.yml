@@ -80,13 +80,18 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later; the npm bundled with Node may be older.
+      - name: Update npm
+        run: npm install -g npm@^11.5.1 && npm --version
+
       - run: bun install --frozen-lockfile
 
       # prepublishOnly typechecks, builds and runs the unit tests; prepack copies the README and LICENSE.
       - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance --tag "${{ steps.version.outputs.dist_tag }}"
+        # --loglevel verbose shows whether the OIDC token exchange ran and why it failed, if it did.
+        run: npm publish --access public --provenance --loglevel verbose --tag "${{ steps.version.outputs.dist_tag }}"
 
       - name: Create the GitHub release
         env:
