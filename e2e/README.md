@@ -6,6 +6,9 @@ node e2e/run.ts --matrix        # website x {Payload 3, Payload 4 beta} x {SQLit
                                 # + without-cache-components x Payload 3 x {SQLite, Postgres, MongoDB}
 ```
 
+CI runs each matrix combination as its own job (`e2e` in `.github/workflows/ci.yml`) and uploads
+`e2e/.work/results/` and the server logs as artifacts.
+
 Requirements: Node 22.18+ (runs the TypeScript files directly), npm, Docker container
 `pc-postgres` for Postgres runs (`postgres://postgres:postgres@localhost:54329`, override with
 `E2E_POSTGRES_URL` / `E2E_POSTGRES_CONTAINER`), and `pc-mongo` for MongoDB runs, a single-node
