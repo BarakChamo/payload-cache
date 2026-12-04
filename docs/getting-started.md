@@ -120,6 +120,7 @@ Then a `payload.find()` inside `"use cache"` is tagged like `cms.find()`. Pass `
 
 ## What next
 
+- Lists, layouts, pages with personal parts, classic ISR: see [Caching your pages](caching-pages.md).
 - Scripts, seeds and jobs write outside a request. Choose a [fallback](transports.md#fallbacks) so their changes still invalidate.
 - Deploying to Vercel? Read [Deploying on Vercel](vercel.md).
 - Using draft previews or localization? Read [Drafts, preview and localization](drafts-and-localization.md).

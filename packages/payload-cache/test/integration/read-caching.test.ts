@@ -7,7 +7,7 @@
  * - `read.localApi` (experimental): page-render reads go through `unstable_cache`; reads with
  *   `req`, in server actions or in the admin are never cached.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { WorkInfo } from '../../src/plugin/next-env.js'
 import type { TestPayload } from '../fixtures/payload.js'
@@ -102,6 +102,27 @@ describe('read.tag per collection', () => {
     const res = await t.payload.find({ collection: 'posts', overrideAccess: false })
     expect(tagged).toEqual([])
     expect(res.docs.map((d: any) => d.slug)).toEqual(['hello'])
+  })
+
+  test('Given a page render outside "use cache", when posts are read, then a notice says so once per route and collection', async () => {
+    const info = vi.spyOn(t.payload.logger, 'info')
+    work = { kind: 'render', route: '/(frontend)/posts/[slug]/page' }
+    await t.payload.find({ collection: 'posts', overrideAccess: false })
+    await t.payload.find({ collection: 'posts', overrideAccess: false })
+    const notices = info.mock.calls.filter((c) => String(c[0]).includes('ran outside "use cache"'))
+    expect(notices).toHaveLength(1)
+    expect(String(notices[0]![0])).toContain('/(frontend)/posts/[slug]/page')
+    info.mockRestore()
+  })
+
+  test('Given a server action or an admin render, when posts are read, then there is no notice', async () => {
+    const info = vi.spyOn(t.payload.logger, 'info')
+    work = { kind: 'action', route: '/(frontend)/api/like/route' }
+    await t.payload.find({ collection: 'posts', overrideAccess: false })
+    work = { kind: 'render', route: '/(payload)/admin/[[...segments]]/page' }
+    await t.payload.find({ collection: 'posts', overrideAccess: false })
+    expect(info.mock.calls.filter((c) => String(c[0]).includes('ran outside "use cache"'))).toHaveLength(0)
+    info.mockRestore()
   })
 
   test('Given a missing document, when findByID runs in a cache scope, then the document tag is attached anyway', async () => {

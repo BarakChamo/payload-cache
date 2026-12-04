@@ -89,7 +89,7 @@ That's it. Edit the post and its page refreshes. So does the home page that list
 
 **Already calling `payload.find()` everywhere?** Keep those calls. Opt in with `payloadCache({ read: { tag: true } })`, globally or per collection, and the plugin tags Local API reads inside `"use cache"` the same way. Pass `overrideAccess: false` so cached results only hold what visitors may see. The same opt-in style covers [CDN caching for REST](docs/without-the-reader.md#cdn-caching-for-rest) and, experimentally, [pages without `"use cache"`](docs/without-the-reader.md#local-api-caching-experimental). See [Caching without `cms`](docs/without-the-reader.md).
 
-The [getting started guide](docs/getting-started.md) walks through each step, the Cache Components page rules, and setups without Cache Components.
+The [getting started guide](docs/getting-started.md) walks through each step, and [Caching your pages](docs/caching-pages.md) has recipes for lists, layouts, personal parts and classic ISR.
 
 ## How it works
 
@@ -168,6 +168,7 @@ One tag reaches the CDN, ISR, `"use cache: remote"` and the Runtime Cache. Both 
 | [Getting started](docs/getting-started.md) | Install, Cache Components setup, your first cached read |
 | [How it works](docs/concepts.md) | Tags, soft and hard invalidation, renders in flight, the tag budget |
 | [Reading data](docs/reading.md) | `createCache`, cache scopes, access, without Cache Components, key-value stores |
+| [Caching your pages](docs/caching-pages.md) | Recipes: pages per document, lists, layouts, personal parts, classic ISR, checking it works |
 | [Caching without `cms`](docs/without-the-reader.md) | Opt-in: tag plain Local API reads, CDN caching for REST, experimental Local API caching |
 | [Invalidation](docs/invalidation.md) | Request flags, custom tags, `dependsOn`, purging, the admin panel |
 | [Transports](docs/transports.md) | In-process, webhook, Vercel API, fallbacks and jobs |

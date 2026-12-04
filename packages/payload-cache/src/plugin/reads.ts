@@ -13,10 +13,11 @@
 import type { PayloadCacheOptions, ResolvedReadOptions } from '../core/options.js'
 import type { ReadOperation, ReadTagContext } from '../core/read-tags.js'
 import type { Logger } from '../core/types.js'
+import type { WorkInfo } from './next-env.js'
 import type { CacheRuntime } from './runtime.js'
 
 import { stableStringify } from '../core/hash.js'
-import { warnOnce } from '../core/logger.js'
+import { infoOnce, warnOnce } from '../core/logger.js'
 import { readSharedOptions, resolveReadOptions } from '../core/options.js'
 import { computeReadTags, preReadTags } from '../core/read-tags.js'
 import { getSchemaIndex } from '../core/schema.js'
@@ -159,12 +160,31 @@ export class ReadCaching {
       return
     }
     if (!opts?.tag) return
-    await this.tagInScope(event.req, event)
+    const work = await nextEnv().work()
+    // localApi caches render reads itself; only plain `tag` leaves them uncached.
+    if (work.kind === 'render' && !opts.localApi) this.noticeUncached(event, work.route)
+    await this.tagInScope(event.req, event, work)
+  }
+
+  /**
+   * A read of an opted-in collection while rendering a page, outside `"use cache"`: Next.js does
+   * not cache it, so the page renders on every request. Easy to miss after turning on `read.tag`,
+   * so say it once per route and collection in development (always in debug mode).
+   */
+  private noticeUncached(event: ReadEvent, route: string | undefined): void {
+    const payload = event.req.payload
+    if (!route || isAdminRoute(route, payload.config?.routes?.admin ?? '/admin')) return
+    const log = this.runtime.log(payload)
+    const message =
+      `${describe(event.op)} on ${route} ran outside "use cache", so it is not cached and the page renders on every request. ` +
+      `Move it into a "use cache" function or component to cache the page (see docs/caching-pages.md).`
+    if (process.env.NODE_ENV !== 'production') infoOnce(log, `uncached:${route}:${event.slug}`, message)
+    else log.debug(message)
   }
 
   /** Attach the read's tags when it runs inside a `"use cache"` scope; otherwise do nothing. */
-  private async tagInScope(req: any, event: ReadEvent): Promise<void> {
-    const work = await nextEnv().work()
+  private async tagInScope(req: any, event: ReadEvent, known?: WorkInfo): Promise<void> {
+    const work = known ?? (await nextEnv().work())
     if (work.kind !== 'cache-scope') return
     const next = await nextEnv().loadCache()
     if (!next?.cacheTag) return

@@ -61,6 +61,7 @@ Edit the post and this entry is invalidated as precisely as the `cms` version. S
 - **Access control.** The Local API skips access control by default (`overrideAccess: true`). Inside `"use cache"` the result is shared with every visitor, so pass `overrideAccess: false` for anything with read access rules. `cms` does this for you.
 - **Drafts and users.** A read with `draft: true` or a logged-in `user` is cached for everyone, too. The plugin warns once per collection in that case. Read drafts in Next.js draft mode, which skips the cache.
 - **Classic ISR.** Without Cache Components there's no `cacheTag`, so nothing is tagged. Use `cms`, or try `read.localApi`.
+- **Reads outside `"use cache"`.** They aren't cached, so their page renders on every request. In development the plugin logs this once per route and collection; with `debug` on, also in production. See [Caching your pages](caching-pages.md).
 
 Tagging a read costs one tag computation, the same work `cms` does. Reads outside a cache scope pay one lookup of the current Next.js work context.
 
