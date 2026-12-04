@@ -63,7 +63,8 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "pack:local": "npm run build && mkdir -p ../../.packs && npm pack --pack-destination ../../.packs",
-    "prepack": "node scripts/prepack.mjs"
+    "prepack": "node scripts/prepack.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npm run test:unit"
   },
   "peerDependencies": {
     "@vercel/functions": ">=2.0.0",

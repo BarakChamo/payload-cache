@@ -1,0 +1,97 @@
+name: Release
+
+# Publishes packages/payload-cache to npm and creates a GitHub release when a version tag is pushed:
+#
+#   npm version 0.2.0 --no-git-tag-version   (in packages/payload-cache), commit, merge to main
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# The tag must match package.json's version, and CI must have passed on the tagged commit.
+# A prerelease version (0.2.0-beta.1) is published under the `next` dist-tag; anything else under `latest`.
+#
+# Authentication: npm trusted publishing (OIDC, no token, with provenance). Configure it once on
+# npmjs.com -> payload-cache -> Settings -> Trusted publishing: GitHub Actions, repository
+# BarakChamo/payload-cache, workflow release.yml, environment npm. Until then, an NPM_TOKEN
+# repository secret (a granular automation token) works as a fallback.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # npm trusted publishing and provenance
+      actions: read # check the CI run for the tagged commit
+    defaults:
+      run:
+        working-directory: packages/payload-cache
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches the package version
+        id: version
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          tag="${GITHUB_REF_NAME}"
+          if [ "v${version}" != "${tag}" ]; then
+            echo "::error::Tag ${tag} does not match package.json version ${version}"
+            exit 1
+          fi
+          if [[ "${version}" == *-* ]]; then
+            echo "dist_tag=next" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Check CI passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow ci.yml --commit "${GITHUB_SHA}" \
+            --event push --status completed --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')
+          if [ "${conclusion}" = "0" ]; then
+            echo "::error::No successful CI run on main for ${GITHUB_SHA}. Tag a commit on main after CI has passed."
+            exit 1
+          fi
+
+      - name: Check the version is not already published
+        run: |
+          if npm view "payload-cache@${{ steps.version.outputs.version }}" version >/dev/null 2>&1; then
+            echo "::error::payload-cache@${{ steps.version.outputs.version }} is already on npm"
+            exit 1
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - run: bun install --frozen-lockfile
+
+      # prepublishOnly typechecks, builds and runs the unit tests; prepack copies the README and LICENSE.
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance --tag "${{ steps.version.outputs.dist_tag }}"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags="--generate-notes --verify-tag --title ${GITHUB_REF_NAME}"
+          if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then flags="$flags --prerelease"; fi
+          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" $flags
