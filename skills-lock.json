@@ -1,0 +1,96 @@
+{
+  "skills": {
+    "next-cache-components-adoption": {
+      "commit": "b6698b99b7a7b73929a3f8b1bee21741175e54c5",
+      "computedHash": "337c8f8a3e1f10341978cab858008f707e3a77e313de7e85d4e94e915c354a6b",
+      "skillPath": "skills/next-cache-components-adoption/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
+    },
+    "next-cache-components-optimizer": {
+      "commit": "b6698b99b7a7b73929a3f8b1bee21741175e54c5",
+      "computedHash": "fb37bb1709345039ee9e172ad97df5e80d49c6066f57ba00fb80e660fac3a85f",
+      "skillPath": "skills/next-cache-components-optimizer/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
+    },
+    "next-dev-loop": {
+      "commit": "b6698b99b7a7b73929a3f8b1bee21741175e54c5",
+      "computedHash": "b017504d5638aed70c9f9be8d2d5719de929144217beccef6a436a1a4df6f604",
+      "skillPath": "skills/next-dev-loop/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
+    },
+    "next-partial-prefetching-adoption": {
+      "commit": "b6698b99b7a7b73929a3f8b1bee21741175e54c5",
+      "computedHash": "83e1947ddb52fc9470e8e99b2907d9024c5c376090d524a1d30e29b08ff90c7c",
+      "skillPath": "skills/next-partial-prefetching-adoption/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
+    },
+    "next-partial-prefetching-optimizer": {
+      "commit": "b6698b99b7a7b73929a3f8b1bee21741175e54c5",
+      "computedHash": "c4d4d98b669a36694762293387d9a14a4242daa025453a21d766311e5eda759e",
+      "skillPath": "skills/next-partial-prefetching-optimizer/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
+    },
+    "next-performance": {
+      "commit": "b6698b99b7a7b73929a3f8b1bee21741175e54c5",
+      "computedHash": "2fb210201ecac38fa78da58ddeab7df296212f9522426ab4f69a010521c33123",
+      "skillPath": "skills/next-performance/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
+    },
+    "payload": {
+      "commit": "4b3bf4a44c50bed307d0f0e5dbb4c92873272763",
+      "computedHash": "bc7b1d7e39f310198fda0bec9d127e9cffb96fd144212f85fc52c523fec81a7b",
+      "skillPath": "packages/payload/skills/payload/SKILL.md",
+      "source": "payloadcms/payload",
+      "sourceType": "github"
+    },
+    "tenets": {
+      "commit": "ba6318fd14ea27d1bc10b89b696d3beb9137bc18",
+      "computedHash": "5e606bec0d560774bb1511842b9bea6c9e4331366152961dcb3c6857dbfa209a",
+      "skillPath": "skills/tenets/SKILL.md",
+      "source": "BarakChamo/tenets",
+      "sourceType": "github"
+    },
+    "tenets-audit": {
+      "commit": "ba6318fd14ea27d1bc10b89b696d3beb9137bc18",
+      "computedHash": "59098d595a9d3122de7c500b1a19b61312d7426eac3a31062b66fea04ca0f67c",
+      "skillPath": "skills/tenets-audit/SKILL.md",
+      "source": "BarakChamo/tenets",
+      "sourceType": "github"
+    },
+    "tenets-check": {
+      "commit": "ba6318fd14ea27d1bc10b89b696d3beb9137bc18",
+      "computedHash": "8fcf17df7ddf21d4cfcf814e7df1924099617c3816b994008fedf2e836af87b2",
+      "skillPath": "skills/tenets-check/SKILL.md",
+      "source": "BarakChamo/tenets",
+      "sourceType": "github"
+    },
+    "tenets-init": {
+      "commit": "ba6318fd14ea27d1bc10b89b696d3beb9137bc18",
+      "computedHash": "8591d027f1d2e241122dfe52f466d45bc3619a4350c3f0c4a2fb3fe151638cfd",
+      "skillPath": "skills/tenets-init/SKILL.md",
+      "source": "BarakChamo/tenets",
+      "sourceType": "github"
+    },
+    "tenets-realign": {
+      "commit": "ba6318fd14ea27d1bc10b89b696d3beb9137bc18",
+      "computedHash": "ef2919f12a3a5675f54a7046f4f8949ee5c73f5046334409857dddd70cb0761b",
+      "skillPath": "skills/tenets-realign/SKILL.md",
+      "source": "BarakChamo/tenets",
+      "sourceType": "github"
+    },
+    "tenets-review": {
+      "commit": "ba6318fd14ea27d1bc10b89b696d3beb9137bc18",
+      "computedHash": "f56d9fee720598bd768af79a21b785796fe6e5c82e12e073cc7217dd745226c0",
+      "skillPath": "skills/tenets-review/SKILL.md",
+      "source": "BarakChamo/tenets",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

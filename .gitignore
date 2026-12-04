@@ -51,3 +51,6 @@ examples/*/package-lock.json
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Claude Code per-user settings
+.claude/settings.local.json
