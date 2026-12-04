@@ -46,6 +46,9 @@ export default buildConfig({
       // (the default) just reports them; use webhookTransport(...) or 'job' in production.
       fallback: 'log',
       debug: process.env.PAYLOAD_CACHE_DEBUG === '1',
+      // Experimental, off by default: cache plain `payload.find()` calls made while rendering a
+      // page, without `cms` or "use cache" (see /plain/[slug]).
+      collections: { posts: { read: { localApi: true } } },
     }),
   ],
 })

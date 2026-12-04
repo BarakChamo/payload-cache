@@ -107,6 +107,7 @@ export interface Page {
   markers: Record<string, number>
   setCookie: string[]
   location: string | null
+  headers: Headers
 }
 
 const MARKER = /data-rendered-at="(\d+)" data-marker="([\w-]+)"/g
@@ -140,6 +141,7 @@ async function getOnce(base: string, path: string, init: { cookie?: string; head
   const html = await res.text()
   return {
     cache: res.headers.get('x-nextjs-cache'),
+    headers: res.headers,
     vercelCache: res.headers.get('x-vercel-cache'),
     html,
     location: res.headers.get('location'),

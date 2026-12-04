@@ -47,6 +47,8 @@ On Vercel the examples also read the `DATABASE_URL` that the Neon integration se
 | `src/app/(frontend)/posts/[slug]/actions.ts` | A Server Action with `immediate: true`, so its response shows the new value |
 | `src/app/(frontend)/api/preview/route.ts` | Draft mode for logged-in editors; drafts never enter the cache |
 | `src/app/(frontend)/api/payload-cache/route.ts` | `createRevalidateRoute`: receives invalidations from writes outside a request |
+| `src/app/(frontend)/plain/[slug]/page.tsx` | The post page with plain `payload.find()` in `"use cache"`, tagged by the opt-in `read: { tag: true }` |
+| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads with CDN cache headers (`read: { http: true }`) |
 | `next.config.mjs` | `cacheComponents: true`, `partialPrefetching: false` |
 
 Every cached component renders a `data-rendered-at` timestamp. Reload a page and it stays the same; edit something the component shows and it changes. Try these:
@@ -63,6 +65,8 @@ The example's [README](../examples/website/README.md) covers deploying to Vercel
 ## `examples/without-cache-components`
 
 The same blog with `cacheComponents` off. The reader notices that `cacheTag` isn't available and caches each read with `unstable_cache`, tagged per collection and global. Writes invalidate those tags, and the ISR pages that used them re-render. Any post edit refreshes every page that read posts. That's coarser, but still correct.
+
+`/plain/[slug]` shows the experimental `read: { localApi: true }`: an ISR page that calls `payload.find()` directly, with no `cms` and no cache directive, and still refreshes on edits.
 
 See its [README](../examples/without-cache-components/README.md).
 

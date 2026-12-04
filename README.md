@@ -28,7 +28,7 @@
 
 Most Payload sites cache whole pages and purge them by hand: a `revalidatePath` hook per collection, a list of paths to remember, and the whole site purged when in doubt. payload-cache does it for you:
 
-- **Caches data, not just pages.** Every read is tagged with exactly the documents, fields and query values it depends on. It works with `"use cache"`, `"use cache: remote"`, ISR, Partial Prerendering and the Vercel Runtime Cache.
+- **Caches data, not just pages.** Every read is tagged with exactly the documents, fields and query values it depends on. It works with `"use cache"`, `"use cache: remote"`, ISR, Partial Prerendering and the Vercel Runtime Cache, through a small reader or, opt-in, your existing `payload.find()` calls.
 - **Invalidates for you.** The plugin watches every create, update, publish, unpublish, trash, restore and delete, and refreshes only the cached reads that write could have changed.
 - **Correct by default.** Cached reads run as an anonymous visitor, drafts are never cached, and takedowns never serve stale content. Writes outside a request fall back to a job or webhook instead of being lost.
 - **Runs where you do.** Payload 3 and 4 beta, on SQLite, Postgres and MongoDB, with or without Cache Components, on Vercel or your own server.
@@ -87,6 +87,8 @@ async function getPost(slug: string) {
 
 That's it. Edit the post and its page refreshes. So does the home page that lists it, and every page showing its author if you rename the author. A page showing an unrelated post stays cached.
 
+**Already calling `payload.find()` everywhere?** Keep those calls. Opt in with `payloadCache({ read: { tag: true } })`, globally or per collection, and the plugin tags Local API reads inside `"use cache"` the same way. Pass `overrideAccess: false` so cached results only hold what visitors may see. The same opt-in style covers [CDN caching for REST](docs/without-the-reader.md#cdn-caching-for-rest) and, experimentally, [pages without `"use cache"`](docs/without-the-reader.md#local-api-caching-experimental). See [Caching without `cms`](docs/without-the-reader.md).
+
 The [getting started guide](docs/getting-started.md) walks through each step, the Cache Components page rules, and setups without Cache Components.
 
 ## How it works
@@ -112,7 +114,15 @@ Edits are served stale-while-revalidate, and takedowns expire at once. Read more
 
 `cms` has the Local API's read methods (`find`, `findOne`, `findByID`, `findGlobal`, `count`), with your generated types. Call them inside `"use cache"`, `"use cache: remote"` or `"use cache: private"`. Without Cache Components the reader falls back to `unstable_cache` with collection-level tags, so the same code works on classic ISR.
 
-→ [Reading data](docs/reading.md)
+Not ready to switch to `cms`? These are off until you turn them on, globally or per collection:
+
+| `read` option | Caches |
+|---|---|
+| `tag` | your existing `payload.find()` calls inside `"use cache"`, tagged precisely |
+| `http` | anonymous REST reads at the CDN, through `createPublicApiRoute`, purged by tag |
+| `localApi` (experimental) | `payload.find()` while a page renders, without `"use cache"` |
+
+→ [Reading data](docs/reading.md) · [Caching without `cms`](docs/without-the-reader.md)
 
 ### Invalidation
 
@@ -158,6 +168,7 @@ One tag reaches the CDN, ISR, `"use cache: remote"` and the Runtime Cache. Both 
 | [Getting started](docs/getting-started.md) | Install, Cache Components setup, your first cached read |
 | [How it works](docs/concepts.md) | Tags, soft and hard invalidation, renders in flight, the tag budget |
 | [Reading data](docs/reading.md) | `createCache`, cache scopes, access, without Cache Components, key-value stores |
+| [Caching without `cms`](docs/without-the-reader.md) | Opt-in: tag plain Local API reads, CDN caching for REST, experimental Local API caching |
 | [Invalidation](docs/invalidation.md) | Request flags, custom tags, `dependsOn`, purging, the admin panel |
 | [Transports](docs/transports.md) | In-process, webhook, Vercel API, fallbacks and jobs |
 | [Drafts, preview and localization](docs/drafts-and-localization.md) | Draft mode, preview, per-locale tags |

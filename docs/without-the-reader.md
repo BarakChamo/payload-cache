@@ -1,0 +1,116 @@
+# Caching without `cms`
+
+`cms` (the reader from `createCache`) is the safest way to read: it reads as the public, handles draft mode and works with or without Cache Components. But an existing project already calls the Local API in hundreds of places, and some data is fetched over REST. These options cache those reads too, invalidated by the same writes. **All of them are off by default.**
+
+| Option | Caches | Needs |
+|---|---|---|
+| [`read.tag`](#tag-plain-local-api-reads) | `payload.find()` & co. inside `"use cache"` | Cache Components |
+| [`read.http`](#cdn-caching-for-rest) | anonymous REST reads at the CDN | a route you mount, a CDN with cache tags |
+| [`read.localApi`](#local-api-caching-experimental) **experimental** | `payload.find()` & co. while a page renders, without `"use cache"` | nothing else |
+
+## Turning them on
+
+Set an option for every collection and global with the plugin's `read`, and override it per collection or global with their own `read`. Each key resolves separately: an entity's value wins when it's set.
+
+```ts
+payloadCache({
+  // Every collection and global:
+  read: { tag: true },
+
+  // Or per collection and global:
+  collections: {
+    posts: { read: { tag: true, http: true } },
+    authors: { read: { tag: true } },
+    users: { read: { tag: false } },
+  },
+  globals: {
+    header: { read: { http: { maxAge: 3600 } } },
+  },
+})
+```
+
+Collections the plugin doesn't track (`collections: { slug: false }`, Payload's internal collections) are never cached by these options.
+
+## Tag plain Local API reads
+
+With `read: { tag: true }`, the plugin tags `find`, `findByID`, `count`, `findDistinct` and `findGlobal` whenever they run inside a `"use cache"` scope, with the same tags `cms` would attach. Existing code works as is:
+
+```tsx
+import config from '@payload-config'
+import { cacheLife } from 'next/cache'
+import { getPayload } from 'payload'
+
+async function getPost(slug: string) {
+  'use cache'
+  cacheLife('max')
+  const payload = await getPayload({ config })
+  const { docs } = await payload.find({
+    collection: 'posts',
+    depth: 1,
+    overrideAccess: false, // read as a visitor: see below
+    where: { slug: { equals: slug } },
+  })
+  return docs[0] ?? null
+}
+```
+
+Edit the post and this entry is invalidated as precisely as the `cms` version. So are pages that only populated it, lists it could join or leave, and queries on the fields you changed. Reads outside a cache scope are untouched, and reads through `cms` are left to `cms`.
+
+**What it doesn't do.** Tagging decides when an entry is invalidated, not what goes into it:
+
+- **Access control.** The Local API skips access control by default (`overrideAccess: true`). Inside `"use cache"` the result is shared with every visitor, so pass `overrideAccess: false` for anything with read access rules. `cms` does this for you.
+- **Drafts and users.** A read with `draft: true` or a logged-in `user` is cached for everyone, too. The plugin warns once per collection in that case. Read drafts in Next.js draft mode, which skips the cache.
+- **Classic ISR.** Without Cache Components there's no `cacheTag`, so nothing is tagged. Use `cms`, or try `read.localApi`.
+
+Tagging a read costs one tag computation, the same work `cms` does. Reads outside a cache scope pay one lookup of the current Next.js work context.
+
+## CDN caching for REST
+
+With `read: { http: true }`, Payload's REST API can be cached by a CDN and purged by tag. Mount the public route next to your pages:
+
+```ts
+// app/(frontend)/public-api/[...slug]/route.ts
+import config from '@payload-config'
+import { createPublicApiRoute } from 'payload-cache/next'
+
+export const GET = createPublicApiRoute({ config })
+```
+
+`/public-api/posts?where[slug][equals]=hello` answers like `/api/posts?…` would for a visitor who isn't logged in, with these headers:
+
+| Header | On Vercel | Elsewhere |
+|---|---|---|
+| CDN cache lifetime | `Vercel-CDN-Cache-Control: max-age=86400, stale-while-revalidate=604800` | `CDN-Cache-Control` |
+| Cache tags | `Vercel-Cache-Tag: pc:all,pc:d:posts:42,…` | `Cache-Tag` (Cloudflare and others) |
+| Browser | `Cache-Control: public, max-age=0, must-revalidate` | same |
+
+Writes invalidate the same tags as everywhere else. On Vercel, `revalidateTag` (the default transport) and the Vercel REST transport purge tagged CDN responses as well as pages.
+
+Why a separate route and not `/api` itself:
+
+- **CDNs leave cookies out of the cache key.** Payload's admin panel calls the same `/api` URLs with a session cookie; a cached public response would be served to editors.
+- **Only reads.** `GET` only; only a collection's list, `count` and documents by ID, and globals. Auth, versions and custom endpoints answer 404.
+- **Only what you opt in.** Collections and globals without `read.http` answer 404.
+- **Always anonymous.** `Authorization` and `Cookie` are removed before Payload sees the request. Responses with drafts, errors or more than 128 tags get `Cache-Control: private, no-store` and no CDN headers. Populated relationships are tagged like any other read, so editing an author purges the post responses that embed it.
+
+Options: `http: { maxAge, staleWhileRevalidate, headers: { cacheControl, tags } }`. If several reads in one response have different settings, the shortest lifetimes win.
+
+**GraphQL isn't covered.** Payload serves GraphQL over POST, which CDNs don't cache.
+
+## Local API caching (experimental)
+
+`read: { localApi: true }` caches Local API reads made while a page renders, even outside `"use cache"`. It's for projects that can't add cache directives yet, such as classic ISR pages that call `payload.find()` directly.
+
+The plugin wraps `payload.find`, `findByID`, `count` and `findGlobal`. A read is cached with `unstable_cache` and collection-level tags only when all of these hold:
+
+- the collection or global has `localApi` on;
+- the call has no `req`, `user`, `draft: true` or `showHiddenFields: true`;
+- Next.js is rendering a page or layout that isn't under the admin route.
+
+Everything else reads fresh data, every time: server actions and route handlers (writes happen there), hooks that pass `req` (as Payload recommends), scripts, jobs and the admin panel. Inside `"use cache"`, reads are tagged precisely instead, so `localApi` implies `tag`. Results come back through `unstable_cache`, so they're JSON (dates as strings, which is what Payload returns anyway).
+
+| Option | Default | Description |
+|---|---|---|
+| `localApi.revalidate` | `false` | Time-based expiry in seconds, or `false` for tags only. |
+
+Why experimental: it changes what `payload.find()` returns on the instance, so anything that reads during a render without passing `req` gets cached data, possibly served stale once after an edit (the soft profile). It relies on Next.js internals to know whether it runs in a render, an action or a cache scope. If a Next.js release moves them, nothing is cached and reads go to the database. Tags are coarser than `cms`'s: any edit to a collection refreshes every cached read of it.

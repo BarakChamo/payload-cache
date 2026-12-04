@@ -4,6 +4,8 @@ import { type Api, get, isNotFound, listedSlugs, log, type Page, poll, type Resu
 export interface ScenarioOptions {
   /** Exact (document-level) invalidation: assert that unrelated pages keep their render. */
   precise: boolean
+  /** The example serves /public-api (createPublicApiRoute). */
+  publicApi: boolean
 }
 
 /** nextTransport's default raceWindowMs: every write is invalidated again this much later. */
@@ -93,6 +95,52 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
     R.eventually('/ shows the new title', await poll(() => g('/'), (p) => p.html.includes(title)))
     R.eventually("the author's page shows the new title", await poll(() => g('/authors/alice'), (p) => p.html.includes(title)))
     await assertUntouched(snap, ['/posts/tagging-reads', '/posts/postgres-commits', '/authors/bob'])
+  }
+
+  // ---------------------------------------------------------------- plain Local API reads (opt-in)
+  // /plain/[slug] reads posts with payload.find() instead of cms. The website example tags those
+  // reads with `read: { tag: true }` inside "use cache"; the other example caches them with the
+  // experimental `read: { localApi: true }` (unstable_cache, collection-level tags).
+  R.scenario = 'plain-reads'
+  {
+    const PLAIN = ['/plain/hello-world', '/plain/tagging-reads']
+    const snap = await settle(PLAIN)
+    for (const path of PLAIN) {
+      const a = await g(path)
+      await sleep(200)
+      const b = await g(path)
+      R.check(
+        `${path} is served from cache (same plain marker)`,
+        a.status === 200 && a.markers.plain !== undefined && fmt(a.markers) === fmt(b.markers) && fmt(a.markers) === fmt(snap[path]!.markers),
+        `status ${a.status} markers ${fmt(a.markers)} vs ${fmt(b.markers)}`,
+      )
+    }
+    const post = await api.findBySlug('posts', 'hello-world')
+    const title = `Hello plain (edited ${Date.now()})`
+    await api.req('PATCH', `/api/posts/${post.id}`, { title })
+    R.eventually('/plain/hello-world shows the new title', await poll(() => g('/plain/hello-world'), (p) => text(p.html, 'post-title') === title), (p) => `title ${text(p.html, 'post-title')}`)
+    await assertUntouched(snap, ['/plain/tagging-reads'])
+  }
+
+  // ---------------------------------------------------------------- public REST mirror (opt-in)
+  if (opts.publicApi) {
+    R.scenario = 'public-api'
+    const path = '/public-api/posts?where[slug][equals]=tagging-reads&depth=0'
+    const first = await g(path)
+    const body = JSON.parse(first.html)
+    // Locally the generic header names are used; on Vercel the CDN strips Vercel-Cache-Tag.
+    const tags = first.headers.get('cache-tag') ?? first.headers.get('vercel-cache-tag')
+    const cdn = first.headers.get('cdn-cache-control') ?? first.headers.get('vercel-cdn-cache-control')
+    R.check('public API answers with the post', first.status === 200 && body.docs?.[0]?.slug === 'tagging-reads', `status ${first.status}`)
+    if (first.vercelCache === null) {
+      R.check('public API response carries CDN cache headers', Boolean(cdn) && Boolean(tags?.includes(':v:posts:slug=')), `cdn ${cdn} tags ${tags}`)
+    }
+    R.check('public API ignores credentials', (await g('/public-api/posts?depth=0', api.cookie)).html.includes('draft-post') === false)
+    R.check('public API refuses collections without read.http', (await g('/public-api/users')).status === 404)
+    const post = await api.findBySlug('posts', 'tagging-reads')
+    const title = `Tagging reads (edited ${Date.now()})`
+    await api.req('PATCH', `/api/posts/${post.id}`, { title })
+    R.eventually('public API shows the new title', await poll(() => g(path), (p) => p.html.includes(title)), (p) => `vercel ${p.vercelCache} ${p.html.slice(0, 120)}`)
   }
 
   // ---------------------------------------------------------------- edit author name

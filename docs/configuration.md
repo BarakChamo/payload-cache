@@ -22,6 +22,9 @@ import { payloadCache } from 'payload-cache'
 | `admin.panel` | `boolean` | `true` | Add the purge panel to the admin dashboard. |
 | `admin.access` | `({ req }) => boolean` | logged-in admin user | Who may call the purge and status endpoints. |
 | `read.tagBudget` | `number` | `32` | Default per-read limit of document tags before collapsing to collection tags. Readers pick it up from the config. |
+| `read.tag` | `boolean` | `false` | Tag plain Local API reads inside `"use cache"`. See [Caching without `cms`](without-the-reader.md#tag-plain-local-api-reads). |
+| `read.http` | `boolean \| HttpCacheOptions` | `false` | Serve anonymous REST reads through `createPublicApiRoute` with CDN cache headers. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest). |
+| `read.localApi` | `boolean \| { revalidate }` | `false` | **Experimental.** Cache Local API reads made while a page renders. See [Local API caching](without-the-reader.md#local-api-caching-experimental). |
 
 ### `CollectionCacheOptions`
 
@@ -30,6 +33,15 @@ import { payloadCache } from 'payload-cache'
 | `enabled` | `boolean` | `true` | Same as passing `false`. |
 | `immediate` | `boolean` | `false` | Send this collection's changes with the hard profile (never serve stale). |
 | `extraTags` | `string[] \| ({ doc, previousDoc }) => string[]` | — | Custom tag names to invalidate on every public change. See [custom tags](invalidation.md#custom-tags). |
+| `read` | `{ tag?, http?, localApi? }` | plugin's `read` | Read caching for this collection or global. Each key overrides the plugin-wide value. |
+
+### `HttpCacheOptions`
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `maxAge` | `number` | `86400` | Seconds the CDN serves a response without revalidating. Writes purge earlier. |
+| `staleWhileRevalidate` | `number` | `604800` | Seconds the CDN may serve a stale response while revalidating. |
+| `headers` | `{ cacheControl?, tags? }` | Vercel: `Vercel-CDN-Cache-Control`, `Vercel-Cache-Tag`; elsewhere `CDN-Cache-Control`, `Cache-Tag` | Header names for your CDN. |
 
 ### Schema annotations
 
@@ -63,6 +75,15 @@ import { createCache } from 'payload-cache/next'
 | `debug` | `boolean` | plugin's `debug` | Log every read. |
 
 The reader reads `prefix`, `namespace`, `localeTags` and `tagBudget` from the plugin's settings on the config, so both sides always agree. If the frontend has no access to the CMS config (a separate frontend reading over the Local API is rare), make sure both use the same values.
+
+## Public REST route: `createPublicApiRoute({ config })`
+
+```ts
+import { createPublicApiRoute } from 'payload-cache/next'
+export const GET = createPublicApiRoute({ config }) // app/(frontend)/public-api/[...slug]/route.ts
+```
+
+Serves anonymous `GET` reads of collections and globals with `read.http`. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest).
 
 ## Environment variables
 

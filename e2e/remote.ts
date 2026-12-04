@@ -67,7 +67,7 @@ R.check(`plugin status endpoint reports the ${transport} transport`, status.tran
 if (only === 'all' || only === 'scenarios') {
   const t = Date.now()
   // --imprecise: collection-level invalidation (the without-cache-components example).
-  await runScenarios(base, api, R, { precise: !a.includes('--imprecise') })
+  await runScenarios(base, api, R, { precise: !a.includes('--imprecise'), publicApi: !a.includes('--imprecise') })
   R.timings['scenarios ms'] = Date.now() - t
 }
 if (q5Iterations > 0 && (only === 'all' || only === 'q5')) {

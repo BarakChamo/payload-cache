@@ -10,6 +10,8 @@ export type {
   FindGlobalArgs,
   ReadInfo,
 } from './reader.js'
+export { createPublicApiRoute } from './public-api.js'
+export type { PublicApiRouteOptions } from './public-api.js'
 export { createRevalidateRoute } from './route.js'
 export type { RevalidateRouteOptions } from './route.js'
 export { nextTransport } from '../transports/next.js'

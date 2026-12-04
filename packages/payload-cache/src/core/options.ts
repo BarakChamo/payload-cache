@@ -2,6 +2,57 @@ import type { InvalidationProfile, InvalidationReport, Transport } from './types
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/**
+ * Caching for reads that do not go through `createCache` (plain `payload.find()` and friends,
+ * REST). Everything here is off by default: set it for all collections and globals with the
+ * plugin's `read` option, and override it per collection or global with their `read` option.
+ */
+export interface ReadCacheOptions {
+  /**
+   * Tag plain Local API reads (`payload.find`, `findByID`, `count`, `findDistinct`,
+   * `findGlobal`) that run inside a `"use cache"` scope, exactly like `createCache` does, so they
+   * are invalidated precisely. Reads outside a cache scope are untouched. Needs Cache Components.
+   *
+   * Tagging does not change what the read returns: a plain Local API read skips access control
+   * by default, and whatever it returns is cached for every visitor. Pass
+   * `overrideAccess: false` (or use `createCache`) for content with read access rules.
+   * @default false
+   */
+  tag?: boolean
+  /**
+   * Let a CDN cache anonymous `GET` responses of Payload's REST API, tagged so that writes
+   * purge exactly the responses they affect. Requests with a user, drafts and errors are never
+   * marked cacheable. GraphQL is not covered: Payload serves it over POST, which CDNs do not cache.
+   * @default false
+   */
+  http?: boolean | HttpCacheOptions
+  /**
+   * **Experimental.** Cache Local API reads made while rendering a page, even outside
+   * `"use cache"`, with `unstable_cache` and collection-level tags. Only reads without `req`,
+   * `user` or `draft: true` qualify; server actions, route handlers, hooks that pass `req`,
+   * scripts and the admin panel always read fresh data. Implies `tag`.
+   * @default false
+   */
+  localApi?: boolean | LocalApiCacheOptions
+}
+
+export interface HttpCacheOptions {
+  /** Seconds the CDN may serve a response without revalidating. Writes purge earlier. @default 86400 */
+  maxAge?: number
+  /** Seconds the CDN may serve a stale response while it revalidates. @default 604800 */
+  staleWhileRevalidate?: number
+  /**
+   * Header names. Defaults to Vercel's (`Vercel-CDN-Cache-Control`, `Vercel-Cache-Tag`) when
+   * running on Vercel, otherwise `CDN-Cache-Control` and `Cache-Tag` (Cloudflare and others).
+   */
+  headers?: { cacheControl?: string; tags?: string }
+}
+
+export interface LocalApiCacheOptions {
+  /** `revalidate` for `unstable_cache`, in seconds, or false to rely on tags only. @default false */
+  revalidate?: false | number
+}
+
 export interface CollectionCacheOptions {
   /** Set to false to stop tracking writes to this collection. @default true */
   enabled?: boolean
@@ -17,6 +68,8 @@ export interface CollectionCacheOptions {
    * Return names, not full tags: they are namespaced with `tags.custom`.
    */
   extraTags?: string[] | ((args: { doc: any; previousDoc: any }) => string[])
+  /** Read caching for this collection or global; overrides the plugin's `read` option. */
+  read?: ReadCacheOptions
 }
 
 export interface PayloadCacheOptions {
@@ -64,8 +117,12 @@ export interface PayloadCacheOptions {
     /** Who may purge. @default any logged-in user of the admin user collection */
     access?: (args: { req: any }) => boolean | Promise<boolean>
   }
-  /** Read-side defaults, picked up by `createCache`. */
-  read?: {
+  /**
+   * Read-side options. `tagBudget` is also picked up by `createCache`; the rest turns on caching
+   * for reads that do not go through `createCache` (see `ReadCacheOptions`), for every
+   * collection and global. Override per collection or global with their `read` option.
+   */
+  read?: ReadCacheOptions & {
     /** Max document tags per cached read before collapsing to collection tags. @default 32 */
     tagBudget?: number
   }
@@ -111,5 +168,40 @@ export function readSharedOptions(config: any): ResolvedSharedOptions {
     namespace: shared?.namespace,
     prefix: shared?.prefix ?? 'pc',
     tagBudget: shared?.tagBudget ?? 32,
+  }
+}
+
+export interface ResolvedReadOptions {
+  tag: boolean
+  http: null | Required<Omit<HttpCacheOptions, 'headers'>> & { headers: { cacheControl: string; tags: string } }
+  localApi: null | Required<LocalApiCacheOptions>
+}
+
+/**
+ * Merge the plugin-wide `read` option with an entity's own. Each key is resolved separately:
+ * the entity's value wins when set.
+ */
+export function resolveReadOptions(
+  global: ReadCacheOptions | undefined,
+  entity: ReadCacheOptions | undefined,
+  env: { onVercel: boolean } = { onVercel: Boolean(typeof process !== 'undefined' && process.env?.VERCEL) },
+): ResolvedReadOptions {
+  const pick = <K extends keyof ReadCacheOptions>(key: K): ReadCacheOptions[K] => entity?.[key] ?? global?.[key]
+  const http = pick('http')
+  const localApi = pick('localApi')
+  const httpOpts = typeof http === 'object' ? http : {}
+  return {
+    http: http
+      ? {
+          headers: {
+            cacheControl: httpOpts.headers?.cacheControl ?? (env.onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'),
+            tags: httpOpts.headers?.tags ?? (env.onVercel ? 'Vercel-Cache-Tag' : 'Cache-Tag'),
+          },
+          maxAge: httpOpts.maxAge ?? 86400,
+          staleWhileRevalidate: httpOpts.staleWhileRevalidate ?? 604800,
+        }
+      : null,
+    localApi: localApi ? { revalidate: (typeof localApi === 'object' ? localApi.revalidate : undefined) ?? false } : null,
+    tag: Boolean(pick('tag') || localApi),
   }
 }

@@ -50,6 +50,15 @@ export default buildConfig({
           ? webhookTransport({ secret: process.env.PAYLOAD_CACHE_SECRET, url: process.env.PAYLOAD_CACHE_WEBHOOK_URL })
           : 'log',
       debug: process.env.PAYLOAD_CACHE_DEBUG === '1',
+      // Opt-in caching for reads that do not go through `cms` (all off by default):
+      // - tag: plain `payload.find()` inside "use cache" is tagged too (see /plain/[slug]);
+      // - http: /public-api serves anonymous REST reads with CDN cache headers.
+      collections: {
+        authors: { read: { http: true, tag: true } },
+        categories: { read: { http: true, tag: true } },
+        posts: { read: { http: true, tag: true } },
+      },
+      globals: { header: { read: { http: true, tag: true } } },
     }),
   ],
 })

@@ -2,9 +2,10 @@
 /**
  * Invalidation oracle.
  *
- * Seeds a structurally complete content graph, runs a catalog of cached reads through the real
- * reader (`createCache`) to obtain their results and tags, then applies random writes through
- * the Local API and checks, for every read:
+ * Seeds a structurally complete content graph, runs a catalog of cached reads twice, through the
+ * real reader (`createCache`) and as plain Local API calls tagged by the plugin's opt-in read
+ * hooks (`read: { tag: true }`), to obtain their results and tags. Then applies random writes
+ * through the Local API and checks, for every read:
  *
  *   result changed  =>  read tags ∩ written tags ≠ ∅          (correctness: never stale)
  *
@@ -18,6 +19,7 @@ import type { TestPayload } from '../fixtures/payload.js'
 
 import { createCache } from '../../src/next/reader.js'
 import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
+import { setNextEnvForTests } from '../../src/plugin/next-env.js'
 import { createMedia, lexical, rng, seed } from '../fixtures/content.js'
 import { startPayload } from '../fixtures/payload.js'
 
@@ -43,7 +45,24 @@ const cms = () =>
     },
   )
 
-type Cms = ReturnType<typeof cms>
+type Cms = Pick<ReturnType<typeof cms>, 'count' | 'find' | 'findByID' | 'findGlobal' | 'findOne'>
+
+/**
+ * The same reads as plain Local API calls, as an app would write them inside "use cache". Public
+ * access (`overrideAccess: false`), so results match the reader's; tags come from the read hooks.
+ */
+const localApi = (): Cms => {
+  const p = t.payload as any
+  return {
+    count: (args: any) => p.count({ ...args, overrideAccess: false }),
+    find: (args: any) => p.find({ ...args, overrideAccess: false }),
+    findByID: (args: any) => p.findByID({ ...args, disableErrors: true, overrideAccess: false }).then((d: any) => d ?? null),
+    findGlobal: (args: any) => p.findGlobal({ ...args, overrideAccess: false }),
+    findOne: (args: any) =>
+      p.find({ ...args, limit: 1, overrideAccess: false, pagination: false }).then((r: any) => r.docs[0] ?? null),
+  } as Cms
+}
+
 interface Query {
   name: string
   run: (c: Cms) => Promise<unknown>
@@ -90,14 +109,17 @@ function buildQueries(): Query[] {
 }
 
 async function runAll(queries: Query[]) {
-  const c = cms()
+  const readers: Array<[string, Cms]> = [['cms', cms()], ['local', localApi()]]
   const out = new Map<string, { result: unknown; tags: Set<string> }>()
-  for (const query of queries) {
-    collector = []
-    const result = await query.run(c)
-    const tags = new Set(collector)
-    collector = null
-    out.set(query.name, { result: JSON.parse(JSON.stringify(result ?? null)), tags })
+  for (const [mode, c] of readers) {
+    for (const query of queries) {
+      collector = []
+      const result = await query.run(c)
+      const tags = new Set(collector)
+      collector = null
+      if (tags.size === 0) throw new Error(`${mode} read "${query.name}" attached no tags`)
+      out.set(`[${mode}] ${query.name}`, { result: JSON.parse(JSON.stringify(result ?? null)), tags })
+    }
   }
   return out
 }
@@ -241,13 +263,24 @@ function buildWrites(): Write[] {
 
 describe(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'})`, () => {
   beforeAll(async () => {
-    t = await startPayload('oracle')
+    // Plain Local API reads are tagged only while a fake "use cache" scope is open (collector set).
+    setNextEnvForTests({
+      loadCache: async () => ({
+        cacheTag: (...tags: string[]) => {
+          if (!collector) throw new Error('cacheTag outside scope')
+          collector.push(...tags)
+        },
+      }),
+      work: async () => ({ kind: collector ? 'cache-scope' : 'none' }),
+    })
+    t = await startPayload('oracle', { read: { tag: true } })
     await t.reset()
     data = await seed(t.payload, rng(SEED))
     t.transport.clear()
   })
 
   afterAll(async () => {
+    setNextEnvForTests()
     await t?.destroy()
   })
 
