@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/payload-cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: npx tsc -p tsconfig.json --noEmit
+      - run: npx vitest run --project unit
+      - run: npm run build && npm pack --dry-run
+
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        payload: [v3, v4]
+        db: [sqlite, postgres, mongo]
+    env:
+      PC_DB: ${{ matrix.db }}
+      PC_POSTGRES_URL: postgres://postgres:postgres@localhost:54329/payload_cache
+      PC_ORACLE_ITERATIONS: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Start Postgres
+        if: matrix.db == 'postgres'
+        run: docker run -d --name pg -p 54329:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=payload_cache postgres:17-alpine
+      - name: Start MongoDB (replica set)
+        if: matrix.db == 'mongo'
+        run: |
+          docker run -d --name mongo -p 27029:27017 mongo:8 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 30); do docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' && break; sleep 1; done
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+          for i in $(seq 1 30); do docker exec mongo mongosh --quiet --eval 'rs.status().ok' && break; sleep 1; done
+      - name: Wait for Postgres
+        if: matrix.db == 'postgres'
+        run: for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 1; done
+      - run: bun install --frozen-lockfile
+        working-directory: packages/payload-cache
+      - name: Payload 3
+        if: matrix.payload == 'v3'
+        working-directory: packages/payload-cache
+        run: npx vitest run --project integration
+      - name: Payload 4 beta
+        if: matrix.payload == 'v4'
+        working-directory: compat/payload4
+        run: bun install --frozen-lockfile && npx vitest run

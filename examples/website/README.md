@@ -1,0 +1,85 @@
+# payload-cache example: website (Cache Components)
+
+A small blog on Payload 3 + Next.js 16 with `cacheComponents: true`. Every page is fully static and
+cached; every write in the admin (or REST, GraphQL, Local API) invalidates exactly the pages that
+show what changed.
+
+## Run it
+
+```sh
+# from the repository root: build and pack the library (the example installs the tarball)
+cd packages/payload-cache && npm run pack:local && cd -
+
+cd examples/website
+cp .env.example .env          # SQLite by default
+npm install
+npm run seed                  # admin@example.com / password, 3 authors, 4 posts, 1 draft
+npm run build && npm start    # caching only behaves like production in `next build && next start`
+```
+
+Open http://localhost:3000 and the admin at http://localhost:3000/admin.
+
+Postgres: set `DATABASE_URI=postgres://…` in `.env`. Run `npm run seed` against it once from your
+machine (outside production, Payload pushes the schema), then build. This is also how to deploy
+it to Vercel with Neon or Supabase; use migrations for a real project.
+
+## What to look at
+
+| File | What it shows |
+|---|---|
+| `src/payload.config.ts` | `payloadCache()` plugin with defaults; SQLite or Postgres from `DATABASE_URI` / `DATABASE_URL`; webhook fallback for scripts |
+| `src/app/(frontend)/api/payload-cache/route.ts` | `createRevalidateRoute`: receives invalidations from writes made outside a request |
+| `src/lib/cms.ts` | `createCache({ config })`: the one reader you import everywhere |
+| `src/lib/queries.ts` | `'use cache'` + `cacheLife('max')` data functions; `getHeader` uses `'use cache: remote'` (with notes on when to prefer it) |
+| `src/app/(frontend)/layout.tsx` | header global read by a cached component; draft-mode banner in its own `<Suspense>` |
+| `src/app/(frontend)/posts/[slug]/page.tsx` | `generateStaticParams` + per-slug static pages; `notFound()` for unpublished posts |
+| `src/app/(frontend)/posts/[slug]/actions.ts` | Server Action writing with `context: { payloadCache: { immediate: true } }` (read-your-own-writes) |
+| `src/app/(frontend)/api/preview/route.ts` | draft mode for logged-in editors; drafts are never stored in the cache |
+| `src/collections/Posts.ts` | drafts, trash, public read access (`_status: published`) and the admin preview link |
+| `next.config.mjs` | `cacheComponents: true`, `partialPrefetching: false` (see the comment), no `serverExternalPackages` |
+
+Each cached component renders `<small data-rendered-at="…" data-marker="…">`: the time it last
+ran. Reload a page and the value stays the same; edit something it shows and it changes.
+
+Try it:
+
+1. Edit a post title in the admin: that post, `/` and the author's page update (the first reload
+   may still show the old title while the new page renders in the background:
+   stale-while-revalidate). Other posts keep their `data-rendered-at`.
+2. Rename an author: every post by that author updates, the others do not.
+3. Unpublish or trash a post: it disappears immediately (take-downs expire hard instead of
+   serving stale; on Vercel a request or two may still see it within about a second, see
+   `docs/vercel.md`).
+4. Edit the Header global: every page updates.
+5. Save a draft, then use "Preview" in the admin: you see the draft, visitors still see the
+   published post.
+6. Click "Like" on a post: the response already shows the new count.
+
+## Deploy to Vercel
+
+1. Create a project and add a Postgres database from the Vercel Marketplace (e.g. Neon). The
+   example reads its `DATABASE_URL`.
+2. Add `PAYLOAD_SECRET` (and, for the webhook fallback, `PAYLOAD_CACHE_SECRET`) as sensitive
+   environment variables.
+3. From your machine, seed the database once. A non-production `payload run` pushes the
+   schema; use migrations for a real project:
+   `DATABASE_URI=<unpooled url> PAYLOAD_SECRET=… SEED_ADMIN_PASSWORD=<strong password> npm run seed`
+4. Deploy (`vercel deploy --prod`). Set the framework preset to Next.js if the project was
+   created before its code.
+
+To invalidate the deployed site from scripts and migrations, run them with
+`PAYLOAD_CACHE_WEBHOOK_URL=https://<your-site>/api/payload-cache` and the same
+`PAYLOAD_CACHE_SECRET`. Without these, such writes only log their tags.
+
+This exact setup was validated on Vercel; see `e2e/README.md`.
+
+## Payload admin and Cache Components
+
+Payload 3.94 (and the 4.0 betas) support `cacheComponents`: `withPayload` sets `PAYLOAD_CACHE_COMPONENTS_ENABLED`
+and the admin root layout wraps itself in `<Suspense>`, so `next build` accepts the dynamic admin
+routes. Keep the generated `(payload)` route files as they are.
+
+## End-to-end tests
+
+`node e2e/run.ts` from the repository root builds this example in a scratch copy and checks all of
+the above over HTTP. See `e2e/README.md`.

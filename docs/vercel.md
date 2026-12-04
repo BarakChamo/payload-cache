@@ -1,0 +1,76 @@
+# Deploying on Vercel
+
+payload-cache uses Vercel's caches through standard Next.js APIs, so a Payload + Next.js app needs no Vercel-specific setup to start. This page explains which cache holds what, and what to configure for writes that happen outside a request.
+
+## Which cache holds what
+
+| You write | Stored in | Shared by | Survives deploys |
+|---|---|---|---|
+| A page or layout with `"use cache"` and no dynamic APIs (prerendered) | ISR, served from the CDN | everyone, all regions | no (per deployment) |
+| `"use cache"` in a dynamic route | the function instance's memory | one instance | no |
+| `"use cache: remote"` | Vercel Runtime Cache (regional) | all instances in the region | yes, while the function's code is unchanged |
+| `createCache({ store: vercelRuntimeStore() })` | Vercel Runtime Cache | all instances in the region | yes |
+
+One `revalidateTag(tag)` invalidates all of them for that tag: ISR, remote entries and Runtime Cache. The same is true of `getCache().expireTag` and the REST API. This was verified on Vercel; see the [spike report](spikes.md#q2-one-invalidation-vs-remote-cache-isr-route-and-getcache-vercel).
+
+## Default setup (Payload and frontend in one project)
+
+Writes from the admin, REST and GraphQL run in Vercel Functions, inside a request, so the default in-process transport works. Add a fallback for writes outside a request: seeds, migrations, jobs and scheduled publishing.
+
+```ts
+import { payloadCache } from 'payload-cache'
+import { vercelTransport } from 'payload-cache/vercel'
+
+payloadCache({
+  fallback: vercelTransport(), // reads VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID
+})
+```
+
+Set `VERCEL_TOKEN` (sensitive), `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID` in the project's environment variables. Without them the fallback reports itself unavailable and logs the tags.
+
+## Separate Payload deployment
+
+When Payload runs in a different project or outside Vercel, invalidate the frontend project through the API:
+
+```ts
+payloadCache({ transport: vercelTransport({ projectId: 'my-frontend' }) })
+```
+
+Or use the [webhook transport](transports.md#webhook-separate-cms-and-frontend) when the frontend should decide. With Deployment Protection on, pass the automation bypass header.
+
+## Limits that matter
+
+- **128 tags per remote entry.** A `"use cache: remote"` entry whose tags total more than 128, counting nested scopes, is never stored. Vercel answers the write with HTTP 400, and Next.js logs it at info level as `Failed to set …`. The reader caps each read at 64 tags (32 document tags by default; see [tag budget](concepts.md#tag-budget)). Keep remote scopes to one or two reads, or lower `tagBudget`.
+- **128 tags per `cacheTag` call.** Handled by the reader.
+- **ISR routes** accept many more propagated tags. 3,000 worked in testing.
+- **REST API: 16 tags per call.** Handled by `vercelTransport`.
+- **Rate limits.** Next.js sends one platform call per request and profile, however many tags there are. No rate limiting was hit at about 300 invalidating requests per second.
+
+## Stale-while-revalidate on Vercel
+
+With the default soft profile (`'max'`), the first request for an invalidated ISR page gets the old page once while Vercel re-renders it in the background. The next request gets the new one. Remote and Runtime Cache entries were never served stale in testing. Hard invalidations (takedowns and `immediate` writes) are never served stale.
+
+## Durable remote entries
+
+`"use cache: remote"` entries survive deployments, with or without Skew Protection, until the cached function or anything it imports changes. Upgrading payload-cache, Payload or Next.js may re-key them, so expect a cold remote cache after such a deploy. Tags are shared across deployments, so a write handled by the new deployment also expires entries an older deployment still reads.
+
+## Checklist
+
+- [ ] `cacheComponents: true` in `next.config` (or accept the coarser `unstable_cache` fallback)
+- [ ] `payload-cache` is **not** in `serverExternalPackages`
+- [ ] `partialPrefetching: false` (see [Getting started](getting-started.md#3-turn-on-cache-components-recommended))
+- [ ] A `fallback` for out-of-request writes (`vercelTransport()` or `'job'` with Vercel Cron calling `/api/payload-jobs/run`)
+- [ ] `"use cache: remote"` scopes stay under 128 tags; watch logs for `Failed to set`
+- [ ] Draft preview through Next.js draft mode (see [Drafts, preview and localization](drafts-and-localization.md))
+
+## Behaviour observed on Vercel
+
+Measured on production deployments of both examples: Payload 3.94.2, Next.js 16.5.0, Neon Postgres in iad1, requests through one edge region. The full end-to-end suite passed on Vercel (70/70 checks with Cache Components, 58/58 without). Details are in [`e2e/README.md`](../e2e/README.md#results-on-vercel-2026-12-04).
+
+- **Edits** (soft profile): the page served the old version for about one second while it regenerated, then the new one. Across about 1,500 edit-then-read requests with six concurrent readers, no page stayed stale.
+- **The previous version can reappear once right after a purge.** For roughly half a second after an invalidation, a request can still get the previous version (`x-vercel-cache: STALE`) even after another request already got the fresh one. We saw this with hard invalidation (`{ expire: 0 }`), with every tag hard, and with `vercel cache dangerously-delete`. It affects edits and takedowns alike and always converged within about a second. This is platform behaviour the library can't change. If a takedown must never be visible again, even for a fraction of a second, don't rely on the cache alone. For example, check visibility in middleware.
+- **Takedowns and PPR status codes.** A page whose prerendered shell was cached with status 200 can answer 200 and stream the not-found UI once its content is taken down. Requests after the shell regenerated answered 404.
+- **Writes outside a request** (a script editing through the Local API) reached the live site through the [webhook fallback](transports.md#fallbacks). The page was fresh about two seconds after the write.
+- **Write latency** with the default transport was 380–520 ms end to end, Payload included.
+
+`vercelTransport` (REST API) is covered by unit tests and its API endpoints by the [spikes](spikes.md). It wasn't exercised end to end, because the validation couldn't create an API token.

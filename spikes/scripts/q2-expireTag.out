@@ -1,0 +1,18 @@
+### Q2 mechanism=expireTag run=expireTag-1796307488 tag=q2-expireTag-1796307488
+-- warm (2x each)
+page:   xvc=MISS age=0 {"renderedAt":1796307488792,"d":{"label":"use-cache","at":1796307488792,"nonce":"69312ekw"}}
+remote: {"served":1796307489595,"v":{"label":"use-cache-remote","at":1796307489599,"nonce":"d53bljf9"}}
+rc:     {"served":1796307490395,"hit":false,"v":{"label":"getCache","at":1796307490388,"nonce":"zi3ydpgu"}}
+page:   xvc=HIT age=2 {"renderedAt":1796307488792,"d":{"label":"use-cache","at":1796307488792,"nonce":"69312ekw"}}
+remote: {"served":1796307491846,"v":{"label":"use-cache-remote","at":1796307489599,"nonce":"d53bljf9"}}
+rc:     {"served":1796307492634,"hit":true,"v":{"label":"getCache","at":1796307490388,"nonce":"zi3ydpgu"}}
+page:   xvc=HIT age=6 {"renderedAt":1796307488792,"d":{"label":"use-cache","at":1796307488792,"nonce":"69312ekw"}}
+baseline nonces: page.d=69312ekw remote=d53bljf9 rc=zi3ydpgu
+trigger: {"expired":["q2-expireTag-1796307488"],"result":null,"at":1796307498292,"ms":5}
+trigger took 817ms
+t+  844ms page[xvc=REVALIDATED age=0 NEW zlv207na renderedAt=1796307499156] remote[NEW 5zx7wk8w] rc[NEW 5ivep90p "hit":false]
+t+ 4934ms page[xvc=HIT age=3 NEW zlv207na renderedAt=1796307499156] remote[NEW 5zx7wk8w] rc[NEW 5ivep90p "hit":true]
+t+ 8886ms page[xvc=HIT age=7 NEW zlv207na renderedAt=1796307499156] remote[NEW 5zx7wk8w] rc[NEW 5ivep90p "hit":true]
+t+12548ms page[xvc=HIT age=11 NEW zlv207na renderedAt=1796307499156] remote[NEW 5zx7wk8w] rc[NEW 5ivep90p "hit":true]
+t+16307ms page[xvc=HIT age=15 NEW zlv207na renderedAt=1796307499156] remote[NEW 5zx7wk8w] rc[NEW 5ivep90p "hit":true]
+t+20057ms page[xvc=HIT age=18 NEW zlv207na renderedAt=1796307499156] remote[NEW 5zx7wk8w] rc[NEW 5ivep90p "hit":true]

@@ -1,0 +1,59 @@
+### build (Q1_MODE=external-tagger)
+[next.config] Q1_MODE=external-tagger
+├ ƒ /api/q1/app-scope
+├ ƒ /api/q1/pkg
+├ ○ /q1/page-app                   1h      1d
+├ ○ /q1/page-pkg                   1h      1d
+.next/server/app/q1/page-pkg.meta:"x-next-cache-tags": "_N_T_/layout,_N_T_/q1/layout,_N_T_/q1/page-pkg/layout,_N_T_/q1/page-pkg/page,_N_T_/q1/page-pkg,x"
+.next/server/app/q1/page-app.meta:"x-next-cache-tags": "_N_T_/layout,_N_T_/q1/layout,_N_T_/q1/page-app/layout,_N_T_/q1/page-app/page,_N_T_/q1/page-app"
+### package 'use cache' via route handler (3 calls)
+{"served":1796307049601,"v":{"label":"a","at":1796307049599,"nonce":"ca0jefd9"}}
+{"served":1796307049614,"v":{"label":"a","at":1796307049599,"nonce":"ca0jefd9"}}
+{"served":1796307049623,"v":{"label":"a","at":1796307049599,"nonce":"ca0jefd9"}}
+### app-scope + package cacheTag (3 calls)
+{"served":1796307049634,"v":{"at":1796307049634,"nonce":"jky603rv","tagged":false,"err":"`cacheTag()` is only available with the `cacheComponents` config."},"outside":"threw: `cacheTag()` is only available with the `cacheComponents` config."}
+{"served":1796307049643,"v":{"at":1796307049634,"nonce":"jky603rv","tagged":false,"err":"`cacheTag()` is only available with the `cacheComponents` config."},"outside":"threw: `cacheTag()` is only available with the `cacheComponents` config."}
+{"served":1796307049650,"v":{"at":1796307049634,"nonce":"jky603rv","tagged":false,"err":"`cacheTag()` is only available with the `cacheComponents` config."},"outside":"threw: `cacheTag()` is only available with the `cacheComponents` config."}
+### pages
+{"label":"page","at":1796307046181,"nonce":"sjkrt9cb"}
+{"at":1796307046182,"nonce":"ynp9oyfy","tagged":false,"err":"`cacheTag()` is only available with the `cacheComponents` config."}
+### revalidateTag x {expire:0}
+{"revalidated":["x"],"profile":{"expire":0},"at":1796307049682}
+{"served":1796307049690,"v":{"label":"a","at":1796307049690,"nonce":"4sbagi5m"}}
+{"served":1796307049698,"v":{"label":"a","at":1796307049690,"nonce":"4sbagi5m"}}
+{"label":"page","at":1796307049718,"nonce":"qcbj7hvr"}
+{"label":"page","at":1796307049718,"nonce":"qcbj7hvr"}
+### revalidateTag y {expire:0}
+{"revalidated":["y"],"profile":{"expire":0},"at":1796307049757}
+{"served":1796307049764,"v":{"at":1796307049634,"nonce":"jky603rv","tagged":false,"err":"`cacheTag()` is only available with the `cacheComponents` config."},"outside":"threw: `cacheTag()` is only available with the `cacheComponents` config."}
+{"served":1796307049771,"v":{"at":1796307049634,"nonce":"jky603rv","tagged":false,"err":"`cacheTag()` is only available with the `cacheComponents` config."},"outside":"threw: `cacheTag()` is only available with the `cacheComponents` config."}
+{"at":1796307046182,"nonce":"ynp9oyfy","tagged":false,"err":"`cacheTag()` is only available with the `cacheComponents` config."}
+{"at":1796307046182,"nonce":"ynp9oyfy","tagged":false,"err":"`cacheTag()` is only available with the `cacheComponents` config."}
+### revalidateTag x 'max' then poll page+route
+{"revalidated":["x"],"profile":"max","at":1796307049791}
+{"served":1796307049798,"v":{"label":"a","at":1796307049690,"nonce":"4sbagi5m"}}
+{"label":"page","at":1796307049718,"nonce":"qcbj7hvr"}
+{"served":1796307050332,"v":{"label":"a","at":1796307049798,"nonce":"qaw2x9ku"}}
+{"label":"page","at":1796307049807,"nonce":"9kpmqg0d"}
+{"served":1796307050874,"v":{"label":"a","at":1796307049798,"nonce":"qaw2x9ku"}}
+{"label":"page","at":1796307049807,"nonce":"9kpmqg0d"}
+### revalidateTag unrelated tag z (control)
+{"revalidated":["z"],"profile":{"expire":0},"at":1796307051408}
+{"served":1796307051420,"v":{"label":"a","at":1796307049798,"nonce":"qaw2x9ku"}}
+{"label":"page","at":1796307049807,"nonce":"9kpmqg0d"}
+### server log
+▲ Next.js 16.5.0
+- Local:         http://localhost:3101
+- Network:       http://192.168.0.40:3101
+✓ Ready in 58ms
+[next.config] Q1_MODE=external-tagger
+⚠ `cacheComponents` is enabled without a corresponding `partialPrefetching` option. Set `partialPrefetching` to either `true` or `false`.
+
+The only reason to set `partialPrefetching` to `false` is if you're migrating an older Cache Components app. The initial release of Cache Components did not include Partial Prefetching. New projects should enable both Cache Components and Partial Prefetching.
+
+Both Cache Components and Partial Prefetching will be enabled everywhere in the next major release, and the old configurations will be removed.
+
+Learn more: https://nextjs.org/docs/app/guides/adopting-partial-prefetching
+✓ Running next.config.mjs took 8ms
+[instr] sync-in-register revalidateTag threw: Error "Invariant: static generation store missing in revalidateTag(\"n-inner\")"
+[instr] setTimeout-3s revalidateTag threw: Error "Invariant: static generation store missing in revalidateTag(\"n-inner\")"

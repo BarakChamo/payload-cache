@@ -1,0 +1,9 @@
+{
+  "name": "pkg-tagger",
+  "version": "0.0.2",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": { ".": "./dist/index.js" },
+  "files": ["dist"],
+  "peerDependencies": { "next": ">=16" }
+}

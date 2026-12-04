@@ -1,0 +1,31 @@
+# payload-cache example: without Cache Components
+
+The same blog as [`../website`](../website), with `cacheComponents` **off**: classic ISR pages
+(`generateStaticParams` + `revalidate`) and no `'use cache'`. The `cms` reader notices that
+`cacheTag` is unavailable and caches each read with `unstable_cache`, tagged per collection and
+global. Writes invalidate those tags and the ISR pages that used them re-render.
+
+Use this when you cannot turn on Cache Components yet. The trade-off is granularity: any post
+edit refreshes every page that read posts (in the Cache Components example only the pages that
+show the edited post do). The data-access code is the same, so switching later is a config change
+plus `'use cache'` directives.
+
+## Run it
+
+```sh
+cd packages/payload-cache && npm run pack:local && cd -   # from the repository root
+cd examples/without-cache-components
+cp .env.example .env
+npm install
+npm run seed
+npm run build && npm start
+```
+
+## What to look at
+
+- `next.config.mjs`: no `cacheComponents`.
+- `src/lib/queries.ts`: plain async functions calling `cms.*` (no directives).
+- `src/app/(frontend)/posts/[slug]/page.tsx`: `generateStaticParams` + `export const revalidate`.
+- Each page renders `data-rendered-at`: the time the ISR page was generated.
+
+End-to-end: `node e2e/run.ts --example without-cache-components` from the repository root.

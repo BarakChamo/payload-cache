@@ -1,0 +1,136 @@
+# Transports
+
+A **transport** delivers a batch of tags to whatever holds your cache. The plugin collects tags per request and hands the batch to `transport`; if that can't run, it hands it to `fallback`.
+
+| Transport | Import | Use when |
+|---|---|---|
+| `nextTransport()` (default) | `payload-cache` or `payload-cache/next` | Payload runs inside the Next.js app that serves the pages |
+| `webhookTransport()` + `createRevalidateRoute()` | `payload-cache`, `payload-cache/next` | Payload and the frontend are separate deployments; as a fallback for out-of-request writes |
+| `vercelTransport()` | `payload-cache/vercel` | The frontend is on Vercel; works from anywhere with an API token |
+| `vercelRuntimeCacheTransport()` | `payload-cache/vercel` | Expiring `vercelRuntimeStore` entries from inside a Vercel Function, without Next.js |
+| `combineTransports(a, b, …)` | `payload-cache` | Several caches at once |
+| `memoryTransport()` | `payload-cache/testing` | Tests |
+
+## In-process (default)
+
+```ts
+payloadCache({ transport: nextTransport() }) // the default; no need to write it
+```
+
+It calls `revalidateTag(tag, profile)` for each tag, inline before the write's response is sent. This works for every write that happens in a request: the admin UI, REST and GraphQL (Route Handlers), and Local API calls in Server Actions and Route Handlers. Next.js sends one batched platform call per request, however many tags there are.
+
+Every batch is sent once more `raceWindowMs` (default 2000) later, from `after()`, to expire pages that were mid-render when the write landed; see [Renders in flight](concepts.md#renders-in-flight). Configure it with `nextTransport({ raceWindowMs: 3000 })`, or `0` to disable.
+
+Batches marked immediate use `updateTag` when called from a Server Action, so the action's response shows fresh data. Elsewhere they use `revalidateTag(tag, { expire: 0 })`. Disable `updateTag` with `nextTransport({ useUpdateTag: false })`.
+
+When there's no request (a script, a seed, `instrumentation.ts`, a job run by `autoRun`), `revalidateTag` throws. The transport reports this and the [fallback](#fallbacks) runs. Writes during render (a Local API write in a Server Component) are reported and fall back too.
+
+## Webhook: separate CMS and frontend
+
+Payload side:
+
+```ts
+import { payloadCache, webhookTransport } from 'payload-cache'
+
+payloadCache({
+  transport: webhookTransport({
+    url: 'https://www.example.com/api/payload-cache',
+    secret: process.env.PAYLOAD_CACHE_SECRET!, // at least 32 characters
+    // headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET! },
+  }),
+})
+```
+
+Frontend side:
+
+```ts
+// app/api/payload-cache/route.ts
+import { createRevalidateRoute } from 'payload-cache/next'
+
+export const POST = createRevalidateRoute({
+  secret: process.env.PAYLOAD_CACHE_SECRET,
+  tagPrefix: 'pc:', // only accept this plugin's tags
+  // raceWindowMs: 2000, // repeat each invalidation after this long (default); 0 disables
+})
+```
+
+- Requests are signed with HMAC-SHA256 over a timestamp and the body (`x-payload-cache-signature: t=…,v1=…`). Signatures older than 5 minutes are rejected.
+- The webhook is sent **after the database transaction commits**, so the frontend never re-renders from uncommitted data. It's sent in the background (`waitUntil` on Vercel), so it doesn't slow the write.
+- Network errors, 429s and 5xx responses are retried (`retries`, default 3) with backoff.
+- The frontend's reader only needs the tag prefix and namespace to match. Give both sides the same `prefix`/`namespace`, or set `read`-side options in `createCache`.
+
+`signWebhook` and `verifyWebhook` are exported if you build your own receiver.
+
+## Vercel REST API
+
+```ts
+import { vercelTransport } from 'payload-cache/vercel'
+
+payloadCache({
+  transport: vercelTransport({
+    token: process.env.VERCEL_TOKEN,          // default: env VERCEL_TOKEN
+    projectId: process.env.VERCEL_PROJECT_ID, // default: env VERCEL_PROJECT_ID
+    teamId: process.env.VERCEL_TEAM_ID,       // default: env VERCEL_TEAM_ID
+    // target: 'production',
+  }),
+})
+```
+
+One tag invalidation through the API reaches the project's CDN cache, ISR routes, `"use cache: remote"` entries and Runtime Cache. Soft tags go to `invalidate-by-tags` and hard tags to `dangerously-delete-by-tags`, matching the soft and hard profiles. The transport sends 16 tags per call, as the API requires, retries 429s and 5xx, and runs after commit, in the background.
+
+Use a token scoped to the project's team with the least access that can purge the cache. Store it as a sensitive environment variable. Without a token or project id the transport reports itself unavailable and the fallback runs.
+
+## Fallbacks
+
+```ts
+payloadCache({ fallback: 'log' })                       // default: log the tags and move on
+payloadCache({ fallback: 'job' })                       // queue a Payload job that retries in a request
+payloadCache({ fallback: vercelTransport() })           // any transport
+payloadCache({ fallback: webhookTransport({ url, secret }) })
+```
+
+The fallback runs when the primary transport fails: no request scope, a network error or an API error.
+
+- **`'log'`** warns with the tags. Fine when out-of-request writes never touch public content, or when you purge after deploys.
+- **`'job'`** queues the `payload-cache-invalidate` task with the batch. The job calls the primary transport again, so it must run *inside a request*. Trigger the jobs endpoint (`/api/payload-jobs/run`) from a cron, e.g. Vercel Cron. Don't use `autoRun`, which runs outside any request. Failed runs are retried 5 times. On Payload 4, give `jobs.access.run` to your cron's credentials, because Payload 4 checks access when running jobs.
+- **A transport**, usually `vercelTransport()` or `webhookTransport()`, invalidates immediately from anywhere. It's the most robust choice for apps on Vercel with seeds, migrations or scheduled publishing.
+
+Scheduled publishing (`schedulePublish`) runs as a Payload job. With `autoRun` it publishes outside a request, so set a fallback or trigger jobs through the endpoint.
+
+## Combining
+
+```ts
+import { combineTransports, nextTransport } from 'payload-cache'
+import { vercelRuntimeCacheTransport } from 'payload-cache/vercel'
+
+payloadCache({ transport: combineTransports(nextTransport(), vercelRuntimeCacheTransport()) })
+```
+
+Inline members are awaited in order. After-commit members (webhook, Vercel) run in the background after the transaction commits. The combined result fails if any inline member fails, which triggers the fallback with the whole batch. Invalidation is idempotent, so repeating it is harmless.
+
+## Writing a transport
+
+```ts
+import type { Transport } from 'payload-cache'
+
+export const redisTransport = (client: Redis): Transport => ({
+  name: 'redis',
+  afterCommit: true, // run after the transaction commits, in the background
+  async send(batch, { log }) {
+    try {
+      await client.publish('cache-invalidate', JSON.stringify({ soft: batch.soft, hard: batch.hard }))
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, reason: 'error', error }
+    }
+  },
+})
+```
+
+A batch has `soft` and `hard` tag lists, `events` (one per changed document, with its collection, id, change kind, changed paths and locales), `immediate` and `reason` (`'write'` or `'manual'`). Return `{ ok: false, reason: 'no-request-scope' | 'unavailable' | 'error' }` to hand the batch to the fallback.
+
+Use `onInvalidate` to observe every batch and its result, for logging or metrics:
+
+```ts
+payloadCache({ onInvalidate: ({ batch, transport, result }) => metrics.count('cache.invalidate', batch.soft.length + batch.hard.length) })
+```
