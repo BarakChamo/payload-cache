@@ -2,15 +2,19 @@
 
 ```sh
 node e2e/run.ts                 # website example, Payload 3.94.2, SQLite
-node e2e/run.ts --matrix        # website x {Payload 3, Payload 4 beta} x {SQLite, Postgres}
-                                # + without-cache-components x Payload 3 x {SQLite, Postgres}
+node e2e/run.ts --matrix        # website x {Payload 3, Payload 4 beta} x {SQLite, Postgres, MongoDB}
+                                # + without-cache-components x Payload 3 x {SQLite, Postgres, MongoDB}
 ```
 
 Requirements: Node 22.18+ (runs the TypeScript files directly), npm, Docker container
 `pc-postgres` for Postgres runs (`postgres://postgres:postgres@localhost:54329`, override with
-`E2E_POSTGRES_URL` / `E2E_POSTGRES_CONTAINER`).
+`E2E_POSTGRES_URL` / `E2E_POSTGRES_CONTAINER`), and `pc-mongo` for MongoDB runs, a single-node
+replica set (`mongodb://localhost:27029`, replica set `rs0`; override with `E2E_MONGO_URL` /
+`E2E_MONGO_CONTAINER`). Start it like CI does:
+`docker run -d --name pc-mongo -p 27029:27017 mongo:8 --replSet rs0 --bind_ip_all`, then
+`docker exec pc-mongo mongosh --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'`.
 
-Options: `--example website|without-cache-components`, `--payload 3|4`, `--db sqlite|postgres`,
+Options: `--example website|without-cache-components`, `--payload 3|4`, `--db sqlite|postgres|mongo`,
 `--q5 <iterations>` (default 25, `0` skips the race hammer), `--q5-concurrency <n>` (default 6),
 `--q5-control <iterations>` (default 10, `0` skips the control run), `--no-pack` (reuse the last
 tarball), `--only scenarios|q5`.
@@ -20,7 +24,9 @@ tarball), `--only scenarios|q5`.
 1. `npm run pack:local` in `packages/payload-cache` and installs the tarball into a copy of the
    example under `e2e/.work/<example>-p<version>/` (checked byte for byte against the tarball;
    never a symlink). For Payload 4 it pins `payload` and `@payloadcms/*` to 4.0.0-beta.12.
-2. Creates a fresh database, `payload run src/seed.ts`, `next build`, `next start` on a free port.
+2. Deletes the work copy's `.next` (cached data from an earlier run would describe the previous
+   database), creates a fresh database, `payload run src/seed.ts`, `next build`, `next start` on a
+   free port.
 3. Checks over HTTP (`scenarios.ts`). Each page renders `data-rendered-at` markers from its
    cached components; the same marker means a cached response.
    - every page is cached; drafts are invisible;

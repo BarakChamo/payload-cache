@@ -5,7 +5,7 @@
  *   node e2e/run.ts --example website --payload 4 --db postgres
  *   node e2e/run.ts --matrix                          # every combination (see MATRIX below)
  *
- * Options: --example <website|without-cache-components>  --payload <3|4>  --db <sqlite|postgres>
+ * Options: --example <website|without-cache-components>  --payload <3|4>  --db <sqlite|postgres|mongo>
  *          --q5 <iterations>  (default 25; 0 skips the Q5 hammer)  --q5-concurrency <n> (default 6)
  *          --q5-control <iterations> (default 10; burst with the repeat invalidation off, 0 skips)
  *          --no-pack (reuse .packs/payload-cache-*.tgz)  --only <scenarios|q5>
@@ -13,7 +13,9 @@
  * Each run copies the example to e2e/.work/<example>-p<version>/, installs the packed library
  * tarball (exactly what users install), seeds a fresh database, builds, starts on a free port and
  * checks the pages over HTTP. Postgres runs use the `pc-postgres` container
- * (postgres://postgres:postgres@localhost:54329). Results: e2e/.work/results/*.json
+ * (postgres://postgres:postgres@localhost:54329); MongoDB runs use the `pc-mongo` container, a
+ * single-node replica set (mongodb://localhost:27029, replica set rs0). Results:
+ * e2e/.work/results/*.json
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -31,21 +33,26 @@ const resultsDir = path.join(workRoot, 'results')
 const PAYLOAD_VERSIONS: Record<string, string> = { '3': '3.94.2', '4': '4.0.0-beta.12' }
 const PG_BASE = process.env.E2E_POSTGRES_URL ?? 'postgres://postgres:postgres@localhost:54329'
 const PG_CONTAINER = process.env.E2E_POSTGRES_CONTAINER ?? 'pc-postgres'
+const MONGO_BASE = process.env.E2E_MONGO_URL ?? 'mongodb://localhost:27029'
+const MONGO_CONTAINER = process.env.E2E_MONGO_CONTAINER ?? 'pc-mongo'
 
 type Example = 'website' | 'without-cache-components'
 interface Combo {
   example: Example
   payload: '3' | '4'
-  db: 'postgres' | 'sqlite'
+  db: 'mongo' | 'postgres' | 'sqlite'
 }
 
 const MATRIX: Combo[] = [
   { db: 'sqlite', example: 'website', payload: '3' },
   { db: 'postgres', example: 'website', payload: '3' },
+  { db: 'mongo', example: 'website', payload: '3' },
   { db: 'sqlite', example: 'website', payload: '4' },
   { db: 'postgres', example: 'website', payload: '4' },
+  { db: 'mongo', example: 'website', payload: '4' },
   { db: 'sqlite', example: 'without-cache-components', payload: '3' },
   { db: 'postgres', example: 'without-cache-components', payload: '3' },
+  { db: 'mongo', example: 'without-cache-components', payload: '3' },
 ]
 
 function args() {
@@ -84,6 +91,10 @@ function prepare(combo: Combo, tgz: string): string {
   const src = path.join(root, 'examples', combo.example)
   fs.mkdirSync(dir, { recursive: true })
   run('rsync', ['-a', '--delete', '--exclude', 'node_modules', '--exclude', '.next', '--exclude', '*.db', '--exclude', 'package-lock.json', '--exclude', 'next-env.d.ts', '--exclude', '.env', `${src}/`, `${dir}/`], { cwd: root })
+
+  // A fresh build every run: `.next/cache` keeps unstable_cache and ISR entries across builds,
+  // and they would describe the previous run's database (MongoDB IDs change on every seed).
+  fs.rmSync(path.join(dir, '.next'), { force: true, recursive: true })
 
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
   const version = PAYLOAD_VERSIONS[combo.payload]!
@@ -142,6 +153,10 @@ function databaseURI(combo: Combo, dir: string): string {
     return 'file:./e2e.db'
   }
   const name = `pc_e2e_${combo.example.replace(/-/g, '_')}_v${combo.payload}`
+  if (combo.db === 'mongo') {
+    run('docker', ['exec', MONGO_CONTAINER, 'mongosh', '--quiet', name, '--eval', 'db.dropDatabase()'], { cwd: root })
+    return `${MONGO_BASE}/${name}?replicaSet=rs0&directConnection=true`
+  }
   run('docker', ['exec', PG_CONTAINER, 'psql', '-U', 'postgres', '-c', `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`], { cwd: root })
   run('docker', ['exec', PG_CONTAINER, 'psql', '-U', 'postgres', '-c', `CREATE DATABASE ${name}`], { cwd: root })
   return `${PG_BASE}/${name}`

@@ -22,10 +22,10 @@ Both versions run on Next.js 16. The reader detects whether `cacheComponents` is
 - **On:** exact tags through `cacheTag` inside `"use cache"`.
 - **Off:** `unstable_cache` with coarser tags, plus a one-time notice in the server log.
 
-The Payload admin works with `cacheComponents: true` on both 3.94.2 and 4.0.0-beta.12, unchanged; see [Getting started](getting-started.md#3-turn-on-cache-components-recommended). The website example runs on both versions by changing only the version numbers, and the end-to-end suite passes on both with SQLite and Postgres.
+The Payload admin works with `cacheComponents: true` on both 3.94.2 and 4.0.0-beta.12, unchanged; see [Getting started](getting-started.md#3-turn-on-cache-components-recommended). The website example runs on both versions by changing only the version numbers, and the end-to-end suite passes on both with SQLite, Postgres and MongoDB.
 
 | Verified combination | Unit + integration (oracle) | End-to-end (`next build && next start`) | On Vercel |
 |---|---|---|---|
-| Payload 3.94.2, SQLite / Postgres / MongoDB | ✓ / ✓ / ✓ | ✓ / ✓ / — | Postgres (Neon) ✓ |
-| Payload 4.0.0-beta.12, SQLite / Postgres / MongoDB | ✓ / ✓ / ✓ | ✓ / ✓ / — | — |
-| Payload 3.94.2 without Cache Components | — | ✓ / ✓ / — | Postgres (Neon) ✓ |
+| Payload 3.94.2, SQLite / Postgres / MongoDB | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | Postgres (Neon) ✓ |
+| Payload 4.0.0-beta.12, SQLite / Postgres / MongoDB | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | — |
+| Payload 3.94.2 without Cache Components | — | ✓ / ✓ / ✓ | Postgres (Neon) ✓ |

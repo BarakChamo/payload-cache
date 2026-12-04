@@ -23,11 +23,14 @@ Postgres: set `DATABASE_URI=postgres://…` in `.env`. Run `npm run seed` agains
 machine (outside production, Payload pushes the schema), then build. This is also how to deploy
 it to Vercel with Neon or Supabase; use migrations for a real project.
 
+MongoDB: set `DATABASE_URI=mongodb://…` (or `mongodb+srv://…` for Atlas) and seed the same way. Payload
+needs a replica set for transactions.
+
 ## What to look at
 
 | File | What it shows |
 |---|---|
-| `src/payload.config.ts` | `payloadCache()` plugin with defaults; SQLite or Postgres from `DATABASE_URI` / `DATABASE_URL`; webhook fallback for scripts |
+| `src/payload.config.ts` | `payloadCache()` plugin with defaults; SQLite, Postgres or MongoDB from `DATABASE_URI` / `DATABASE_URL`; webhook fallback for scripts |
 | `src/app/(frontend)/api/payload-cache/route.ts` | `createRevalidateRoute`: receives invalidations from writes made outside a request |
 | `src/lib/cms.ts` | `createCache({ config })`: the one reader you import everywhere |
 | `src/lib/queries.ts` | `'use cache'` + `cacheLife('max')` data functions; `getHeader` uses `'use cache: remote'` (with notes on when to prefer it) |

@@ -39,6 +39,8 @@ Modes:
 4. With the soft profile, the first request after an edit may still be stale. Refresh again.
 5. Does the page depend on data not read through `cms`? Use [custom tags or `dependsOn`](invalidation.md).
 
+**Pages show records that no longer exist after reseeding or restoring the database.** Cache entries outlive the database they came from. Writes invalidate entries, but replacing the database doesn't go through Payload, so nothing invalidates them. With MongoDB every seed creates new IDs, so a cached author can point at posts that are gone, and the page shows an empty list. After a reseed, restore or migration done outside Payload, run `purgeCache(payload, { all: true })` from a request. Or delete `.next/cache` locally, or use `vercel cache invalidate --tag pc:all` on Vercel.
+
 **Too much gets invalidated.** Look at the read's tags. A `pc:c:<collection>` tag means the read exceeded the tag budget. Lower `limit`, `depth` or `select`, or raise `tagBudget`. A `pc:m:` tag means the query isn't a plain equality, so any visibility change in that collection refreshes it.
 
 **`Failed to set … 400` in Vercel logs.** A `"use cache: remote"` entry has more than 128 tags; see [limits](vercel.md#limits-that-matter).

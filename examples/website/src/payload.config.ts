@@ -1,3 +1,4 @@
+import { mongooseAdapter } from '@payloadcms/db-mongodb'
 import { postgresAdapter } from '@payloadcms/db-postgres'
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import path from 'node:path'
@@ -15,10 +16,15 @@ const dirname = path.dirname(fileURLToPath(import.meta.url))
 // DATABASE_URL is what the Neon and Supabase integrations on Vercel set.
 const databaseURI = process.env.DATABASE_URI || process.env.DATABASE_URL || 'file:./payload.db'
 
-// SQLite locally; Postgres when DATABASE_URI is a postgres:// URL (e.g. Neon or Supabase on Vercel).
+// SQLite locally; Postgres for a postgres:// URL (e.g. Neon or Supabase on Vercel); MongoDB for a
+// mongodb:// or mongodb+srv:// URL (e.g. MongoDB Atlas).
 const db = databaseURI.startsWith('postgres')
   ? postgresAdapter({ pool: { connectionString: databaseURI } })
-  : sqliteAdapter({ client: { url: databaseURI } })
+  : databaseURI.startsWith('mongodb')
+    ? // ensureIndexes: create collections and indexes before the first write. Otherwise the
+      // first transaction on a fresh database (e.g. the seed) fails with "catalog changes".
+      mongooseAdapter({ ensureIndexes: true, url: databaseURI })
+    : sqliteAdapter({ client: { url: databaseURI } })
 
 export default buildConfig({
   admin: {
