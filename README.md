@@ -195,6 +195,14 @@ node ../../e2e/run.ts --matrix                 # end-to-end; Docker for Postgres
 
 See [Testing and debugging](docs/testing-and-debugging.md#running-this-repositorys-tests) for database setup.
 
+**Releasing.** Bump `version` in `packages/payload-cache/package.json` and merge to `main`. Once CI passes, tag that commit and push the tag:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The [release workflow](.github/workflows/release.yml) then checks that the tag matches the version and that CI passed on that commit. It publishes to npm with provenance and creates a GitHub release with generated notes. Prereleases such as `0.2.0-beta.1` go to the `next` dist-tag.
+
 ## License
 
 MIT

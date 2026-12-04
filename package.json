@@ -1,0 +1,19 @@
+{
+  "name": "payload-cache-repo",
+  "private": true,
+  "description": "Repository root for payload-cache. The published package lives in packages/payload-cache.",
+  "scripts": {
+    "build": "cd packages/payload-cache && npm run build",
+    "typecheck": "cd packages/payload-cache && npm run typecheck",
+    "test": "cd packages/payload-cache && npm run test:unit",
+    "test:unit": "cd packages/payload-cache && npm run test:unit",
+    "test:integration": "cd packages/payload-cache && npm run test:integration",
+    "test:e2e": "node e2e/run.ts",
+    "pack:local": "cd packages/payload-cache && npm run pack:local",
+    "release": "cd packages/payload-cache && npm publish --access public",
+    "release:dry": "cd packages/payload-cache && npm publish --access public --dry-run"
+  },
+  "engines": {
+    "node": ">=20.9"
+  }
+}
