@@ -1,0 +1,21 @@
+### Q4 run=q4r1796307936: warm pages tagged q4-q4r1796307936-{0,150,299}
+warm 0: xvc=HIT age=0 {"renderedAt":1796307936822,"d":{"label":"q4","at":1796307936822,"nonce":"6p5cz23t"}}
+warm 150: xvc=HIT age=0 {"renderedAt":1796307938619,"d":{"label":"q4","at":1796307938618,"nonce":"4naorokw"}}
+warm 299: xvc=HIT age=0 {"renderedAt":1796307940268,"d":{"label":"q4","at":1796307940268,"nonce":"bsp72dsx"}}
+baseline renderedAt: 1796307936822 1796307938619 1796307940268 
+### firing 10 concurrent requests, each revalidateTag x300 ('max')
+req7 799ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307943722}
+req4 862ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307943799}
+req9 894ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307943841}
+req10 1389ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307944307}
+req1 1429ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307944344}
+req5 1431ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307944347}
+req8 1437ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307944335}
+req6 1441ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307944342}
+req3 1448ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307944357}
+req2 1463ms {"count":300,"first":"q4-q4r1796307936-0","last":"q4-q4r1796307936-299","profile":"max","at":1796307944373}
+all done in 1510ms
+t+1527ms | 0: xvc=STALE 1796307936822 | 150: xvc=STALE 1796307938619 | 299: xvc=STALE 1796307940268
+t+5425ms | 0: xvc=HIT 1796307945227 | 150: xvc=HIT 1796307945849 | 299: xvc=HIT 1796307946476
+t+9937ms | 0: xvc=HIT 1796307945227 | 150: xvc=HIT 1796307945849 | 299: xvc=HIT 1796307946476
+t+13815ms | 0: xvc=HIT 1796307945227 | 150: xvc=HIT 1796307945849 | 299: xvc=HIT 1796307946476

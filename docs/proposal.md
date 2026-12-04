@@ -1,7 +1,6 @@
-# payload-data-cache: research and proposed approach
+# payload-cache: research and proposed approach
 
-Status: proposal, 2026-12-03. Every platform fact below was collected from docs and source on that date. Several are contradictory or unverified; those are collected in [Open questions](#open-questions-to-settle-with-spikes) and must be settled by spikes before the design is frozen.
-
+Status: **implemented**. This is the original proposal of 2026-12-03, kept for its research and rationale. The package was published as `payload-cache`, not `payload-data-cache`. The open questions were settled by the [spikes](spikes.md) and the end-to-end tests; answers are inline [below](#open-questions-to-settle-with-spikes). Where this document and the [docs](../README.md#documentation) disagree, the docs describe the shipped behaviour.
 ## Goal
 
 Make Payload content fast on Next.js 16 and Vercel with almost no configuration:
@@ -232,12 +231,19 @@ One package with subpath exports (no monorepo publish overhead). The repo hosts 
 Ordered by how much of the design depends on each:
 
 1. **Does Next transform `"use cache"` in published packages?** This decides whether `cms.cached.*` can exist. The design does not depend on it.
+   *Answer:* yes when bundled (the default), but not when the package is in `serverExternalPackages`; there, `cacheTag()` throws. The reader detects this and logs a notice. `cms.cached.*` was not built: the directive stays in user code.
 2. **On Vercel, does one `revalidateTag` expire `"use cache: remote"` entries, the ISR route entry and `getCache().set({tags})` entries together?** Vercel's function reference says no for `getCache`; the purge docs and blog imply yes.
+   *Answer:* yes, all three. So do `getCache().expireTag` and the REST API.
 3. **Route entries with more than 128 propagated tags.** Does Next or Vercel truncate silently? This sets the tag budget default and whether route-level collapsing is needed.
+   *Answer:* ISR routes aren't truncated (3,000 tags worked). A single `cacheTag` call keeps at most 128 (129 in practice). A remote entry with more than 128 tags in total is rejected (HTTP 400) and never cached. Defaults: 32 document tags per read, 64 tags per read.
 4. **Rate-limit accounting.** Does Next flush a request's queued tags to Vercel as one call, or one call per tag? A visibility change can emit 30+ tags.
+   *Answer:* one call per request and profile. No rate limit was hit at about 300 requests per second.
 5. **Commit ordering.** Confirm that the Next flush runs after Payload's commit for admin REST saves on Postgres and Mongo. Confirm the request shape of unpublish and autosave (`?draft=true`?).
+   *Answer:* calling `revalidateTag` before the commit is safe. Next.js queues tags and applies them after the handler returns, after Payload's commit; a 300 ms pre-commit delay produced no stale pages on SQLite or Postgres. A different race was found and fixed: Next stamps ISR entries when they are stored, so a render in flight across a write stayed stale. The fix repeats each invalidation after `raceWindowMs`. Unpublish is a PATCH with `_status: 'draft'`. Draft saves and autosave use `?draft=true` and invalidate nothing.
 6. **Next 16.5 durable `"use cache: remote"` with Skew Protection.** Does `deploymentId` still enter the key?
+   *Answer:* no. Entries survive deployments with Skew Protection on or off, and are re-keyed only when the cached code or its imports change.
 7. **Payload 3 admin with `cacheComponents`.** Decide whether to recommend it or default v3 users to the `unstable_cache` backend.
+   *Answer:* the admin works with Cache Components on Payload 3.94.2 and 4.0.0-beta.12, through `withPayload`. Cache Components is recommended on both; the reader falls back automatically when it's off.
 
 ## Milestones
 

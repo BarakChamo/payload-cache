@@ -1,0 +1,24 @@
+### Q2 mechanism=rt-max run=rt-max-1796307388 tag=q2-rt-max-1796307388
+-- warm (2x each)
+page:   xvc=MISS age=0 {"renderedAt":1796307390060,"d":{"label":"use-cache","at":1796307390047,"nonce":"wqkc4mg6"}}
+remote: {"served":1796307391564,"v":{"label":"use-cache-remote","at":1796307391629,"nonce":"wmclcroj"}}
+rc:     {"served":1796307392508,"hit":false,"v":{"label":"getCache","at":1796307392501,"nonce":"u6c76yn5"}}
+page:   xvc=HIT age=2 {"renderedAt":1796307390060,"d":{"label":"use-cache","at":1796307390047,"nonce":"wqkc4mg6"}}
+remote: {"served":1796307394131,"v":{"label":"use-cache-remote","at":1796307391629,"nonce":"wmclcroj"}}
+rc:     {"served":1796307395097,"hit":true,"v":{"label":"getCache","at":1796307392501,"nonce":"u6c76yn5"}}
+page:   xvc=HIT age=7 {"renderedAt":1796307390060,"d":{"label":"use-cache","at":1796307390047,"nonce":"wqkc4mg6"}}
+baseline nonces: page.d=wqkc4mg6 remote=wmclcroj rc=u6c76yn5
+trigger: {"count":1,"first":"q2-rt-max-1796307388","last":"q2-rt-max-1796307388","profile":"max","at":1796307400982}
+trigger took 814ms
+t+  840ms page[xvc=STALE age=11 same renderedAt=1796307390060] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":false]
+t+ 4637ms page[xvc=HIT age=3 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+ 8628ms page[xvc=HIT age=7 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+12580ms page[xvc=HIT age=11 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+16310ms page[xvc=HIT age=14 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+20127ms page[xvc=HIT age=18 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+23859ms page[xvc=HIT age=22 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+27713ms page[xvc=HIT age=26 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+31435ms page[xvc=HIT age=30 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+35287ms page[xvc=HIT age=33 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+39044ms page[xvc=HIT age=37 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]
+t+42720ms page[xvc=HIT age=41 NEW pf8od1lv renderedAt=1796307401971] remote[NEW 4dhr9uqc] rc[NEW 15qhuske "hit":true]

@@ -1,0 +1,48 @@
+▲ Next.js 16.5.0 (Turbopack)
+✓ Running next.config.mjs took 6ms
+- Cache Components enabled
+- Partial Prefetching enabled
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 90ms
+  Running TypeScript ...
+  Finished TypeScript in 131ms ...
+  Collecting page data using 9 workers ...
+  Generating static pages using 9 workers (0/20) ...
+  Generating static pages using 9 workers (5/20) 
+Warning: exceeded max tag count for `cacheTag()`, dropped tags: q3s-build-128, q3s-build-129, q3s-build-130, q3s-build-131, q3s-build-132, q3s-build-133, q3s-build-134, q3s-build-135, q3s-build-136, q3s-build-137, q3s-build-138, q3s-build-139, q3s-build-140, q3s-build-141, q3s-build-142, q3s-build-143, q3s-build-144, q3s-build-145, q3s-build-146, q3s-build-147, q3s-build-148, q3s-build-149
+  Generating static pages using 9 workers (10/20) 
+  Generating static pages using 9 workers (15/20) 
+✓ Generating static pages using 9 workers (20/20) in 226ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/q2/expire
+├ ƒ /api/q2/rc
+├ ƒ /api/q2/remote
+├ ƒ /api/q3/remote150
+├ ƒ /api/q6
+├ ƒ /api/revalidate
+├ ƒ /api/time
+├   /q2/[run]
+│ ├ ◐ /q2/[run]
+│ └ ○ /q2/build
+├   /q3/nested/[run]
+│ ├ ◐ /q3/nested/[run]
+│ └ ○ /q3/nested/build
+├   /q3/single/[run]
+│ ├ ◐ /q3/single/[run]
+│ └ ○ /q3/single/build
+├   /q4/[run]/[i]
+│ ├ ◐ /q4/[run]/[i]
+│ ├ ◐ /q4/build/[i]
+│ └ ○ /q4/build/0
+└ ○ /unrelated
+
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand
+

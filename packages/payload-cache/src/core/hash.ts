@@ -1,0 +1,32 @@
+/**
+ * Small, dependency-free, deterministic hashing used to keep tags short and
+ * free of characters that cache platforms reject (commas, whitespace, non-ASCII).
+ *
+ * Two independent 32-bit FNV-1a passes give a 64-bit digest, rendered in base36
+ * (at most 13 + 13 characters). Collisions only cause extra invalidation, never
+ * missed invalidation, so cryptographic strength is not needed.
+ */
+export function hash(input: string): string {
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193 ^ 0x5bd1e995
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i)
+    h1 ^= c
+    h1 = Math.imul(h1, 0x01000193)
+    h2 ^= c
+    h2 = Math.imul(h2, 0x01000193) ^ (h2 >>> 13)
+  }
+  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)
+}
+
+/** JSON.stringify with sorted object keys, so equal values hash equally. */
+export function stableStringify(value: unknown): string {
+  if (value === undefined) return 'undefined'
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (value instanceof Date) return JSON.stringify(value.toISOString())
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
+  const keys = Object.keys(value as Record<string, unknown>).sort()
+  return `{${keys
+    .map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`)
+    .join(',')}}`
+}

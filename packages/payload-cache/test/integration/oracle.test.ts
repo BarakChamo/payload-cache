@@ -1,0 +1,319 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Invalidation oracle.
+ *
+ * Seeds a structurally complete content graph, runs a catalog of cached reads through the real
+ * reader (`createCache`) to obtain their results and tags, then applies random writes through
+ * the Local API and checks, for every read:
+ *
+ *   result changed  =>  read tags ∩ written tags ≠ ∅          (correctness: never stale)
+ *
+ * It also measures precision: how many reads whose result did NOT change were invalidated.
+ */
+import { isDeepStrictEqual } from 'node:util'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+import type { Seeded } from '../fixtures/content.js'
+import type { TestPayload } from '../fixtures/payload.js'
+
+import { createCache } from '../../src/next/reader.js'
+import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
+import { createMedia, lexical, rng, seed } from '../fixtures/content.js'
+import { startPayload } from '../fixtures/payload.js'
+
+const ITERATIONS = Number(process.env.PC_ORACLE_ITERATIONS ?? 120)
+const SEED = Number(process.env.PC_ORACLE_SEED ?? 1)
+const LOCALES = ['en', 'fr', 'de'] as const
+
+let t: TestPayload
+let data: Seeded
+let collector: null | string[] = null
+
+const cms = () =>
+  createCache(
+    { payload: t.payload },
+    {
+      loadNextCache: async () => ({
+        cacheTag: (...tags: string[]) => {
+          if (!collector) throw new Error('cacheTag outside scope')
+          collector.push(...tags)
+        },
+      }),
+      loadNextHeaders: async () => ({ draftMode: async () => ({ isEnabled: false }) }),
+    },
+  )
+
+type Cms = ReturnType<typeof cms>
+interface Query {
+  name: string
+  run: (c: Cms) => Promise<unknown>
+}
+
+function buildQueries(): Query[] {
+  const q: Query[] = []
+  const add = (name: string, run: Query['run']) => q.push({ name, run })
+  for (const locale of LOCALES) {
+    add(`posts list ${locale}`, (c) => c.find({ collection: 'posts', depth: 1, locale }))
+    add(`posts featured ${locale}`, (c) => c.find({ collection: 'posts', depth: 0, locale, where: { featured: { equals: true } } }))
+    add(`posts title like ${locale}`, (c) => c.find({ collection: 'posts', depth: 0, locale, where: { title: { like: 'Titre' } } }))
+    add(`posts page2 by views ${locale}`, (c) => c.find({ collection: 'posts', depth: 0, limit: 2, locale, page: 2, sort: 'views' }))
+    for (const slug of [...data.slugs, 'ghost', 'renamed-0']) {
+      add(`post ${slug} ${locale} d2`, (c) => c.findOne({ collection: 'posts', depth: 2, locale, where: { slug: { equals: slug } } }))
+    }
+    add(`header ${locale}`, (c) => c.findGlobal({ depth: 2, locale, slug: 'header' }))
+    add(`categories ${locale}`, (c) => c.find({ collection: 'categories', depth: 0, locale, sort: 'slug' }))
+  }
+  add('posts all-locales', (c) => c.find({ collection: 'posts', depth: 0, locale: 'all' }))
+  for (const id of data.posts) {
+    add(`post byID ${id} d0`, (c) => c.findByID({ collection: 'posts', depth: 0, id, locale: 'en' }))
+  }
+  for (const id of data.authors) {
+    add(`author ${id} d1 (join)`, (c) => c.findByID({ collection: 'authors', depth: 1, id }))
+  }
+  for (const id of data.pages) add(`page ${id} d2`, (c) => c.findByID({ collection: 'pages', depth: 2, id }))
+  add('pages list d1', (c) => c.find({ collection: 'pages', depth: 1, sort: 'slug' }))
+  add('posts by author.slug=ada', (c) => c.find({ collection: 'posts', depth: 0, where: { 'author.slug': { equals: 'ada' } } }))
+  add('posts by author[0]', (c) => c.find({ collection: 'posts', depth: 0, where: { author: { equals: data.authors[0] } } }))
+  add('posts in category[0]', (c) => c.find({ collection: 'posts', depth: 0, where: { categories: { in: [data.categories[0]] } } }))
+  add('posts tag even', (c) => c.find({ collection: 'posts', depth: 0, where: { 'tags.tag': { equals: 'even' } } }))
+  add('posts hero heading', (c) => c.find({ collection: 'posts', depth: 0, where: { 'layout.heading': { like: 'Hero' } } }))
+  add('posts views>5', (c) => c.find({ collection: 'posts', depth: 0, where: { views: { greater_than: 5 } } }))
+  add('posts featured or views>9', (c) =>
+    c.find({ collection: 'posts', depth: 0, where: { or: [{ featured: { equals: true } }, { views: { greater_than: 9 } }] } }),
+  )
+  add('posts count featured', (c) => c.count({ collection: 'posts', where: { featured: { equals: true } } }))
+  add('posts count all', (c) => c.count({ collection: 'posts' }))
+  add('settings d1', (c) => c.findGlobal({ depth: 1, slug: 'settings' }))
+  add('media list', (c) => c.find({ collection: 'media', depth: 0 }))
+  add('authors list d0', (c) => c.find({ collection: 'authors', depth: 0, sort: 'name' }))
+  return q
+}
+
+async function runAll(queries: Query[]) {
+  const c = cms()
+  const out = new Map<string, { result: unknown; tags: Set<string> }>()
+  for (const query of queries) {
+    collector = []
+    const result = await query.run(c)
+    const tags = new Set(collector)
+    collector = null
+    out.set(query.name, { result: JSON.parse(JSON.stringify(result ?? null)), tags })
+  }
+  return out
+}
+
+type Write = { name: string; run: (r: ReturnType<typeof rng>) => Promise<string | void> }
+
+function buildWrites(): Write[] {
+  const { payload } = t
+  const live = () => data.posts
+  const pickPost = (r: ReturnType<typeof rng>) => r.pick(live())
+  let slugCounter = 0
+  const upd = (collection: string, id: any, d: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    payload.update({ overrideAccess: true, collection: collection as any, data: d, id, ...extra } as any)
+
+  return [
+    { name: 'edit post title', run: async (r) => { const id = pickPost(r); const l = r.pick(LOCALES); await upd('posts', id, { title: `T${r.int(0, 999)}` }, { locale: l }); return `${id}@${l}` } },
+    { name: 'edit post views', run: async (r) => { const id = pickPost(r); await upd('posts', id, { views: r.int(0, 20) }); return String(id) } },
+    { name: 'toggle featured', run: async (r) => { const id = pickPost(r); await upd('posts', id, { featured: r.bool() }); return String(id) } },
+    {
+      name: 'change slug',
+      run: async (r) => {
+        const id = pickPost(r)
+        const slug = r.bool(0.3) ? 'ghost' : `renamed-${slugCounter++ % 2}`
+        const clash = await payload.find({ overrideAccess: true, collection: 'posts', draft: true, limit: 1, trash: true, where: { slug: { equals: slug } } } as any)
+        if (clash.docs.length) return 'skipped (slug taken)'
+        await upd('posts', id, { slug })
+        return `${id} -> ${slug}`
+      },
+    },
+    { name: 'change author', run: async (r) => { const id = pickPost(r); await upd('posts', id, { author: r.pick(data.authors) }); return String(id) } },
+    { name: 'change categories', run: async (r) => { const id = pickPost(r); await upd('posts', id, { categories: r.sample(data.categories, r.int(0, 3)) }); return String(id) } },
+    {
+      name: 'edit content links',
+      run: async (r) => {
+        const id = pickPost(r)
+        const other = pickPost(r)
+        const l = r.pick(LOCALES)
+        await upd('posts', id, { content: lexical.root(lexical.paragraph('new body', lexical.link('posts', other))) }, { locale: l })
+        return `${id}@${l} -> ${other}`
+      },
+    },
+    {
+      name: 'edit layout',
+      run: async (r) => {
+        const id = pickPost(r)
+        await upd('posts', id, { layout: [{ blockType: 'hero', heading: `Hero ${r.int(0, 9)}`, image: r.pick(data.media) }, { blockType: 'related', posts: r.sample(live(), 2) }] })
+        return String(id)
+      },
+    },
+    { name: 'edit tags array', run: async (r) => { const id = pickPost(r); await upd('posts', id, { tags: [{ tag: r.pick(['even', 'odd', 'x']) }] }); return String(id) } },
+    { name: 'edit meta title', run: async (r) => { const id = pickPost(r); const l = r.pick(LOCALES); await upd('posts', id, { meta: { title: `M${r.int(0, 99)}` } }, { locale: l }); return `${id}@${l}` } },
+    { name: 'publish', run: async (r) => { const id = pickPost(r); await upd('posts', id, { _status: 'published' }); return String(id) } },
+    { name: 'unpublish', run: async (r) => { const id = pickPost(r); await upd('posts', id, { _status: 'draft' }); return String(id) } },
+    { name: 'draft save', run: async (r) => { const id = pickPost(r); await upd('posts', id, { title: `Draft ${r.int(0, 99)}` }, { draft: true }); return String(id) } },
+    { name: 'autosave', run: async (r) => { const id = pickPost(r); await upd('posts', id, { views: r.int(100, 200) }, { autosave: true, draft: true }); return String(id) } },
+    {
+      name: 'create post',
+      run: async (r) => {
+        const published = r.bool(0.7)
+        const slug = `new-${slugCounter++}`
+        const doc = await payload.create({ overrideAccess: true,
+          collection: 'posts',
+          data: { _status: published ? 'published' : 'draft', author: r.pick(data.authors), featured: r.bool(), slug, tags: [{ tag: 'even' }], title: `New ${slug}`, views: r.int(0, 20) },
+          locale: 'en',
+        } as any)
+        data.posts.push(doc.id)
+        return `${doc.id} ${published ? 'published' : 'draft'}`
+      },
+    },
+    {
+      name: 'create ghost',
+      run: async () => {
+        const clash = await payload.find({ overrideAccess: true, collection: 'posts', draft: true, limit: 1, trash: true, where: { slug: { equals: 'ghost' } } } as any)
+        if (clash.docs.length) return 'skipped'
+        const doc = await payload.create({ overrideAccess: true, collection: 'posts', data: { _status: 'published', slug: 'ghost', title: 'Boo' }, locale: 'en' } as any)
+        data.posts.push(doc.id)
+        return String(doc.id)
+      },
+    },
+    {
+      name: 'delete post',
+      run: async (r) => {
+        if (live().length < 4) return 'skipped'
+        const id = pickPost(r)
+        await payload.delete({ overrideAccess: true, collection: 'posts', id, trash: true } as any)
+        data.posts = data.posts.filter((p) => p !== id)
+        return String(id)
+      },
+    },
+    { name: 'trash post', run: async (r) => { const id = pickPost(r); await upd('posts', id, { deletedAt: new Date().toISOString() }, { trash: true }); return String(id) } },
+    { name: 'restore post', run: async (r) => { const id = pickPost(r); await upd('posts', id, { deletedAt: null }, { trash: true }); return String(id) } },
+    { name: 'edit author name', run: async (r) => { const id = r.pick(data.authors); await upd('authors', id, { name: `N${r.int(0, 99)}` }); return String(id) } },
+    { name: 'edit author slug', run: async (r) => { const id = r.pick(data.authors); await upd('authors', id, { slug: r.pick(['ada', 'grace', 'linus', `x${r.int(0, 99)}`]) }).catch(() => undefined); return String(id) } },
+    { name: 'edit media alt', run: async (r) => { const id = r.pick(data.media); await upd('media', id, { alt: `alt ${r.int(0, 99)}` }); return String(id) } },
+    { name: 'create media', run: async (r) => { const m = await createMedia(t.payload, `m${r.int(0, 999)}`, true); data.media.push(m.id) ; return String(m.id) } },
+    { name: 'edit category title', run: async (r) => { const id = r.pick(data.categories); const l = r.pick(LOCALES); await upd('categories', id, { title: `C${r.int(0, 99)}` }, { locale: l }); return `${id}@${l}` } },
+    { name: 'edit page title', run: async (r) => { const id = r.pick(data.pages); await upd('pages', id, { title: `P${r.int(0, 99)}` }); return String(id) } },
+    {
+      name: 'edit page links',
+      run: async (r) => {
+        const id = r.pick(data.pages)
+        await upd('pages', id, {
+          highlights: [{ relationTo: 'authors', value: r.pick(data.authors) }, { relationTo: 'posts', value: pickPost(r) }],
+          linked: r.bool() ? { relationTo: 'posts', value: pickPost(r) } : { relationTo: 'categories', value: r.pick(data.categories) },
+        })
+        return String(id)
+      },
+    },
+    {
+      name: 'edit header label',
+      run: async (r) => {
+        const l = r.pick(LOCALES)
+        const header: any = await payload.findGlobal({ overrideAccess: true, depth: 0, locale: l, slug: 'header' } as any)
+        await payload.updateGlobal({ overrideAccess: true, data: { nav: header.nav.map((row: any) => ({ ...row, label: `L${r.int(0, 99)}` })) }, locale: l, slug: 'header' } as any)
+        return l
+      },
+    },
+    {
+      name: 'edit header pages',
+      run: async (r) => {
+        const header: any = await payload.findGlobal({ overrideAccess: true, depth: 0, slug: 'header' } as any)
+        await payload.updateGlobal({ overrideAccess: true, data: { nav: header.nav.map((row: any) => ({ ...row, page: r.pick(data.pages) })) }, slug: 'header' } as any)
+      },
+    },
+    { name: 'settings publish', run: async (r) => { await payload.updateGlobal({ overrideAccess: true, data: { _status: 'published', featuredPost: pickPost(r), siteName: `S${r.int(0, 9)}` }, slug: 'settings' } as any) } },
+    { name: 'settings draft', run: async (r) => { await payload.updateGlobal({ overrideAccess: true, data: { siteName: `D${r.int(0, 9)}` }, draft: true, slug: 'settings' } as any) } },
+    {
+      name: 'bulk update featured views',
+      run: async (r) => {
+        await payload.update({ overrideAccess: true, collection: 'posts', data: { views: r.int(0, 30) }, where: { featured: { equals: true } } } as any)
+      },
+    },
+    {
+      name: 'bulk publish',
+      run: async (r) => {
+        await payload.update({ overrideAccess: true, collection: 'posts', data: { _status: r.pick(['draft', 'published']) }, where: { id: { in: r.sample(live(), 2) } } } as any)
+      },
+    },
+  ]
+}
+
+describe(`invalidation oracle (${process.env.PC_DB ?? 'sqlite'})`, () => {
+  beforeAll(async () => {
+    t = await startPayload('oracle')
+    await t.reset()
+    data = await seed(t.payload, rng(SEED))
+    t.transport.clear()
+  })
+
+  afterAll(async () => {
+    await t?.destroy()
+  })
+
+  test(`random writes never leave a changed read un-invalidated (${ITERATIONS} writes)`, async () => {
+    const r = rng(SEED * 7919)
+    const writes = buildWrites()
+    const failures: string[] = []
+    const stats = { changed: 0, invalidatedUnchanged: 0, reads: 0, tagsPerWrite: [] as number[], unchanged: 0 }
+    const perWrite = new Map<string, { changed: number; invalidatedUnchanged: number; unchanged: number }>()
+
+    let queries = buildQueries()
+    let before = await runAll(queries)
+
+    for (let i = 0; i < ITERATIONS; i++) {
+      const write = r.pick(writes)
+      t.transport.clear()
+      let detail: string | void
+      try {
+        detail = await write.run(r)
+      } catch (error) {
+        detail = `threw: ${String(error).slice(0, 120)}`
+      }
+      await waitForInvalidations()
+      const written = t.transport.all
+      stats.tagsPerWrite.push(written.size)
+
+      queries = buildQueries()
+      const after = await runAll(queries)
+      const w = perWrite.get(write.name) ?? { changed: 0, invalidatedUnchanged: 0, unchanged: 0 }
+      for (const [name, a] of after) {
+        const b = before.get(name)
+        if (!b) continue
+        stats.reads++
+        const changed = !isDeepStrictEqual(a.result, b.result)
+        const invalidated = [...b.tags].some((tag) => written.has(tag))
+        if (changed) {
+          stats.changed++
+          w.changed++
+          if (!invalidated) {
+            failures.push(
+              `#${i} ${write.name} (${detail ?? ''}) changed "${name}" without invalidating it.\n` +
+                `   read tags: ${[...b.tags].join(' ')}\n   written:   ${[...written].join(' ')}`,
+            )
+          }
+        } else {
+          stats.unchanged++
+          w.unchanged++
+          if (invalidated) {
+            stats.invalidatedUnchanged++
+            w.invalidatedUnchanged++
+          }
+        }
+      }
+      perWrite.set(write.name, w)
+      before = after
+    }
+
+    const precision = stats.unchanged ? 1 - stats.invalidatedUnchanged / stats.unchanged : 1
+    const avgTags = stats.tagsPerWrite.reduce((a, b) => a + b, 0) / Math.max(1, stats.tagsPerWrite.length)
+    const table = [...perWrite.entries()]
+      .map(([name, s]) => `  ${name.padEnd(28)} changed ${String(s.changed).padStart(4)}  spared ${String(s.unchanged - s.invalidatedUnchanged).padStart(5)}/${String(s.unchanged).padEnd(5)}`)
+      .join('\n')
+    console.log(
+      `oracle: ${stats.reads} read checks, ${stats.changed} changed, precision ${(precision * 100).toFixed(1)}% ` +
+        `(unchanged reads spared), avg ${avgTags.toFixed(1)} tags/write, max ${Math.max(...stats.tagsPerWrite)}\n${table}`,
+    )
+    expect(failures.slice(0, 10).join('\n\n')).toBe('')
+  })
+})

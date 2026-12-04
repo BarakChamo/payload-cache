@@ -1,0 +1,72 @@
+# Packages
+
+`payload-cache` is one npm package with several entry points. Import only what you use. Each entry point is a separate module, so bundles stay small and optional dependencies stay optional.
+
+| Import | Runs in | What it's for |
+|---|---|---|
+| [`payload-cache`](#payload-cache) | Payload config, scripts | The plugin, purging, transports, tag helpers |
+| [`payload-cache/next`](#payload-cachenext) | Next.js server code | The cached reader and the webhook receiver |
+| [`payload-cache/vercel`](#payload-cachevercel) | Anywhere | Invalidating through the Vercel REST API |
+| [`payload-cache/vercel/runtime-cache`](#payload-cachevercelruntime-cache) | Vercel Functions | Vercel Runtime Cache store and transport. Needs `@vercel/functions`. |
+| [`payload-cache/testing`](#payload-cachetesting) | Tests | An in-memory transport and assertions |
+| [`payload-cache/client`](#payload-cacheclient) | Payload admin | The dashboard panel. The plugin registers it for you. |
+
+## `payload-cache`
+
+| Export | Description |
+|---|---|
+| `payloadCache(options?)` | The Payload plugin. See [Configuration](configuration.md#plugin-payloadcacheoptions). |
+| `purgeCache(payload, scope, options?)` | Purge one document, a collection, a global, specific tags or everything. See [Purging](invalidation.md#purging). |
+| `getTags(payloadOrConfig)` | A tag builder for this config's prefix and namespace, for custom tags. |
+| `nextTransport(options?)` | The default in-process transport (`revalidateTag`). |
+| `webhookTransport(options)` | Sends signed invalidation batches to a frontend. |
+| `signWebhook`, `verifyWebhook` | Sign and verify webhook bodies, for custom receivers. |
+| `combineTransports(...transports)` | Send every batch to several transports. |
+| `waitForInvalidations()` | Resolves when background invalidations have finished. Use it at the end of scripts. |
+| `createTagger`, `computeReadTags`, `computeWriteTags`, `getSchemaIndex`, … | The tag engine, for custom integrations. |
+
+## `payload-cache/next`
+
+| Export | Description |
+|---|---|
+| `createCache({ config, ... })` | The cached reader: `find`, `findOne`, `findByID`, `findGlobal`, `count`. See [Reading data](reading.md). |
+| `createRevalidateRoute({ secret, ... })` | A Route Handler that receives `webhookTransport` batches and calls `revalidateTag`. |
+| `nextTransport(options?)` | Same as the root export. |
+
+## `payload-cache/vercel`
+
+| Export | Description |
+|---|---|
+| `vercelTransport(options?)` | Invalidates through `invalidate-by-tags` and `dangerously-delete-by-tags`. It reads `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID` by default. Vercel rate-limits this API to a few calls per minute, so use it for rare writes and as a fallback. See [Transports](transports.md#vercel-rest-api). |
+
+## `payload-cache/vercel/runtime-cache`
+
+These need the optional peer dependency `@vercel/functions`. That's why they have their own entry point: `payload-cache/vercel` builds without the dependency.
+
+| Export | Description |
+|---|---|
+| `vercelRuntimeStore(options?)` | A `CacheStore` for `createCache({ store })`, backed by the Vercel Runtime Cache. See [Key-value stores](reading.md#key-value-stores-runtime-cache). |
+| `vercelRuntimeCacheTransport(options?)` | Expires `vercelRuntimeStore` entries by tag from inside a Vercel Function. |
+
+## `payload-cache/testing`
+
+| Export | Description |
+|---|---|
+| `memoryTransport()` | Records every batch instead of sending it. |
+| `waitForInvalidations()` | Resolves when background invalidations have finished. |
+| `isInvalidatedBy(readTags, writtenTags)` | Whether a write's tags invalidate a read's tags. |
+
+See [Testing your app](testing-and-debugging.md#testing-your-app).
+
+## `payload-cache/client`
+
+`CachePanel`: the admin dashboard panel for purging and status. The plugin adds it to the dashboard; turn it off with `admin: { panel: false }`.
+
+## Peer dependencies
+
+| Package | Version | Required |
+|---|---|---|
+| `payload` | `^3.80.0` or `4.0.0` beta | Yes |
+| `next` | `>=16 <17` | For `payload-cache/next` and the default transport |
+| `react` | `^19` | For the admin panel |
+| `@vercel/functions` | `>=2` | Only for `payload-cache/vercel/runtime-cache` |
