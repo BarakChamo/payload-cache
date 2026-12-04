@@ -48,3 +48,6 @@ packages/payload-cache/LICENSE
 # e2e harness work dirs
 e2e/.work
 examples/*/package-lock.json
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
