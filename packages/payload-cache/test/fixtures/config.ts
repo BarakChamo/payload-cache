@@ -160,39 +160,42 @@ const Settings: GlobalConfig = {
 
 export type DbKind = 'mongo' | 'postgres' | 'sqlite'
 
-export const dbKind = (process.env.PC_DB ?? 'sqlite') as DbKind
+function parseDbKind(value: string | undefined): DbKind {
+	if (value === 'mongo' || value === 'postgres') {
+		return value
+	}
+	return 'sqlite'
+}
+
+export const dbKind: DbKind = parseDbKind(process.env.PC_DB)
 
 export async function dbAdapter(kind: DbKind, name: string): Promise<Config['db']> {
-	switch (kind) {
-		case 'postgres': {
-			const { postgresAdapter } = await import('@payloadcms/db-postgres')
-			return postgresAdapter({
-				// Small pools: many Payload instances share one server (max_connections 100 by default).
-				pool: {
-					connectionString:
-						process.env.PC_POSTGRES_URL ??
-						'postgres://postgres:postgres@localhost:54329/payload_cache',
-					idleTimeoutMillis: 1000,
-					max: 4,
-				},
-				push: true,
-				schemaName: name.replaceAll(/[^a-z0-9_]/gi, '_').toLowerCase(),
-			})
-		}
-		case 'mongo': {
-			const { mongooseAdapter } = await import('@payloadcms/db-mongodb')
-			return mongooseAdapter({
-				url:
-					process.env.PC_MONGO_URL ??
-					`mongodb://localhost:27029/${name.replaceAll(/[^a-z0-9_]/gi, '_')}?replicaSet=rs0&directConnection=true`,
-			})
-		}
-		default: {
-			const { sqliteAdapter } = await import('@payloadcms/db-sqlite')
-			const file = path.join(os.tmpdir(), `payload-cache-${name}-${process.pid}.db`)
-			return sqliteAdapter({ client: { url: `file:${file}` }, push: true })
-		}
+	if (kind === 'postgres') {
+		const { postgresAdapter } = await import('@payloadcms/db-postgres')
+		return postgresAdapter({
+			// Small pools: many Payload instances share one server (max_connections 100 by default).
+			pool: {
+				connectionString:
+					process.env.PC_POSTGRES_URL ??
+					'postgres://postgres:postgres@localhost:54329/payload_cache',
+				idleTimeoutMillis: 1000,
+				max: 4,
+			},
+			push: true,
+			schemaName: name.replaceAll(/[^a-z0-9_]/giu, '_').toLowerCase(),
+		})
 	}
+	if (kind === 'mongo') {
+		const { mongooseAdapter } = await import('@payloadcms/db-mongodb')
+		return mongooseAdapter({
+			url:
+				process.env.PC_MONGO_URL ??
+				`mongodb://localhost:27029/${name.replaceAll(/[^a-z0-9_]/giu, '_')}?replicaSet=rs0&directConnection=true`,
+		})
+	}
+	const { sqliteAdapter } = await import('@payloadcms/db-sqlite')
+	const file = path.join(os.tmpdir(), `payload-cache-${name}-${process.pid}.db`)
+	return sqliteAdapter({ client: { url: `file:${file}` }, push: true })
 }
 
 export async function makeConfig(

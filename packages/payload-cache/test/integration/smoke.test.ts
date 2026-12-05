@@ -11,7 +11,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	await t?.destroy()
+	await t.destroy()
 })
 
 test('creating and editing a published post emits tags', async () => {
