@@ -11,11 +11,15 @@ const { docs } = await payload.find({
 	overrideAccess: true,
 	where: { slug: { equals: 'hello-world' } },
 })
+const post = docs[0]
+if (post === undefined) {
+	throw new Error('no hello-world post; seed the database first')
+}
 const title = `Hello from a script ${Date.now()}`
 await payload.update({
 	collection: 'posts',
 	data: { title },
-	id: docs[0]!.id,
+	id: post.id,
 	overrideAccess: true,
 })
 await waitForInvalidations()

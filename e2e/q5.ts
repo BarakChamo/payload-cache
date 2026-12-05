@@ -7,8 +7,10 @@
  * must show the new title within a bound; a page that never does is "stuck". Stuck pages are
  * re-checked after a pause to tell a slow refresh from a permanently stale entry.
  */
-import { get, log, poll, sleep, text } from './lib.ts'
-import type { Api, Results } from './lib.ts'
+import type { Api } from './api.ts'
+import { get, text } from './http.ts'
+import { defined, log, poll, sleep } from './lib.ts'
+import type { Results } from './lib.ts'
 
 export interface Q5Options {
 	/**
@@ -49,8 +51,28 @@ const pct = (xs: number[], p: number) => {
 	if (xs.length === 0) {
 		return 0
 	}
-	const s = [...xs].sort((a, b) => a - b)
-	return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]!
+	const s = xs.toSorted((a, b) => a - b)
+	return defined(s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))], 'percentile')
+}
+
+const shows = (html: string, title: string, path: string) =>
+	path === '/' ? html.includes(`>${title}<`) : text(html, 'post-title') === title
+
+/**
+ * @description A page that was not fresh in time gets a long pause and more requests: a slow
+ * refresh recovers, a poisoned entry does not. Returns 'fresh', or what the page still shows.
+ */
+async function recheck(base: string, path: string, title: string): Promise<null | string> {
+	await sleep(5000)
+	const again = await poll(
+		async () => get(base, path),
+		(p) => shows(p.html, title, path),
+		{ intervalMs: 250, timeoutMs: 5000 },
+	)
+	if (again.ok) {
+		return 'fresh'
+	}
+	return path === '/' ? 'stale' : text(again.last.html, 'post-title')
 }
 
 export async function hammer(
@@ -63,8 +85,6 @@ export async function hammer(
 	const slug = 'postgres-commits'
 	const post = await api.findBySlug('posts', slug)
 	const paths = [`/posts/${slug}`, '/']
-	const shows = (html: string, title: string, path: string) =>
-		path === '/' ? html.includes(`>${title}<`) : text(html, 'post-title') === title
 
 	const report: Q5Report = {
 		concurrency: opts.concurrency,
@@ -82,18 +102,20 @@ export async function hammer(
 	// Writes inside an iteration must stay back to back (the burst pattern); pace iterations instead.
 	const writeGapMs = api.writeGapMs
 	api.writeGapMs = 0
-	for (let i = 1; i <= opts.iterations; i++) {
-		if (i > 1 && opts.pauseMs) {
-			await sleep(opts.pauseMs)
+	const pauseMs = opts.pauseMs ?? 0
+	for (let i = 1; i <= opts.iterations; i += 1) {
+		if (i > 1 && pauseMs) {
+			await sleep(pauseMs)
 		}
 		const title = `Q5 ${opts.label} #${i} ${Date.now()}`
-		let stop = false
+		// An object, so the readers see the flag change while they loop.
+		const readersState = { stop: false }
 		const readers = Array.from({ length: opts.concurrency }, async (_, n) => {
-			const path = paths[n % paths.length]!
-			while (!stop) {
+			const path = defined(paths[n % paths.length], 'reader path')
+			while (!readersState.stop) {
 				try {
 					await get(base, path)
-					report.requests++
+					report.requests += 1
 				} catch {
 					// Ignore transient errors under load
 				}
@@ -108,7 +130,7 @@ export async function hammer(
 		await api.req('PATCH', `/api/posts/${post.id}`, { title })
 		writes.push(Date.now() - started)
 		await sleep(Math.random() * 150)
-		stop = true
+		readersState.stop = true
 		await Promise.all(readers)
 
 		for (const path of paths) {
@@ -120,25 +142,14 @@ export async function hammer(
 			report.requests += r.attempts
 			if (r.ok) {
 				fresh.push(r.ms)
-				continue
+			} else {
+				const afterPause = await recheck(base, path, title)
+				const shown = path === '/' ? null : text(r.last.html, 'post-title')
+				report.stuck.push({ afterPause, expected: title, iteration: i, path, shown })
+				log(
+					`q5 ${opts.label} #${i}: ${path} not fresh after ${r.ms} ms (shown ${shown}); after pause: ${afterPause}`,
+				)
 			}
-			// Give it a long pause and more requests: a slow refresh recovers, a poisoned entry does not.
-			await sleep(5000)
-			const again = await poll(
-				async () => get(base, path),
-				(p) => shows(p.html, title, path),
-				{ intervalMs: 250, timeoutMs: 5000 },
-			)
-			const shown = path === '/' ? null : text(r.last.html, 'post-title')
-			const afterPause = again.ok
-				? 'fresh'
-				: path === '/'
-					? 'stale'
-					: text(again.last.html, 'post-title')
-			report.stuck.push({ afterPause, expected: title, iteration: i, path, shown })
-			log(
-				`q5 ${opts.label} #${i}: ${path} not fresh after ${r.ms} ms (shown ${shown}); after pause: ${afterPause}`,
-			)
 		}
 	}
 
@@ -146,7 +157,7 @@ export async function hammer(
 	report.freshMs = { max: Math.max(0, ...fresh), p50: pct(fresh, 50), p95: pct(fresh, 95) }
 	report.writeMs = { max: Math.max(0, ...writes), p50: pct(writes, 50) }
 	const permanent = report.stuck.filter((s) => s.afterPause !== 'fresh')
-	if (opts.expectStuck) {
+	if (opts.expectStuck === true) {
 		// Control run with the mitigation disabled: record whether the race reproduces.
 		R.notes.push(
 			`[${R.scenario}] control (raceWindowMs: 0): ${permanent.length} permanently stale pages in ${opts.iterations} iterations`,

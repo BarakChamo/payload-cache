@@ -23,7 +23,7 @@ async function getPost(slug: string) {
 		overrideAccess: false,
 		where: { slug: { equals: slug } },
 	})
-	return docs[0] ?? null
+	return docs.at(0) ?? null
 }
 
 export async function generateStaticParams() {

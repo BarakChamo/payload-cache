@@ -19,10 +19,10 @@ async function LatestPosts() {
 				{posts.map((post) => (
 					<li key={post.id} data-slug={post.slug}>
 						<Link href={`/posts/${post.slug}`}>{post.title}</Link>
-						{post.author && typeof post.author === 'object' ? (
+						{typeof post.author === 'object' && post.author !== null ? (
 							<span> by {post.author.name}</span>
 						) : null}
-						{post.excerpt ? <p>{post.excerpt}</p> : null}
+						{(post.excerpt ?? '') === '' ? null : <p>{post.excerpt}</p>}
 					</li>
 				))}
 			</ul>

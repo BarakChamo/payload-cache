@@ -23,8 +23,8 @@ for (const collection of ['posts', 'authors', 'categories', 'users'] as const) {
 await payload.create({
 	collection: 'users',
 	data: {
-		email: process.env.SEED_ADMIN_EMAIL || 'admin@example.com',
-		password: process.env.SEED_ADMIN_PASSWORD || 'password',
+		email: process.env.SEED_ADMIN_EMAIL ?? 'admin@example.com',
+		password: process.env.SEED_ADMIN_PASSWORD ?? 'password',
 		name: 'Admin',
 	},
 	overrideAccess: true,

@@ -10,4 +10,5 @@ const nextConfig = {
 	// Do NOT add 'payload-cache' to serverExternalPackages.
 }
 
+// oxlint-disable-next-line import/no-default-export -- Next.js loads its configuration from the default export
 export default withPayload(nextConfig)

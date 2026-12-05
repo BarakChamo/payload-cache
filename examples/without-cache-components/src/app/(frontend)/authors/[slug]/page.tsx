@@ -20,7 +20,7 @@ async function AuthorView({ slug }: { slug: string }) {
 	return (
 		<section data-testid="author">
 			<h1 data-testid="author-name">{author.name}</h1>
-			{author.bio ? <p>{author.bio}</p> : null}
+			{(author.bio ?? '') === '' ? null : <p>{author.bio}</p>}
 			<h2>Posts</h2>
 			<ul className="posts" data-testid="post-list">
 				{posts.map((post) => (

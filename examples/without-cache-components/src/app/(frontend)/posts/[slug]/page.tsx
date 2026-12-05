@@ -17,7 +17,8 @@ export async function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: PageProps<'/posts/[slug]'>): Promise<Metadata> {
-	const post = await getPostBySlug((await params).slug)
+	const { slug } = await params
+	const post = await getPostBySlug(slug)
 	return { title: post?.title ?? 'Not found' }
 }
 
@@ -42,7 +43,7 @@ async function PostView({ slug }: { slug: string }) {
 				) : null}
 				{categories.length > 0 ? <> in {categories.map((c) => c.title).join(', ')}</> : null}
 			</p>
-			{post.content ? <p>{post.content}</p> : null}
+			{(post.content ?? '') === '' ? null : <p>{post.content}</p>}
 			<form action={likePost}>
 				<input type="hidden" name="id" value={String(post.id)} />
 				<input type="hidden" name="slug" value={post.slug} />

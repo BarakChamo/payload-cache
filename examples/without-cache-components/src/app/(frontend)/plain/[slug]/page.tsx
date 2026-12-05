@@ -33,7 +33,7 @@ export default async function PlainPostPage({ params }: PageProps<'/plain/[slug]
 		overrideAccess: false,
 		where: { slug: { equals: slug } },
 	})
-	const post = docs[0]
+	const post = docs.at(0)
 	if (!post) {
 		notFound()
 	}
