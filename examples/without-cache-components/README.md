@@ -13,13 +13,14 @@ plus `'use cache'` directives.
 ## Run it
 
 ```sh
-cd packages/payload-cache && npm run pack:local && cd -   # from the repository root
+bun install && bun run build   # from the repository root: the workspace and the library
 cd examples/without-cache-components
 cp .env.example .env
-npm install
-npm run seed
-npm run build && npm start
+bun run seed
+bun run build && bun run start
 ```
+
+Outside this repository, depend on the published `payload-cache` instead of `workspace:*`.
 
 ## What to look at
 
@@ -30,8 +31,8 @@ npm run build && npm start
   `payload.find`, `count` and `findGlobal` and no directive. The experimental
   `read: { localApi: true }` in `src/payload.config.ts` caches those reads while the page renders,
   with collection-level tags, so the ISR pages refresh on edits like the `cms` ones.
-- `src/app/(frontend)/public-api/[...slug]/route.ts`: `createPublicApiRoute` (`read.http`), with GraphQL over GET, works
-  without Cache Components too.
+- `src/app/(frontend)/public-api/[...slug]/route.ts`: `createPublicApiRoute` (`read.http`), with
+  GraphQL over GET, works without Cache Components too.
 - Each page renders `data-rendered-at`: the time the ISR page was generated.
 
 End-to-end: `node e2e/run.ts --example without-cache-components` from the repository root.

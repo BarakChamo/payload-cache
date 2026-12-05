@@ -1,230 +1,362 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * End-to-end behaviour of the plugin inside a real Payload instance: request context flags,
+ * @description End-to-end behaviour of the plugin inside a real Payload instance: request context flags,
  * custom tags, the purge endpoint, transaction ordering and every fallback path.
  */
-import type { CollectionConfig } from 'payload'
-
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import type {
+	CollectionAfterChangeHook,
+	CollectionConfig,
+	Payload,
+	PayloadHandler,
+	PayloadRequest,
+} from 'payload'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { InvalidationBatch, Transport } from '../../src/core/types.js'
-import type { TestPayload } from '../fixtures/payload.js'
-
 import { purgeCache } from '../../src/index.js'
 import { createCache } from '../../src/next/reader.js'
 import { JOB_TASK_SLUG, waitForInvalidations } from '../../src/plugin/dispatcher.js'
-import { nextTransport } from '../../src/transports/next.js'
 import { memoryTransport } from '../../src/transports/memory.js'
+import { nextTransport } from '../../src/transports/next.js'
+import type { TestPayload } from '../fixtures/payload.js'
 import { startPayload } from '../fixtures/payload.js'
 
+const failWhenFlagged: CollectionAfterChangeHook = ({
+	doc,
+}: {
+	doc: { fail?: boolean | null }
+}) => {
+	if (doc.fail === true) {
+		throw new Error('hook failure')
+	}
+	return doc
+}
+
 const Notes: CollectionConfig = {
-  access: { read: () => true },
-  custom: { cache: { dependsOn: ['site-config'] } },
-  fields: [
-    { name: 'title', type: 'text' },
-    { name: 'fail', type: 'checkbox' },
-  ],
-  hooks: {
-    afterChange: [
-      ({ doc }) => {
-        if (doc.fail) throw new Error('hook failure')
-        return doc
-      },
-    ],
-  },
-  slug: 'notes',
+	access: { read: () => true },
+	custom: { cache: { dependsOn: ['site-config'] } },
+	fields: [
+		{ name: 'title', type: 'text' },
+		{ name: 'fail', type: 'checkbox' },
+	],
+	hooks: {
+		afterChange: [failWhenFlagged],
+	},
+	slug: 'notes',
 }
 
 const started: TestPayload[] = []
 async function start(name: string, options: Parameters<typeof startPayload>[1] = {}) {
-  const t = await startPayload(name, { extraCollections: [Notes], localized: false, ...options })
-  started.push(t)
-  await t.reset()
-  return t
+	const t = await startPayload(name, { extraCollections: [Notes], localized: false, ...options })
+	started.push(t)
+	await t.reset()
+	return t
 }
 
 afterAll(async () => {
-  await waitForInvalidations()
-  for (const t of started) await t.destroy()
+	await waitForInvalidations()
+	for (const t of started) {
+		await t.destroy()
+	}
 })
 
 describe('request context', () => {
-  let t: TestPayload
-  beforeAll(async () => {
-    t = await start('ctx', { collections: { notes: { extraTags: ({ doc }: any) => [`note-${doc.title}`] } } })
-  })
+	let t: TestPayload
+	beforeAll(async () => {
+		t = await start('ctx', {
+			collections: { notes: { extraTags: ({ doc }) => [`note-${String(doc?.title)}`] } },
+		})
+	})
 
-  test('context.payloadCache.immediate marks the batch', async () => {
-    await t.payload.create({ overrideAccess: true, collection: 'notes', context: { payloadCache: { immediate: true } }, data: { title: 'a' } })
-    expect(t.transport.batches.at(-1)?.immediate).toBe(true)
-    t.transport.clear()
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'b' } })
-    expect(t.transport.batches.at(-1)?.immediate).toBeUndefined()
-  })
+	it('context.payloadCache.immediate marks the batch', async () => {
+		await t.payload.create({
+			overrideAccess: true,
+			collection: 'notes',
+			context: { payloadCache: { immediate: true } },
+			data: { title: 'a' },
+		})
+		expect(t.transport.batches.at(-1)?.immediate).toBe(true)
+		t.transport.clear()
+		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'b' } })
+		expect(t.transport.batches.at(-1)?.immediate).toBeUndefined()
+	})
 
-  test('context.payloadCache false or { skip } disables invalidation', async () => {
-    t.transport.clear()
-    await t.payload.create({ overrideAccess: true, collection: 'notes', context: { payloadCache: false }, data: { title: 'c' } })
-    await t.payload.create({ overrideAccess: true, collection: 'notes', context: { payloadCache: { skip: true } }, data: { title: 'd' } })
-    expect(t.transport.batches).toHaveLength(0)
-  })
+	it('context.payloadCache false or { skip } disables invalidation', async () => {
+		t.transport.clear()
+		await t.payload.create({
+			overrideAccess: true,
+			collection: 'notes',
+			context: { payloadCache: false },
+			data: { title: 'c' },
+		})
+		await t.payload.create({
+			overrideAccess: true,
+			collection: 'notes',
+			context: { payloadCache: { skip: true } },
+			data: { title: 'd' },
+		})
+		expect(t.transport.batches).toHaveLength(0)
+	})
 
-  test('extraTags adds custom tags to writes', async () => {
-    t.transport.clear()
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'hello' } })
-    expect(t.transport.all.has('pc:x:note-hello')).toBe(true)
-  })
+	it('extraTags adds custom tags to writes', async () => {
+		t.transport.clear()
+		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'hello' } })
+		expect(t.transport.all.has('pc:x:note-hello')).toBe(true)
+	})
 
-  test('custom.cache.dependsOn adds tags to reads', async () => {
-    const tagged: string[] = []
-    const cms = createCache(
-      { payload: t.payload },
-      { loadNextCache: async () => ({ cacheTag: (...tags: string[]) => void tagged.push(...tags) }) as any, loadNextHeaders: async () => null },
-    )
-    await cms.find({ collection: 'notes' as any })
-    expect(tagged).toContain('pc:x:site-config')
-  })
+	it('custom.cache.dependsOn adds tags to reads', async () => {
+		const tagged: string[] = []
+		const cms = createCache(
+			{ payload: t.payload },
+			{
+				loadNextCache: async () => ({
+					cacheTag: (...tags: string[]) => {
+						tagged.push(...tags)
+					},
+				}),
+				loadNextHeaders: async () => null,
+			},
+		)
+		await cms.find({ collection: 'notes' })
+		expect(tagged).toContain('pc:x:site-config')
+	})
 
-  test('a write that fails in a later hook sends nothing', async () => {
-    t.transport.clear()
-    await expect(t.payload.create({ overrideAccess: true, collection: 'notes', data: { fail: true, title: 'x' } })).rejects.toThrow('hook failure')
-    expect(t.transport.batches).toHaveLength(0)
-  })
+	it('a write that fails in a later hook sends nothing', async () => {
+		t.transport.clear()
+		await expect(
+			t.payload.create({
+				overrideAccess: true,
+				collection: 'notes',
+				data: { fail: true, title: 'x' },
+			}),
+		).rejects.toThrow('hook failure')
+		expect(t.transport.batches).toHaveLength(0)
+	})
 
-  test('bulk updates send one batch', async () => {
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'bulk' } })
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'bulk' } })
-    t.transport.clear()
-    const res = await t.payload.update({ overrideAccess: true, collection: 'notes', data: { title: 'bulk2' }, where: { title: { equals: 'bulk' } } })
-    expect(res.docs).toHaveLength(2)
-    expect(t.transport.batches).toHaveLength(1)
-    expect(t.transport.batches[0]!.events).toHaveLength(2)
-  })
+	it('bulk updates send one batch', async () => {
+		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'bulk' } })
+		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'bulk' } })
+		t.transport.clear()
+		const res = await t.payload.update({
+			overrideAccess: true,
+			collection: 'notes',
+			data: { title: 'bulk2' },
+			where: { title: { equals: 'bulk' } },
+		})
+		expect(res.docs).toHaveLength(2)
+		expect(t.transport.batches).toHaveLength(1)
+		expect(t.transport.batches.at(0)?.events).toHaveLength(2)
+	})
 })
 
 describe('collection options', () => {
-  test('immediate: true sends every tag of that collection with the hard profile', async () => {
-    const t = await start('immediatecol', { collections: { notes: { extraTags: ['notes-feed'], immediate: true } } })
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'now' } })
-    expect(t.transport.soft.size).toBe(0)
-    expect(t.transport.hard.has('pc:m:notes')).toBe(true)
-    expect(t.transport.hard.has('pc:x:notes-feed')).toBe(true)
-    t.transport.clear()
-    // other collections keep the soft profile
-    await t.payload.create({ overrideAccess: true, collection: 'authors', data: { name: 'n', slug: 'n' } })
-    expect(t.transport.soft.has('pc:m:authors')).toBe(true)
-  })
+	it('immediate: true sends every tag of that collection with the hard profile', async () => {
+		const t = await start('immediatecol', {
+			collections: { notes: { extraTags: ['notes-feed'], immediate: true } },
+		})
+		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'now' } })
+		expect(t.transport.soft.size).toBe(0)
+		expect(t.transport.hard.has('pc:m:notes')).toBe(true)
+		expect(t.transport.hard.has('pc:x:notes-feed')).toBe(true)
+		t.transport.clear()
+		// Other collections keep the soft profile
+		await t.payload.create({
+			overrideAccess: true,
+			collection: 'authors',
+			data: { name: 'n', slug: 'n' },
+		})
+		expect(t.transport.soft.has('pc:m:authors')).toBe(true)
+	})
 
-  test('collections: { slug: false } stops tracking it', async () => {
-    const t = await start('untracked', { collections: { notes: false } })
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'quiet' } })
-    expect(t.transport.batches).toHaveLength(0)
-  })
+	it('collections: { slug: false } stops tracking it', async () => {
+		const t = await start('untracked', { collections: { notes: false } })
+		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'quiet' } })
+		expect(t.transport.batches).toHaveLength(0)
+	})
 })
+
+/** @description The pieces of a Payload request that the plugin's endpoints read. */
+interface FakeRequest {
+	headers: Headers
+	json: () => Promise<unknown>
+	payload: Payload
+	user: null | { collection: string; id?: number }
+}
+
+/**
+ * @description Builds the hand-made request the endpoint tests send. It is a partial
+ * `PayloadRequest`; this is the one place it is converted to the full type.
+ */
+function buildRequest(
+	payload: Payload,
+	body: unknown,
+	{ headers, user }: { headers?: Record<string, string>; user?: FakeRequest['user'] } = {},
+): PayloadRequest {
+	const partial: FakeRequest = {
+		headers: new Headers({ host: 'cms.test', ...headers }),
+		json: async () => body,
+		payload,
+		user: user === undefined ? { collection: 'users', id: 1 } : user,
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the endpoints read only these four members; a full PayloadRequest cannot be built outside a server
+	return partial as unknown as PayloadRequest
+}
+
+function endpointHandler(payload: Payload, path: string): PayloadHandler {
+	const found = payload.config.endpoints.find((e) => e.path === path)
+	if (!found) {
+		throw new Error(`endpoint ${path} is not registered`)
+	}
+	return found.handler
+}
+
+async function statusOf(run: PayloadHandler, request: PayloadRequest) {
+	const res = await run(request)
+	return res.status
+}
 
 describe('purge endpoint and purgeCache()', () => {
-  let t: TestPayload
-  let handler: (req: any) => Promise<Response>
-  const req = (body: unknown, { headers, ...over }: Record<string, any> = {}) => ({
-    headers: new Headers({ host: 'cms.test', ...(headers ?? {}) }),
-    json: async () => body,
-    payload: t.payload,
-    user: { collection: 'users', id: 1 },
-    ...over,
-  })
+	let t: TestPayload
+	let handler: PayloadHandler
+	const req = (body: unknown, over: Parameters<typeof buildRequest>[2] = {}) =>
+		buildRequest(t.payload, body, over)
 
-  beforeAll(async () => {
-    t = await start('purge')
-    handler = (t.payload.config.endpoints as any[]).find((e) => e.path === '/payload-cache/purge').handler
-  })
+	beforeAll(async () => {
+		t = await start('purge')
+		handler = endpointHandler(t.payload, '/payload-cache/purge')
+	})
 
-  test('requires an admin user', async () => {
-    expect((await handler(req({ all: true }, { user: null }))).status).toBe(403)
-    expect((await handler(req({ all: true }, { user: { collection: 'customers' } }))).status).toBe(403)
-    expect(t.transport.batches).toHaveLength(0)
-  })
+	it('requires an admin user', async () => {
+		await expect(statusOf(handler, req({ all: true }, { user: null }))).resolves.toBe(403)
+		await expect(
+			statusOf(handler, req({ all: true }, { user: { collection: 'customers' } })),
+		).resolves.toBe(403)
+		expect(t.transport.batches).toHaveLength(0)
+	})
 
-  test('rejects cross-origin requests and bad bodies', async () => {
-    expect((await handler(req({ all: true }, { headers: { origin: 'https://evil.test' } }))).status).toBe(403)
-    expect((await handler(req({ nope: 1 }))).status).toBe(400)
-  })
+	it('rejects cross-origin requests and bad bodies', async () => {
+		await expect(
+			statusOf(handler, req({ all: true }, { headers: { origin: 'https://evil.test' } })),
+		).resolves.toBe(403)
+		await expect(statusOf(handler, req({ nope: 1 }))).resolves.toBe(400)
+	})
 
-  test('purges each scope', async () => {
-    const cases: Array<[unknown, string[], boolean]> = [
-      [{ all: true }, ['pc:all'], false],
-      [{ collection: 'posts' }, ['pc:p:posts'], false],
-      [{ collection: 'posts', id: 7 }, ['pc:d:posts:7'], false],
-      [{ global: 'header', hard: true }, ['pc:g:header'], true],
-      [{ tags: ['pc:x:menu', 'foreign:tag'] }, ['pc:x:menu'], false],
-    ]
-    for (const [body, tags, hard] of cases) {
-      t.transport.clear()
-      const res = await handler(req(body, { headers: { origin: 'https://cms.test' } }))
-      expect(await res.json()).toMatchObject({ hard, ok: true, tags })
-      expect(hard ? t.transport.hard : t.transport.soft).toEqual(new Set(tags))
-    }
-  })
+	it('purges each scope', async () => {
+		const cases: [unknown, string[], 'hard' | 'soft'][] = [
+			[{ all: true }, ['pc:all'], 'soft'],
+			[{ collection: 'posts' }, ['pc:p:posts'], 'soft'],
+			[{ collection: 'posts', id: 7 }, ['pc:d:posts:7'], 'soft'],
+			[{ global: 'header', hard: true }, ['pc:g:header'], 'hard'],
+			[{ tags: ['pc:x:menu', 'foreign:tag'] }, ['pc:x:menu'], 'soft'],
+		]
+		for (const [body, tags, profile] of cases) {
+			t.transport.clear()
+			const res = await handler(req(body, { headers: { origin: 'https://cms.test' } }))
+			await expect(res.json()).resolves.toMatchObject({
+				hard: profile === 'hard',
+				ok: true,
+				tags,
+			})
+			expect(t.transport[profile]).toStrictEqual(new Set(tags))
+		}
+	})
 
-  test('purgeCache() from server code', async () => {
-    t.transport.clear()
-    expect(await purgeCache(t.payload, { collection: 'authors' }, { hard: true })).toEqual(['pc:p:authors'])
-    expect(t.transport.hard.has('pc:p:authors')).toBe(true)
-  })
+	it('purgeCache() from server code', async () => {
+		t.transport.clear()
+		await expect(
+			purgeCache(t.payload, { collection: 'authors' }, { hard: true }),
+		).resolves.toStrictEqual(['pc:p:authors'])
+		expect(t.transport.hard.has('pc:p:authors')).toBe(true)
+	})
 
-  test('status endpoint', async () => {
-    const status = (t.payload.config.endpoints as any[]).find((e) => e.path === '/payload-cache/status').handler
-    const res = await status(req(undefined))
-    expect(await res.json()).toMatchObject({ prefix: 'pc', transport: 'memory' })
-    expect((await status(req(undefined, { user: null }))).status).toBe(403)
-  })
+	it('status endpoint', async () => {
+		const status = endpointHandler(t.payload, '/payload-cache/status')
+		const res = await status(req(undefined))
+		await expect(res.json()).resolves.toMatchObject({ prefix: 'pc', transport: 'memory' })
+		await expect(statusOf(status, req(undefined, { user: null }))).resolves.toBe(403)
+	})
 })
 
+/**
+ * @description An after-commit transport that records whether the batch was sent inside a
+ * transaction.
+ */
+function transactionProbe() {
+	const seen: { inTransaction: boolean }[] = []
+	const transport: Transport = {
+		afterCommit: true,
+		name: 'remote',
+		send: async (_b, ctx) => {
+			const id: unknown = ctx.req?.transactionID
+			// A leftover Promise means no transaction was ever started (SQLite).
+			seen.push({ inTransaction: Boolean(id) && !(id instanceof Promise) })
+			return { ok: true }
+		},
+	}
+	return { seen, transport }
+}
+
+/** @description A transport that refuses with `no-request-scope` until `enterRequest()` is called. */
+function flakyTransport() {
+	const sent: InvalidationBatch[] = []
+	let inRequest = false
+	const transport: Transport = {
+		name: 'flaky',
+		send: async (batch) => {
+			if (!inRequest) {
+				return { ok: false, reason: 'no-request-scope' }
+			}
+			sent.push(batch)
+			return { ok: true }
+		},
+	}
+	return {
+		enterRequest: () => {
+			inRequest = true
+		},
+		sent,
+		transport,
+	}
+}
+
 describe('transports and fallbacks', () => {
-  test('after-commit transports send only once the transaction has committed', async () => {
-    const seen: Array<{ inTransaction: boolean }> = []
-    const remote: Transport = {
-      afterCommit: true,
-      name: 'remote',
-      send: async (_b, ctx) => {
-        const id = (ctx.req as any)?.transactionID
-        // A leftover Promise means no transaction was ever started (SQLite).
-        seen.push({ inTransaction: Boolean(id) && !(id instanceof Promise) })
-        return { ok: true }
-      },
-    }
-    const t = await start('aftercommit', { transport: remote })
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'committed' } })
-    await waitForInvalidations()
-    expect(seen).toEqual([{ inTransaction: false }])
-  })
+	it('after-commit transports send only once the transaction has committed', async () => {
+		const { seen, transport: remote } = transactionProbe()
+		const t = await start('aftercommit', { transport: remote })
+		await t.payload.create({
+			overrideAccess: true,
+			collection: 'notes',
+			data: { title: 'committed' },
+		})
+		await waitForInvalidations()
+		expect(seen).toStrictEqual([{ inTransaction: false }])
+	})
 
-  test('the real next/cache outside a request falls back', async () => {
-    const fallback = memoryTransport()
-    const t = await start('nextfallback', { fallback, transport: nextTransport() })
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'outside' } })
-    await waitForInvalidations()
-    expect(fallback.batches).toHaveLength(1)
-    expect(fallback.all.has('pc:m:notes')).toBe(true)
-  })
+	it('the real next/cache outside a request falls back', async () => {
+		const fallback = memoryTransport()
+		const t = await start('nextfallback', { fallback, transport: nextTransport() })
+		await t.payload.create({
+			overrideAccess: true,
+			collection: 'notes',
+			data: { title: 'outside' },
+		})
+		await waitForInvalidations()
+		expect(fallback.batches).toHaveLength(1)
+		expect(fallback.all.has('pc:m:notes')).toBe(true)
+	})
 
-  test("fallback 'job' queues a job that later invalidates", async () => {
-    const sent: InvalidationBatch[] = []
-    let inRequest = false
-    const transport: Transport = {
-      name: 'flaky',
-      send: async (batch) => {
-        if (!inRequest) return { ok: false, reason: 'no-request-scope' }
-        sent.push(batch)
-        return { ok: true }
-      },
-    }
-    const t = await start('jobfallback', { fallback: 'job', transport })
-    await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'queued' } })
-    const jobs = await t.payload.find({ collection: 'payload-jobs' as any, overrideAccess: true, where: { taskSlug: { equals: JOB_TASK_SLUG } } })
-    expect(jobs.docs).toHaveLength(1)
-    inRequest = true
-    await t.payload.jobs.run({ overrideAccess: true })
-    expect(sent).toHaveLength(1)
-    expect(sent[0]!.soft).toContain('pc:m:notes')
-  })
+	it("fallback 'job' queues a job that later invalidates", async () => {
+		const { enterRequest, sent, transport } = flakyTransport()
+		const t = await start('jobfallback', { fallback: 'job', transport })
+		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'queued' } })
+		const jobs = await t.payload.find({
+			collection: 'payload-jobs',
+			overrideAccess: true,
+			where: { taskSlug: { equals: JOB_TASK_SLUG } },
+		})
+		expect(jobs.docs).toHaveLength(1)
+		enterRequest()
+		await t.payload.jobs.run({ overrideAccess: true })
+		expect(sent).toHaveLength(1)
+		expect(sent.at(0)?.soft).toContain('pc:m:notes')
+	})
 })

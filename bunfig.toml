@@ -1,0 +1,5 @@
+[install]
+# Each workspace sees only the dependencies it declares; nothing is hoisted to the root.
+linker = "isolated"
+# Supply-chain guard: don't resolve versions published in the last 24 hours.
+minimumReleaseAge = 86400

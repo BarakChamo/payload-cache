@@ -7,43 +7,46 @@ show what changed.
 ## Run it
 
 ```sh
-# from the repository root: build and pack the library (the example installs the tarball)
-cd packages/payload-cache && npm run pack:local && cd -
+# from the repository root: install the workspace and build the library (the example links it)
+bun install
+bun run build
 
 cd examples/website
 cp .env.example .env          # SQLite by default
-npm install
-npm run seed                  # admin@example.com / password, 3 authors, 4 posts, 1 draft
-npm run build && npm start    # caching only behaves like production in `next build && next start`
+bun run seed                  # admin@example.com / password, 3 authors, 4 posts, 1 draft
+bun run build && bun run start  # caching only behaves like production in `next build && next start`
 ```
 
-Open http://localhost:3000 and the admin at http://localhost:3000/admin.
+Outside this repository, replace `"payload-cache": "workspace:*"` in `package.json` with the
+published version (`"payload-cache": "^0.2.0"`) and install with your package manager.
 
-Postgres: set `DATABASE_URI=postgres://…` in `.env`. Run `npm run seed` against it once from your
+Open <http://localhost:3000> and the admin at <http://localhost:3000/admin>.
+
+Postgres: set `DATABASE_URI=postgres://…` in `.env`. Run `bun run seed` against it once from your
 machine (outside production, Payload pushes the schema), then build. This is also how to deploy
 it to Vercel with Neon or Supabase; use migrations for a real project.
 
-MongoDB: set `DATABASE_URI=mongodb://…` (or `mongodb+srv://…` for Atlas) and seed the same way. Payload
-needs a replica set for transactions.
+MongoDB: set `DATABASE_URI=mongodb://…` (or `mongodb+srv://…` for Atlas) and seed the same way.
+Payload needs a replica set for transactions.
 
 ## What to look at
 
-| File | What it shows |
-|---|---|
-| `src/payload.config.ts` | `payloadCache()` plugin; SQLite, Postgres or MongoDB from `DATABASE_URI` / `DATABASE_URL`; webhook fallback for scripts; opt-in `read: { tag, http }` for posts, authors, categories and the header |
-| `src/app/(frontend)/api/payload-cache/route.ts` | `createRevalidateRoute`: receives invalidations from writes made outside a request |
-| `src/lib/cms.ts` | `createCache({ config })`: the one reader you import everywhere |
-| `src/lib/queries.ts` | `'use cache'` + `cacheLife('max')` data functions; `getHeader` uses `'use cache: remote'` (with notes on when to prefer it) |
-| `src/app/(frontend)/layout.tsx` | header global read by a cached component; draft-mode banner in its own `<Suspense>` |
-| `src/app/(frontend)/posts/[slug]/page.tsx` | `generateStaticParams` + per-slug static pages; `notFound()` for unpublished posts |
-| `src/app/(frontend)/posts/[slug]/actions.ts` | Server Action writing with `context: { payloadCache: { immediate: true } }` (read-your-own-writes) |
-| `src/app/(frontend)/api/preview/route.ts` | draft mode for logged-in editors; drafts are never stored in the cache |
-| `src/collections/Posts.ts` | drafts, trash, public read access (`_status: published`) and the admin preview link |
-| `src/app/(frontend)/plain/page.tsx` | the home page with plain `payload.find`, `count` and `findGlobal` in `'use cache'`, tagged by `read.tag` instead of `cms` |
-| `src/app/(frontend)/plain/[slug]/page.tsx` | a post page with plain `payload.find`, tagged by `read.tag` |
-| `src/app/(frontend)/plain-render/page.tsx` | plain `payload.find` and `findGlobal` with no directive, cached by the experimental `read.localApi` (collection-level tags) |
-| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads and GraphQL queries (GET) with CDN cache headers and tags (`read.http`) |
-| `next.config.mjs` | `cacheComponents: true`, `partialPrefetching: false` (see the comment), no `serverExternalPackages` |
+| File                                               | What it shows                                                                                                                                                                                       |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/payload.config.ts`                            | `payloadCache()` plugin; SQLite, Postgres or MongoDB from `DATABASE_URI` / `DATABASE_URL`; webhook fallback for scripts; opt-in `read: { tag, http }` for posts, authors, categories and the header |
+| `src/app/(frontend)/api/payload-cache/route.ts`    | `createRevalidateRoute`: receives invalidations from writes made outside a request                                                                                                                  |
+| `src/lib/cms.ts`                                   | `createCache({ config })`: the one reader you import everywhere                                                                                                                                     |
+| `src/lib/queries.ts`                               | `'use cache'` + `cacheLife('max')` data functions; `getHeader` uses `'use cache: remote'` (with notes on when to prefer it)                                                                         |
+| `src/app/(frontend)/layout.tsx`                    | header global read by a cached component; draft-mode banner in its own `<Suspense>`                                                                                                                 |
+| `src/app/(frontend)/posts/[slug]/page.tsx`         | `generateStaticParams` + per-slug static pages; `notFound()` for unpublished posts                                                                                                                  |
+| `src/app/(frontend)/posts/[slug]/actions.ts`       | Server Action writing with `context: { payloadCache: { immediate: true } }` (read-your-own-writes)                                                                                                  |
+| `src/app/(frontend)/api/preview/route.ts`          | draft mode for logged-in editors; drafts are never stored in the cache                                                                                                                              |
+| `src/collections/Posts.ts`                         | drafts, trash, public read access (`_status: published`) and the admin preview link                                                                                                                 |
+| `src/app/(frontend)/plain/page.tsx`                | the home page with plain `payload.find`, `count` and `findGlobal` in `'use cache'`, tagged by `read.tag` instead of `cms`                                                                           |
+| `src/app/(frontend)/plain/[slug]/page.tsx`         | a post page with plain `payload.find`, tagged by `read.tag`                                                                                                                                         |
+| `src/app/(frontend)/plain-render/page.tsx`         | plain `payload.find` and `findGlobal` with no directive, cached by the experimental `read.localApi` (collection-level tags)                                                                         |
+| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads and GraphQL queries (GET) with CDN cache headers and tags (`read.http`)                                                                                |
+| `next.config.mjs`                                  | `cacheComponents: true`, `partialPrefetching: false` (see the comment), no `serverExternalPackages`                                                                                                 |
 
 Each cached component renders `<small data-rendered-at="…" data-marker="…">`: the time it last
 ran. Reload a page and the value stays the same; edit something it shows and it changes.
@@ -70,14 +73,16 @@ Try it:
 
 ## Deploy to Vercel
 
-1. Create a project and add a Postgres database from the Vercel Marketplace (e.g. Neon). The
+1. Copy the example out of this repository and depend on the published `payload-cache` (see
+   above), or deploy the repository with the project's root directory set to `examples/website`.
+2. Create a project and add a Postgres database from the Vercel Marketplace (e.g. Neon). The
    example reads its `DATABASE_URL`.
-2. Add `PAYLOAD_SECRET` (and, for the webhook fallback, `PAYLOAD_CACHE_SECRET`) as sensitive
+3. Add `PAYLOAD_SECRET` (and, for the webhook fallback, `PAYLOAD_CACHE_SECRET`) as sensitive
    environment variables.
-3. From your machine, seed the database once. A non-production `payload run` pushes the
+4. From your machine, seed the database once. A non-production `payload run` pushes the
    schema; use migrations for a real project:
-   `DATABASE_URI=<unpooled url> PAYLOAD_SECRET=… SEED_ADMIN_PASSWORD=<strong password> npm run seed`
-4. Deploy (`vercel deploy --prod`). Set the framework preset to Next.js if the project was
+   `DATABASE_URI=<unpooled url> PAYLOAD_SECRET=… SEED_ADMIN_PASSWORD=<strong password> bun run seed`
+5. Deploy (`vercel deploy --prod`). Set the framework preset to Next.js if the project was
    created before its code.
 
 To invalidate the deployed site from scripts and migrations, run them with
@@ -88,9 +93,10 @@ This exact setup was validated on Vercel; see `e2e/README.md`.
 
 ## Payload admin and Cache Components
 
-Payload 3.94 (and the 4.0 betas) support `cacheComponents`: `withPayload` sets `PAYLOAD_CACHE_COMPONENTS_ENABLED`
-and the admin root layout wraps itself in `<Suspense>`, so `next build` accepts the dynamic admin
-routes. Keep the generated `(payload)` route files as they are.
+Payload 3.94 (and the 4.0 betas) support `cacheComponents`: `withPayload` sets
+`PAYLOAD_CACHE_COMPONENTS_ENABLED` and the admin root layout wraps itself in `<Suspense>`, so
+`next build` accepts the dynamic admin routes. Keep the generated `(payload)` route files as they
+are.
 
 ## End-to-end tests
 

@@ -9,37 +9,38 @@ import { RenderedAt } from '@/components/RenderedAt'
 // `read: { localApi: true }`, so these reads are cached while the page renders and the ISR page
 // is refreshed when posts or the header change.
 
-export const revalidate = 86400
+export const revalidate = 86_400
 
 export default async function PlainHome() {
-  const payload = await getPayload({ config })
-  const [{ docs }, { totalDocs }, header] = await Promise.all([
-    payload.find({
-      collection: 'posts',
-      depth: 1,
-      limit: 10,
-      overrideAccess: false,
-      select: { author: true, slug: true, title: true },
-      sort: '-publishedAt',
-    }),
-    payload.count({ collection: 'posts', overrideAccess: false }),
-    payload.findGlobal({ overrideAccess: false, slug: 'header' }),
-  ])
-  return (
-    <section>
-      <h1>Latest posts (plain Local API)</h1>
-      <p>
-        <span data-testid="plain-site-name">{header.siteName}</span> · <span data-testid="post-count">{totalDocs}</span> posts
-      </p>
-      <ul className="posts" data-testid="post-list">
-        {docs.map((post) => (
-          <li key={post.id} data-slug={post.slug}>
-            <Link href={`/plain/${post.slug}`}>{post.title}</Link>
-            {typeof post.author === 'object' && post.author ? <> by {post.author.name}</> : null}
-          </li>
-        ))}
-      </ul>
-      <RenderedAt id="plain" at={Date.now()} />
-    </section>
-  )
+	const payload = await getPayload({ config })
+	const [{ docs }, { totalDocs }, header] = await Promise.all([
+		payload.find({
+			collection: 'posts',
+			depth: 1,
+			limit: 10,
+			overrideAccess: false,
+			select: { author: true, slug: true, title: true },
+			sort: '-publishedAt',
+		}),
+		payload.count({ collection: 'posts', overrideAccess: false }),
+		payload.findGlobal({ overrideAccess: false, slug: 'header' }),
+	])
+	return (
+		<section>
+			<h1>Latest posts (plain Local API)</h1>
+			<p>
+				<span data-testid="plain-site-name">{header.siteName}</span> ·{' '}
+				<span data-testid="post-count">{totalDocs}</span> posts
+			</p>
+			<ul className="posts" data-testid="post-list">
+				{docs.map((post) => (
+					<li key={post.id} data-slug={post.slug}>
+						<Link href={`/plain/${post.slug}`}>{post.title}</Link>
+						{typeof post.author === 'object' && post.author ? <> by {post.author.name}</> : null}
+					</li>
+				))}
+			</ul>
+			<RenderedAt id="plain" at={Date.now()} />
+		</section>
+	)
 }

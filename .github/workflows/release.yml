@@ -41,7 +41,7 @@ jobs:
       run:
         working-directory: packages/payload-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the tag matches the package version
         id: version
@@ -88,8 +88,10 @@ jobs:
             exit 1
           fi
 
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -98,7 +100,9 @@ jobs:
       - name: Update npm
         run: npm install -g npm@^11.5.1 && npm --version
 
+      # One install at the repository root covers the workspace.
       - run: bun install --frozen-lockfile
+        working-directory: .
 
       # prepublishOnly typechecks, builds and runs the unit tests; prepack copies the README, CHANGELOG and LICENSE.
       - name: Publish to npm

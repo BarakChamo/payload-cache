@@ -2,6 +2,7 @@ import { draftMode } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 export async function GET() {
-  ;(await draftMode()).disable()
-  redirect('/')
+	const draft = await draftMode()
+	draft.disable()
+	redirect('/')
 }

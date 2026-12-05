@@ -7,54 +7,61 @@ import { cms } from './cms'
 // safety net: 'max' keeps entries for as long as Next.js allows.
 
 export async function getLatestPosts(limit = 10) {
-  'use cache'
-  cacheLife('max')
-  const { docs } = await cms.find({
-    collection: 'posts',
-    depth: 1,
-    limit,
-    sort: '-publishedAt',
-    select: { title: true, slug: true, excerpt: true, author: true, publishedAt: true },
-  })
-  return docs
+	'use cache'
+	cacheLife('max')
+	const { docs } = await cms.find({
+		collection: 'posts',
+		depth: 1,
+		limit,
+		sort: '-publishedAt',
+		select: { title: true, slug: true, excerpt: true, author: true, publishedAt: true },
+	})
+	return docs
 }
 
 export async function getPostBySlug(slug: string) {
-  'use cache'
-  cacheLife('max')
-  // depth: 2 populates the author and categories; their edits invalidate this entry too.
-  return cms.findOne({ collection: 'posts', depth: 2, where: { slug: { equals: slug } } })
+	'use cache'
+	cacheLife('max')
+	// Depth: 2 populates the author and categories; their edits invalidate this entry too.
+	return cms.findOne({ collection: 'posts', depth: 2, where: { slug: { equals: slug } } })
 }
 
 export async function getAuthorBySlug(slug: string) {
-  'use cache'
-  cacheLife('max')
-  return cms.findOne({ collection: 'authors', where: { slug: { equals: slug } } })
+	'use cache'
+	cacheLife('max')
+	return cms.findOne({ collection: 'authors', where: { slug: { equals: slug } } })
 }
 
 export async function getPostsByAuthor(authorId: number | string) {
-  'use cache'
-  cacheLife('max')
-  const { docs } = await cms.find({
-    collection: 'posts',
-    depth: 0,
-    limit: 50,
-    sort: '-publishedAt',
-    where: { author: { equals: authorId } },
-    select: { title: true, slug: true, publishedAt: true },
-  })
-  return docs
+	'use cache'
+	cacheLife('max')
+	const { docs } = await cms.find({
+		collection: 'posts',
+		depth: 0,
+		limit: 50,
+		sort: '-publishedAt',
+		where: { author: { equals: authorId } },
+		select: { title: true, slug: true, publishedAt: true },
+	})
+	return docs
 }
 
 export async function getPublishedSlugs(collection: 'authors' | 'posts') {
-  'use cache'
-  cacheLife('max')
-  const { docs } = await cms.find({ collection, depth: 0, limit: 100, pagination: false, select: { slug: true } })
-  return docs.map((d) => d.slug)
+	'use cache'
+	cacheLife('max')
+	const { docs } = await cms.find({
+		collection,
+		depth: 0,
+		limit: 100,
+		pagination: false,
+		select: { slug: true },
+	})
+	return docs.map((d) => d.slug)
 }
 
 /**
- * The header is read by the root layout on every page, so it uses the remote cache handler.
+ * @description The header is read by the root layout on every page, so it uses the remote cache
+ * handler.
  *
  * Prefer `'use cache: remote'` when the same entry is read across many requests and server
  * instances (serverless): on Vercel it lives in the shared Runtime Cache and survives deploys,
@@ -65,7 +72,7 @@ export async function getPublishedSlugs(collection: 'authors' | 'posts') {
  * `cacheHandlers.remote`.
  */
 export async function getHeader() {
-  'use cache: remote'
-  cacheLife('max')
-  return cms.findGlobal({ slug: 'header', depth: 0 })
+	'use cache: remote'
+	cacheLife('max')
+	return cms.findGlobal({ slug: 'header', depth: 0 })
 }

@@ -1,185 +1,264 @@
-import type {
-  InvalidationBatch,
-  InvalidationProfile,
-  InvalidationReport,
-  Logger,
-  Transport,
-  TransportResult,
-} from '../core/types.js'
+import type { PayloadRequest } from 'payload'
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { field, hasMethod } from '../core/guards.js'
+import type {
+	InvalidationBatch,
+	InvalidationProfile,
+	InvalidationReport,
+	Logger,
+	Transport,
+	TransportResult,
+} from '../core/types.js'
 
 export const JOB_TASK_SLUG = 'payload-cache-invalidate'
 
 export interface DispatcherOptions {
-  transport: Transport
-  fallback: 'job' | 'log' | Transport
-  profiles: { hard: InvalidationProfile; soft: InvalidationProfile }
-  log: Logger
-  onInvalidate?: (report: InvalidationReport) => Promise<void> | void
+	transport: Transport
+	fallback: 'job' | 'log' | Transport
+	profiles: { hard: InvalidationProfile; soft: InvalidationProfile }
+	log: Logger
+	onInvalidate?: (report: InvalidationReport) => Promise<void> | void
 }
 
 const inflight = new Set<Promise<unknown>>()
 
 /**
- * Resolve when every background (after-commit) invalidation started so far has finished.
+ * @description Resolve when every background (after-commit) invalidation started so far has finished.
  * Useful at the end of scripts and in tests.
  */
 export async function waitForInvalidations(): Promise<void> {
-  while (inflight.size) await Promise.allSettled([...inflight])
+	while (inflight.size > 0) {
+		await Promise.allSettled(inflight)
+	}
 }
 
-export function track<T>(p: Promise<T>): Promise<T> {
-  inflight.add(p)
-  void p.finally(() => inflight.delete(p))
-  // On Vercel, keep the function alive until background work finishes. This is what
-  // `waitUntil` from @vercel/functions does, without requiring the package.
-  try {
-    const ctx = (globalThis as any)[Symbol.for('@vercel/request-context')]?.get?.()
-    ctx?.waitUntil?.(p)
-  } catch {
-    // Not on Vercel.
-  }
-  return p
+export async function track<T>(p: Promise<T>): Promise<T> {
+	inflight.add(p)
+	void p.finally(() => {
+		inflight.delete(p)
+	})
+	// On Vercel, keep the function alive until background work finishes. This is what
+	// `waitUntil` from @vercel/functions does, without requiring the package.
+	try {
+		const holder = field(globalThis, Symbol.for('@vercel/request-context'))
+		const ctx = hasMethod(holder, 'get') ? holder.get() : undefined
+		if (hasMethod(ctx, 'waitUntil')) {
+			ctx.waitUntil(p)
+		}
+	} catch {
+		// Not on Vercel.
+	}
+	return p
 }
 
-const sleep = (ms: number) => new Promise<undefined>((r) => setTimeout(() => r(undefined), ms))
+const sleep = async (ms: number) =>
+	new Promise<undefined>((r) => {
+		setTimeout(() => {
+			r(undefined)
+		}, ms)
+	})
 
-/** Wait until Payload has committed (or rolled back) the transaction on `req`. */
-export async function afterTransaction(req: any, timeoutMs = 30_000): Promise<void> {
-  if (!req) return
-  const deadline = Date.now() + timeoutMs
-  // `commitTransaction` / `killTransaction` delete `req.transactionID` when they finish.
-  // `initTransaction` first stores a Promise. When the adapter starts no transaction (SQLite by
-  // default) that Promise resolves to nothing and stays on the request, so look at what it holds.
-  while (req.transactionID !== undefined && req.transactionID !== null && Date.now() < deadline) {
-    const id = req.transactionID
-    if (id instanceof Promise) {
-      const resolved = await Promise.race([id.catch(() => undefined), sleep(deadline - Date.now())])
-      // No transaction was started (or starting one failed): nothing to wait for.
-      if (!resolved && req.transactionID === id) return
-      if (req.transactionID === id) await sleep(5)
-      continue
-    }
-    await sleep(5)
-  }
+/** @description The transaction Payload tracks on a request: `req.transactionID`, if any. */
+function transactionOf(req: unknown): unknown {
+	return field(req, 'transactionID')
+}
+
+/** @description Wait until Payload has committed (or rolled back) the transaction on `req`. */
+export async function afterTransaction(req: unknown, timeoutMs = 30_000): Promise<void> {
+	if (req === null || req === undefined) {
+		return
+	}
+	const deadline = Date.now() + timeoutMs
+	// `commitTransaction` / `killTransaction` delete `req.transactionID` when they finish.
+	// `initTransaction` first stores a Promise. When the adapter starts no transaction (SQLite by
+	// default) that Promise resolves to nothing and stays on the request, so look at what it holds.
+	while (transactionOf(req) !== undefined && transactionOf(req) !== null && Date.now() < deadline) {
+		const id = transactionOf(req)
+		if (id instanceof Promise) {
+			const started: Promise<unknown> = id.catch(() => null)
+			const settled = await Promise.race([started, sleep(deadline - Date.now())])
+			const resolved = Boolean(settled)
+			// No transaction was started (or starting one failed): nothing to wait for.
+			if (!resolved && transactionOf(req) === id) {
+				return
+			}
+			if (transactionOf(req) === id) {
+				await sleep(5)
+			}
+		} else {
+			await sleep(5)
+		}
+	}
+}
+
+/** @description Why a transport could not invalidate, for log messages. */
+function failureReason(result: Extract<TransportResult, { ok: false }>): string {
+	if (result.reason === 'no-request-scope') {
+		return 'the write happened outside a request (script, migration, job runner)'
+	}
+	if (result.reason === 'unavailable') {
+		return 'the transport is not available in this runtime'
+	}
+	return `the transport failed: ${String(result.error)}`
+}
+
+/**
+ * @description The batch as a plain JSON value, the form a job stores as its input. JSON semantics
+ * (undefined fields dropped) are the point, so this is not a structured clone.
+ */
+function toJsonValue(batch: InvalidationBatch): unknown {
+	const json = JSON.stringify(batch)
+	const value: unknown = JSON.parse(json)
+	return value
+}
+
+/** @description Queue the invalidation job on Payload's job queue. */
+async function queueJob(
+	payload: unknown,
+	batch: InvalidationBatch,
+	req: PayloadRequest | undefined,
+): Promise<void> {
+	const jobs = field(payload, 'jobs')
+	if (!hasMethod(jobs, 'queue')) {
+		throw new TypeError('payload.jobs.queue is not a function')
+	}
+	await jobs.queue({
+		input: { batch: toJsonValue(batch) },
+		overrideAccess: true,
+		req,
+		task: JOB_TASK_SLUG,
+	})
 }
 
 export class Dispatcher {
-  constructor(private readonly options: DispatcherOptions) {}
+	private readonly options: DispatcherOptions
 
-  get transportName(): string {
-    return this.options.transport.name
-  }
+	public constructor(options: DispatcherOptions) {
+		this.options = options
+	}
 
-  async dispatch(batch: InvalidationBatch, payload: any, req?: any): Promise<void> {
-    if (batch.soft.length === 0 && batch.hard.length === 0) return
-    const { transport } = this.options
-    const ctx = { log: this.options.log, payload, profiles: this.options.profiles, req }
+	public get transportName(): string {
+		return this.options.transport.name
+	}
 
-    const run = async (t: Transport): Promise<TransportResult> => {
-      try {
-        return await t.send(batch, ctx)
-      } catch (error) {
-        return { error, ok: false, reason: 'error' }
-      }
-    }
+	public async dispatch(
+		batch: InvalidationBatch,
+		payload: unknown,
+		req?: PayloadRequest,
+	): Promise<void> {
+		if (batch.soft.length === 0 && batch.hard.length === 0) {
+			return
+		}
+		const { transport } = this.options
+		const ctx = { log: this.options.log, payload, profiles: this.options.profiles, req }
 
-    if (transport.afterCommit) {
-      // Background: the write's response must not wait for, nor fail because of, a remote call.
-      void track(
-        (async () => {
-          await afterTransaction(req)
-          const result = await run(transport)
-          await this.finish(batch, transport.name, result, payload, req)
-        })(),
-      )
-      return
-    }
+		const run = async (t: Transport): Promise<TransportResult> => {
+			try {
+				return await t.send(batch, ctx)
+			} catch (error) {
+				return { error, ok: false, reason: 'error' }
+			}
+		}
 
-    const result = await run(transport)
-    await this.finish(batch, transport.name, result, payload, req)
-  }
+		if (transport.afterCommit === true) {
+			// Background: the write's response must not wait for, nor fail because of, a remote call.
+			void track(
+				(async () => {
+					await afterTransaction(req)
+					const result = await run(transport)
+					await this.finish(batch, transport.name, result, payload, req)
+				})(),
+			)
+			return
+		}
 
-  private async finish(
-    batch: InvalidationBatch,
-    transportName: string,
-    result: TransportResult,
-    payload: any,
-    req: any,
-  ): Promise<void> {
-    const { fallback, log } = this.options
-    if (result.ok) {
-      log.debug(`invalidated ${batch.soft.length} soft + ${batch.hard.length} hard tags via ${transportName}`, {
-        hard: batch.hard,
-        soft: batch.soft,
-      })
-      await this.report({ batch, result, transport: transportName })
-      return
-    }
+		const result = await run(transport)
+		await this.finish(batch, transport.name, result, payload, req)
+	}
 
-    const why =
-      result.reason === 'no-request-scope'
-        ? 'the write happened outside a request (script, migration, job runner)'
-        : result.reason === 'unavailable'
-          ? 'the transport is not available in this runtime'
-          : `the transport failed: ${String((result as { error?: unknown }).error)}`
+	private async finish(
+		batch: InvalidationBatch,
+		transportName: string,
+		result: TransportResult,
+		payload: unknown,
+		req: PayloadRequest | undefined,
+	): Promise<void> {
+		const { fallback, log } = this.options
+		if (result.ok) {
+			log.debug(
+				`invalidated ${batch.soft.length} soft + ${batch.hard.length} hard tags via ${transportName}`,
+				{
+					hard: batch.hard,
+					soft: batch.soft,
+				},
+			)
+			await this.report({ batch, result, transport: transportName })
+			return
+		}
 
-    if (fallback === 'log') {
-      log.warn(
-        `could not invalidate ${batch.soft.length + batch.hard.length} tags via ${transportName} because ${why}. ` +
-          `Configure \`fallback\` (webhookTransport, vercelTransport or 'job') to handle these writes.`,
-        { hard: batch.hard, soft: batch.soft },
-      )
-      await this.report({ batch, fallback: 'log', result, transport: transportName })
-      return
-    }
+		const why = failureReason(result)
 
-    if (fallback === 'job') {
-      try {
-        await payload.jobs.queue({
-          input: { batch: JSON.parse(JSON.stringify(batch)) },
-          overrideAccess: true,
-          req,
-          task: JOB_TASK_SLUG,
-        })
-        log.debug(`queued job ${JOB_TASK_SLUG} because ${why}`)
-        await this.report({ batch, fallback: 'job', result, transport: transportName })
-      } catch (error) {
-        log.error(`failed to queue invalidation job: ${String(error)}`, { hard: batch.hard, soft: batch.soft })
-      }
-      return
-    }
+		if (fallback === 'log') {
+			log.warn(
+				`could not invalidate ${batch.soft.length + batch.hard.length} tags via ${transportName} because ${why}. ` +
+					`Configure \`fallback\` (webhookTransport, vercelTransport or 'job') to handle these writes.`,
+				{ hard: batch.hard, soft: batch.soft },
+			)
+			await this.report({ batch, fallback: 'log', result, transport: transportName })
+			return
+		}
 
-    const fb = fallback
-    const runFallback = async () => {
-      if (fb.afterCommit) await afterTransaction(req)
-      let fbResult: TransportResult
-      try {
-        fbResult = await fb.send(batch, { log, payload, profiles: this.options.profiles, req })
-      } catch (error) {
-        fbResult = { error, ok: false, reason: 'error' }
-      }
-      if (!fbResult.ok) {
-        log.error(`fallback ${fb.name} failed too: ${String((fbResult as { error?: unknown }).error ?? fbResult.reason)}`, {
-          hard: batch.hard,
-          soft: batch.soft,
-        })
-      } else {
-        log.debug(`invalidated via fallback ${fb.name} because ${why}`)
-      }
-      await this.report({ batch, fallback: fb.name, result: fbResult, transport: transportName })
-    }
-    if (fb.afterCommit) void track(runFallback())
-    else await runFallback()
-  }
+		if (fallback === 'job') {
+			try {
+				await queueJob(payload, batch, req)
+				log.debug(`queued job ${JOB_TASK_SLUG} because ${why}`)
+				await this.report({ batch, fallback: 'job', result, transport: transportName })
+			} catch (error) {
+				log.error(`failed to queue invalidation job: ${String(error)}`, {
+					hard: batch.hard,
+					soft: batch.soft,
+				})
+			}
+			return
+		}
 
-  private async report(report: InvalidationReport): Promise<void> {
-    if (!this.options.onInvalidate) return
-    try {
-      await this.options.onInvalidate(report)
-    } catch (error) {
-      this.options.log.error(`onInvalidate threw: ${String(error)}`)
-    }
-  }
+		const fb = fallback
+		const runFallback = async () => {
+			if (fb.afterCommit === true) {
+				await afterTransaction(req)
+			}
+			let fbResult: TransportResult
+			try {
+				fbResult = await fb.send(batch, { log, payload, profiles: this.options.profiles, req })
+			} catch (error) {
+				fbResult = { error, ok: false, reason: 'error' }
+			}
+			if (fbResult.ok) {
+				log.debug(`invalidated via fallback ${fb.name} because ${why}`)
+			} else {
+				const detail: unknown = fbResult.error ?? fbResult.reason
+				log.error(`fallback ${fb.name} failed too: ${String(detail)}`, {
+					hard: batch.hard,
+					soft: batch.soft,
+				})
+			}
+			await this.report({ batch, fallback: fb.name, result: fbResult, transport: transportName })
+		}
+		if (fb.afterCommit === true) {
+			void track(runFallback())
+		} else {
+			await runFallback()
+		}
+	}
+
+	private async report(report: InvalidationReport): Promise<void> {
+		if (!this.options.onInvalidate) {
+			return
+		}
+		try {
+			await this.options.onInvalidate(report)
+		} catch (error) {
+			this.options.log.error(`onInvalidate threw: ${String(error)}`)
+		}
+	}
 }
