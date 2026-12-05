@@ -18,6 +18,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null
 }
 
+/** @description Mongoose models are functions (classes), so `isRecord` does not match them. */
+function isModel(value: unknown): value is MongoModel {
+	return (typeof value === 'function' || isRecord(value)) && 'init' in value
+}
+
 /**
  * @description Every Mongoose model (collections, versions, globals) of a `@payloadcms/db-mongodb`
  * adapter.
@@ -31,7 +36,7 @@ function mongoModels(db: unknown): MongoModel[] {
 		...Object.values(isRecord(collections) ? collections : {}),
 		...Object.values(isRecord(versions) ? versions : {}),
 		globals,
-	].filter((model) => isRecord(model))
+	].filter((model): model is MongoModel => isModel(model))
 }
 
 export interface TestPayload {
