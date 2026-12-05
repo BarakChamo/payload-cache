@@ -1,9 +1,8 @@
-import type { CollectionSlug, GlobalSlug } from 'payload'
+import type { CollectionSlug, GlobalSlug, JsonObject, PayloadRequest } from 'payload'
 
 import { envFlag, readEnv } from './env.js'
+import { isNonEmptyString, isRecord } from './guards.js'
 import type { InvalidationProfile, InvalidationReport, Transport } from './types.js'
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 /**
  * @description Caching for reads that do not go through `createCache` (plain `payload.find()` and friends,
@@ -86,7 +85,7 @@ export interface CollectionCacheOptions {
 	 * hand-tagged menu. Use `tags.custom('navigation')` with `cacheTag` on the read side.
 	 * Return names, not full tags: they are namespaced with `tags.custom`.
 	 */
-	extraTags?: string[] | ((args: { doc: any; previousDoc: any }) => string[])
+	extraTags?: string[] | ((args: { doc: JsonObject; previousDoc: JsonObject }) => string[])
 	/**
 	 * @description Caching for reads of this collection that don't go through `createCache`. Each key overrides
 	 * the same key of the plugin's `read` option. @default the plugin's `read`
@@ -146,7 +145,7 @@ export interface PayloadCacheOptions {
 		/** @description Add the dashboard panel. @default true. */
 		panel?: boolean
 		/** @description Who may purge. @default any logged-in user of the admin user collection. */
-		access?: (args: { req: any }) => boolean | Promise<boolean>
+		access?: (args: { req: PayloadRequest }) => boolean | Promise<boolean>
 	}
 	/**
 	 * @description Read-side options for every collection and global.
@@ -179,7 +178,7 @@ export interface ResolvedSharedOptions {
 
 export const SHARED_OPTIONS_KEY = 'payloadCache'
 
-export const INTERNAL_COLLECTIONS = new Set([
+const INTERNAL_COLLECTIONS = new Set([
 	'payload-jobs',
 	'payload-kv',
 	'payload-locked-documents',
@@ -193,15 +192,27 @@ export function isTrackedByDefault(slug: string): boolean {
 	return !INTERNAL_COLLECTIONS.has(slug)
 }
 
-export function readSharedOptions(config: any): ResolvedSharedOptions {
-	const shared = config?.custom?.[SHARED_OPTIONS_KEY] as Partial<ResolvedSharedOptions> | undefined
+/** @description The options the plugin stored on `config.custom`, if any. */
+function storedOptions(config: unknown): Record<string, unknown> | undefined {
+	const custom = isRecord(config) ? config.custom : undefined
+	const shared = isRecord(custom) ? custom[SHARED_OPTIONS_KEY] : undefined
+	return isRecord(shared) ? shared : undefined
+}
+
+function booleanOr(value: unknown, fallback: boolean): boolean {
+	return typeof value === 'boolean' ? value : fallback
+}
+
+export function readSharedOptions(config: unknown): ResolvedSharedOptions {
+	const shared = storedOptions(config)
+	const localization = isRecord(config) ? config.localization : undefined
 	return {
-		debug: shared?.debug ?? envFlag('PAYLOAD_CACHE_DEBUG'),
-		enabled: shared?.enabled ?? !envFlag('PAYLOAD_CACHE_DISABLED'),
-		localeTags: shared?.localeTags ?? Boolean(config?.localization),
-		namespace: shared?.namespace,
-		prefix: shared?.prefix ?? 'pc',
-		tagBudget: shared?.tagBudget ?? 32,
+		debug: booleanOr(shared?.debug, envFlag('PAYLOAD_CACHE_DEBUG')),
+		enabled: booleanOr(shared?.enabled, !envFlag('PAYLOAD_CACHE_DISABLED')),
+		localeTags: booleanOr(shared?.localeTags, Boolean(localization)),
+		namespace: typeof shared?.namespace === 'string' ? shared.namespace : undefined,
+		prefix: typeof shared?.prefix === 'string' ? shared.prefix : 'pc',
+		tagBudget: typeof shared?.tagBudget === 'number' ? shared.tagBudget : 32,
 	}
 }
 
@@ -222,31 +233,32 @@ export interface ResolvedReadOptions {
 export function resolveReadOptions(
 	global: ReadCacheOptions | undefined,
 	entity: ReadCacheOptions | undefined,
-	env: { onVercel: boolean } = {
-		onVercel: Boolean(readEnv('VERCEL')),
-	},
+	env?: { onVercel: boolean },
 ): ResolvedReadOptions {
+	const onVercel = env?.onVercel ?? isNonEmptyString(readEnv('VERCEL'))
 	const pick = <K extends keyof ReadCacheOptions>(key: K): ReadCacheOptions[K] =>
 		entity?.[key] ?? global?.[key]
 	const http = pick('http')
 	const localApi = pick('localApi')
 	const httpOpts = typeof http === 'object' ? http : {}
+	const httpOn = Boolean(http)
+	const localApiOn = Boolean(localApi)
 	return {
-		http: http
+		http: httpOn
 			? {
 					headers: {
 						cacheControl:
 							httpOpts.headers?.cacheControl ??
-							(env.onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'),
-						tags: httpOpts.headers?.tags ?? (env.onVercel ? 'Vercel-Cache-Tag' : 'Cache-Tag'),
+							(onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'),
+						tags: httpOpts.headers?.tags ?? (onVercel ? 'Vercel-Cache-Tag' : 'Cache-Tag'),
 					},
 					maxAge: httpOpts.maxAge ?? 86_400,
 					staleWhileRevalidate: httpOpts.staleWhileRevalidate ?? 604_800,
 				}
 			: null,
-		localApi: localApi
+		localApi: localApiOn
 			? { revalidate: (typeof localApi === 'object' ? localApi.revalidate : undefined) ?? false }
 			: null,
-		tag: Boolean(pick('tag') || localApi),
+		tag: Boolean(pick('tag')) || localApiOn,
 	}
 }
