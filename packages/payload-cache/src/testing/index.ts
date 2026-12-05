@@ -10,7 +10,9 @@ export { waitForInvalidations } from '../plugin/dispatcher.js'
 export function isInvalidatedBy(readTags: Iterable<string>, written: Iterable<string>): boolean {
 	const set = new Set(written)
 	for (const t of readTags) {
-		if (set.has(t)) return true
+		if (set.has(t)) {
+			return true
+		}
 	}
 	return false
 }

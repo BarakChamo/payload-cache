@@ -1,9 +1,10 @@
+import type { Payload, PayloadRequest, SanitizedConfig } from 'payload'
+
 import { readSharedOptions } from './core/options.js'
+import type { Tagger } from './core/tags.js'
 import { createTagger } from './core/tags.js'
 import { getRuntime } from './plugin/index.js'
 import type { RequestCacheContext } from './plugin/runtime.js'
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 export { payloadCache, PLUGIN_SLUG } from './plugin/index.js'
 export { waitForInvalidations, JOB_TASK_SLUG } from './plugin/dispatcher.js'
@@ -42,14 +43,14 @@ export { webhookTransport, signWebhook, verifyWebhook } from './transports/webho
 export type { WebhookTransportOptions } from './transports/webhook.js'
 export { combineTransports } from './transports/combine.js'
 
-export type { RequestCacheContext }
+export type { RequestCacheContext } from './plugin/runtime.js'
 
 /**
  * @description The tag builders for a Payload instance or config, matching the plugin's prefix and namespace.
  * Use them to tag your own cached functions: `cacheTag(getTags(payload).custom('navigation'))`.
  */
-export function getTags(payloadOrConfig: any) {
-	const config = payloadOrConfig?.config ?? payloadOrConfig
+export function getTags(payloadOrConfig: SanitizedConfig | { config: SanitizedConfig }): Tagger {
+	const config = 'config' in payloadOrConfig ? payloadOrConfig.config : payloadOrConfig
 	const shared = readSharedOptions(config)
 	return createTagger({ namespace: shared.namespace, prefix: shared.prefix })
 }
@@ -65,9 +66,9 @@ export type PurgeScope =
  * `hard: true` expires immediately instead of serving stale once.
  */
 export async function purgeCache(
-	payload: any,
+	payload: Payload,
 	scope: PurgeScope,
-	options: { hard?: boolean; req?: any } = {},
+	options: { hard?: boolean; req?: PayloadRequest } = {},
 ): Promise<string[]> {
 	const runtime = getRuntime(payload)
 	if (!runtime) {
