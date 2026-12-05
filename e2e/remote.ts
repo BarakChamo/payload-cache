@@ -19,8 +19,8 @@ import { runScenarios } from './scenarios.ts'
 
 const a = process.argv.slice(2)
 const val = (name: string, dflt = '') => {
-  const i = a.indexOf(`--${name}`)
-  return i >= 0 && a[i + 1] ? a[i + 1]! : dflt
+	const i = a.indexOf(`--${name}`)
+	return i >= 0 && a[i + 1] ? a[i + 1]! : dflt
 }
 const base = val('url').replace(/\/$/, '')
 if (!base) throw new Error('--url is required')
@@ -30,18 +30,19 @@ const q5Iterations = Number(val('q5', '12'))
 const q5Concurrency = Number(val('q5-concurrency', '6'))
 const email = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com'
 const password = process.env.E2E_ADMIN_PASSWORD
-if (!password) throw new Error('set E2E_ADMIN_PASSWORD (the SEED_ADMIN_PASSWORD used to seed the deployment)')
+if (!password)
+	throw new Error('set E2E_ADMIN_PASSWORD (the SEED_ADMIN_PASSWORD used to seed the deployment)')
 
 if (resolveIp) {
-  // fetch (undici) connects through net, which looks hosts up with dns.lookup.
-  const host = new URL(base).hostname
-  const original = dns.lookup
-  ;(dns as any).lookup = (hostname: string, options: any, callback: any) => {
-    if (typeof options === 'function') [callback, options] = [options, {}]
-    if (hostname !== host) return original(hostname, options, callback)
-    if (options?.all) return callback(null, [{ address: resolveIp, family: 4 }])
-    return callback(null, resolveIp, 4)
-  }
+	// fetch (undici) connects through net, which looks hosts up with dns.lookup.
+	const host = new URL(base).hostname
+	const original = dns.lookup
+	;(dns as any).lookup = (hostname: string, options: any, callback: any) => {
+		if (typeof options === 'function') [callback, options] = [options, {}]
+		if (hostname !== host) return original(hostname, options, callback)
+		if (options?.all) return callback(null, [{ address: resolveIp, family: 4 }])
+		return callback(null, resolveIp, 4)
+	}
 }
 
 // Remote platforms: let the repeat invalidation propagate before settling, and allow Vercel's
@@ -58,36 +59,68 @@ await api.login(email, password)
 
 R.scenario = 'admin'
 const admin = await fetch(`${base}/admin`, { headers: { cookie: api.cookie } })
-R.check('admin panel renders for a logged-in user', admin.status === 200 && (await admin.text()).includes('payload'), `status ${admin.status}`)
+R.check(
+	'admin panel renders for a logged-in user',
+	admin.status === 200 && (await admin.text()).includes('payload'),
+	`status ${admin.status}`,
+)
 const status = await api.req('GET', '/api/payload-cache/status')
 // --transport <name>: the deployment's configured transport (e.g. vercel), default next.
 const transport = a.includes('--transport') ? a[a.indexOf('--transport') + 1] : 'next'
-R.check(`plugin status endpoint reports the ${transport} transport`, status.transport === transport, JSON.stringify(status))
+R.check(
+	`plugin status endpoint reports the ${transport} transport`,
+	status.transport === transport,
+	JSON.stringify(status),
+)
 
 if (only === 'all' || only === 'scenarios') {
-  const t = Date.now()
-  // --imprecise: collection-level invalidation (the without-cache-components example).
-  await runScenarios(base, api, R, { precise: !a.includes('--imprecise'), publicApi: true, renderReads: !a.includes('--imprecise') })
-  R.timings['scenarios ms'] = Date.now() - t
+	const t = Date.now()
+	// --imprecise: collection-level invalidation (the without-cache-components example).
+	await runScenarios(base, api, R, {
+		precise: !a.includes('--imprecise'),
+		publicApi: true,
+		renderReads: !a.includes('--imprecise'),
+	})
+	R.timings['scenarios ms'] = Date.now() - t
 }
 if (q5Iterations > 0 && (only === 'all' || only === 'q5')) {
-  const t = Date.now()
-  const opts = { concurrency: q5Concurrency, iterations: q5Iterations, pauseMs: Number(val('q5-pause', '0')) }
-  // --q5-pattern single|burst: run one pattern only (default both).
-  const pattern = val('q5-pattern', 'both')
-  if (pattern !== 'burst') q5.push(await hammer(base, api, R, { ...opts, label: 'remote', pattern: 'single' }))
-  if (pattern !== 'single') q5.push(await hammer(base, api, R, { ...opts, label: 'remote', pattern: 'burst' }))
-  R.timings['q5 ms'] = Date.now() - t
+	const t = Date.now()
+	const opts = {
+		concurrency: q5Concurrency,
+		iterations: q5Iterations,
+		pauseMs: Number(val('q5-pause', '0')),
+	}
+	// --q5-pattern single|burst: run one pattern only (default both).
+	const pattern = val('q5-pattern', 'both')
+	if (pattern !== 'burst')
+		q5.push(await hammer(base, api, R, { ...opts, label: 'remote', pattern: 'single' }))
+	if (pattern !== 'single')
+		q5.push(await hammer(base, api, R, { ...opts, label: 'remote', pattern: 'burst' }))
+	R.timings['q5 ms'] = Date.now() - t
 }
 
-const report = { base, checks: R.checks, failed: R.failed, notes: R.notes, passed: R.passed, q5, timings: { ...R.timings, 'total ms': Date.now() - started } }
+const report = {
+	base,
+	checks: R.checks,
+	failed: R.failed,
+	notes: R.notes,
+	passed: R.passed,
+	q5,
+	timings: { ...R.timings, 'total ms': Date.now() - started },
+}
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '.work', 'results')
 fs.mkdirSync(dir, { recursive: true })
-fs.writeFileSync(path.join(dir, `remote-${new URL(base).hostname}.json`), JSON.stringify(report, null, 2))
+fs.writeFileSync(
+	path.join(dir, `remote-${new URL(base).hostname}.json`),
+	JSON.stringify(report, null, 2),
+)
 
 log(`${R.failed === 0 ? 'PASS' : 'FAIL'} ${base}: ${R.passed} passed, ${R.failed} failed`)
-for (const c of R.checks.filter((x) => !x.ok)) log(`  FAIL [${c.scenario}] ${c.name}: ${c.detail ?? ''}`)
+for (const c of R.checks.filter((x) => !x.ok))
+	log(`  FAIL [${c.scenario}] ${c.name}: ${c.detail ?? ''}`)
 for (const x of q5) {
-  log(`  q5 ${x.label}/${x.pattern} ${x.iterations}x${x.concurrency}: stuck ${x.stuck.filter((s) => s.afterPause !== 'fresh').length}, fresh p50 ${x.freshMs.p50}ms p95 ${x.freshMs.p95}ms max ${x.freshMs.max}ms, write p50 ${x.writeMs.p50}ms`)
+	log(
+		`  q5 ${x.label}/${x.pattern} ${x.iterations}x${x.concurrency}: stuck ${x.stuck.filter((s) => s.afterPause !== 'fresh').length}, fresh p50 ${x.freshMs.p50}ms p95 ${x.freshMs.p95}ms max ${x.freshMs.max}ms, write p50 ${x.writeMs.p50}ms`,
+	)
 }
 process.exit(R.failed === 0 ? 0 : 1)

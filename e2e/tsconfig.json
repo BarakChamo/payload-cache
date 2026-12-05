@@ -1,25 +1,25 @@
 {
-  // The e2e runner runs on Node's type stripping, so tsc is its only typecheck. The fixtures are
-  // copied into an example before they run; `@payload-config` points at the website example's.
-  "compilerOptions": {
-    "target": "ES2023",
-    "lib": ["ES2023", "DOM"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "skipLibCheck": true,
-    "allowJs": true,
-    "checkJs": false,
-    "types": ["node"],
-    "paths": {
-      "@payload-config": ["../examples/website/src/payload.config.ts"]
-    }
-  },
-  "include": ["**/*.ts", "**/*.mjs"],
-  "exclude": [".work"]
+	// The e2e runner runs on Node's type stripping, so tsc is its only typecheck. The fixtures are
+	// copied into an example before they run; `@payload-config` points at the website example's.
+	"compilerOptions": {
+		"target": "ES2023",
+		"lib": ["ES2023", "DOM"],
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"noEmit": true,
+		"allowImportingTsExtensions": true,
+		"erasableSyntaxOnly": true,
+		"verbatimModuleSyntax": true,
+		"skipLibCheck": true,
+		"allowJs": true,
+		"checkJs": false,
+		"types": ["node"],
+		"paths": {
+			"@payload-config": ["../examples/website/src/payload.config.ts"]
+		}
+	},
+	"include": ["**/*.ts", "**/*.mjs"],
+	"exclude": [".work"]
 }

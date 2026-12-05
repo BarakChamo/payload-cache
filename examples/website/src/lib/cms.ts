@@ -2,7 +2,7 @@ import config from '@payload-config'
 import { createCache } from 'payload-cache/next'
 
 /**
- * The cached Payload reader. Call `cms.*` from inside a `'use cache'` function or component:
+ * @description The cached Payload reader. Call `cms.*` from inside a `'use cache'` function or component:
  * every read tags the surrounding cache entry with exactly the documents, globals and queries
  * it touched, and the payloadCache() plugin invalidates those tags when they change.
  *

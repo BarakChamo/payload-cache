@@ -9,11 +9,20 @@ const root = path.resolve(pkgDir, '../..')
 const base = 'https://github.com/BarakChamo/payload-cache/blob/main/'
 
 const absolute = (markdown) =>
-  markdown
-    .replace(/\]\((?!https?:|#|mailto:)([^)]+)\)/g, (_, link) => `](${base}${link.replace(/^\.\//, '')})`)
-    // HTML attributes too (the centered header uses <a href> and <img src>).
-    .replace(/(href|src)="(?!https?:|#|mailto:)([^"]+)"/g, (_, attr, link) => `${attr}="${base}${link.replace(/^\.\//, '')}"`)
+	markdown
+		.replace(
+			/\]\((?!https?:|#|mailto:)([^)]+)\)/g,
+			(_, link) => `](${base}${link.replace(/^\.\//, '')})`,
+		)
+		// HTML attributes too (the centered header uses <a href> and <img src>).
+		.replace(
+			/(href|src)="(?!https?:|#|mailto:)([^"]+)"/g,
+			(_, attr, link) => `${attr}="${base}${link.replace(/^\.\//, '')}"`,
+		)
 for (const file of ['README.md', 'CHANGELOG.md']) {
-  fs.writeFileSync(path.join(pkgDir, file), absolute(fs.readFileSync(path.join(root, file), 'utf8')))
+	fs.writeFileSync(
+		path.join(pkgDir, file),
+		absolute(fs.readFileSync(path.join(root, file), 'utf8')),
+	)
 }
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(pkgDir, 'LICENSE'))

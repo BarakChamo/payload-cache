@@ -1,25 +1,25 @@
 {
-  "name": "payload-cache-compat-payload4",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@payloadcms/db-mongodb": "4.0.0-beta.12",
-    "@payloadcms/db-postgres": "4.0.0-beta.12",
-    "@payloadcms/db-sqlite": "4.0.0-beta.12",
-    "@payloadcms/graphql": "4.0.0-beta.12",
-    "@payloadcms/richtext-lexical": "4.0.0-beta.12",
-    "graphql": "^16.8.1",
-    "graphql-http": "^1.22.0",
-    "next": "16.5.0",
-    "payload": "4.0.0-beta.12",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "vitest": "5.1.2"
-  },
-  "devDependencies": {
-    "@vercel/functions": "3.12.1"
-  }
+	"name": "payload-cache-compat-payload4",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@payloadcms/db-mongodb": "4.0.0-beta.12",
+		"@payloadcms/db-postgres": "4.0.0-beta.12",
+		"@payloadcms/db-sqlite": "4.0.0-beta.12",
+		"@payloadcms/graphql": "4.0.0-beta.12",
+		"@payloadcms/richtext-lexical": "4.0.0-beta.12",
+		"graphql": "^16.8.1",
+		"graphql-http": "^1.22.0",
+		"next": "16.5.0",
+		"payload": "4.0.0-beta.12",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"vitest": "5.1.2"
+	},
+	"devDependencies": {
+		"@vercel/functions": "3.12.1"
+	}
 }

@@ -6,35 +6,35 @@ import { RenderedAt } from '@/components/RenderedAt'
 import { getAuthorBySlug, getPostsByAuthor, getPublishedSlugs } from '@/lib/queries'
 
 export async function generateStaticParams() {
-  const slugs = await getPublishedSlugs('authors')
-  return slugs.length ? slugs.map((slug) => ({ slug })) : [{ slug: '__none__' }]
+	const slugs = await getPublishedSlugs('authors')
+	return slugs.length ? slugs.map((slug) => ({ slug })) : [{ slug: '__none__' }]
 }
 
 async function AuthorView({ slug }: { slug: string }) {
-  'use cache'
-  cacheLife('max')
-  const author = await getAuthorBySlug(slug)
-  if (!author) return null
-  const posts = await getPostsByAuthor(author.id)
-  return (
-    <section data-testid="author">
-      <h1 data-testid="author-name">{author.name}</h1>
-      {author.bio ? <p>{author.bio}</p> : null}
-      <h2>Posts</h2>
-      <ul className="posts" data-testid="post-list">
-        {posts.map((post) => (
-          <li key={post.id} data-slug={post.slug}>
-            <Link href={`/posts/${post.slug}`}>{post.title}</Link>
-          </li>
-        ))}
-      </ul>
-      <RenderedAt id="author" at={Date.now()} />
-    </section>
-  )
+	'use cache'
+	cacheLife('max')
+	const author = await getAuthorBySlug(slug)
+	if (!author) return null
+	const posts = await getPostsByAuthor(author.id)
+	return (
+		<section data-testid="author">
+			<h1 data-testid="author-name">{author.name}</h1>
+			{author.bio ? <p>{author.bio}</p> : null}
+			<h2>Posts</h2>
+			<ul className="posts" data-testid="post-list">
+				{posts.map((post) => (
+					<li key={post.id} data-slug={post.slug}>
+						<Link href={`/posts/${post.slug}`}>{post.title}</Link>
+					</li>
+				))}
+			</ul>
+			<RenderedAt id="author" at={Date.now()} />
+		</section>
+	)
 }
 
 export default async function AuthorPage({ params }: PageProps<'/authors/[slug]'>) {
-  const { slug } = await params
-  if (!(await getAuthorBySlug(slug))) notFound()
-  return <AuthorView slug={slug} />
+	const { slug } = await params
+	if (!(await getAuthorBySlug(slug))) notFound()
+	return <AuthorView slug={slug} />
 }

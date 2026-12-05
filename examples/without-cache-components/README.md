@@ -30,8 +30,8 @@ npm run build && npm start
   `payload.find`, `count` and `findGlobal` and no directive. The experimental
   `read: { localApi: true }` in `src/payload.config.ts` caches those reads while the page renders,
   with collection-level tags, so the ISR pages refresh on edits like the `cms` ones.
-- `src/app/(frontend)/public-api/[...slug]/route.ts`: `createPublicApiRoute` (`read.http`), with GraphQL over GET, works
-  without Cache Components too.
+- `src/app/(frontend)/public-api/[...slug]/route.ts`: `createPublicApiRoute` (`read.http`), with
+  GraphQL over GET, works without Cache Components too.
 - Each page renders `data-rendered-at`: the time the ISR page was generated.
 
 End-to-end: `node e2e/run.ts --example without-cache-components` from the repository root.

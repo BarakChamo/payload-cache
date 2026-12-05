@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 
 import type { ReadTagContext } from '../../src/core/read-tags.js'
-
 import { computeReadTags, preReadTags, queryTags } from '../../src/core/read-tags.js'
 import { getSchemaIndex } from '../../src/core/schema.js'
 import { createTagger } from '../../src/core/tags.js'
@@ -12,194 +11,317 @@ const t = createTagger()
 let ctx: ReadTagContext
 
 beforeAll(async () => {
-  const config = await makeConfig({ name: 'unit_read' })
-  ctx = { index: getSchemaIndex(config), locale: 'en', localeTags: true, tagger: t }
+	const config = await makeConfig({ name: 'unit_read' })
+	ctx = { index: getSchemaIndex(config), locale: 'en', localeTags: true, tagger: t }
 })
 
 describe('queryTags', () => {
-  test('equality on an indexable path yields value tags only', () => {
-    const tags = queryTags(ctx, 'posts', { slug: { equals: 'hello' } }, '-createdAt')
-    expect(tags).toContain(t.value('posts', 'slug', 'hello'))
-    expect(tags).not.toContain(t.membership('posts'))
-    expect(tags).toContain(t.field('posts', 'createdAt'))
-  })
+	test('equality on an indexable path yields value tags only', () => {
+		const tags = queryTags(ctx, 'posts', { slug: { equals: 'hello' } }, '-createdAt')
+		expect(tags).toContain(t.value('posts', 'slug', 'hello'))
+		expect(tags).not.toContain(t.membership('posts'))
+		expect(tags).toContain(t.field('posts', 'createdAt'))
+	})
 
-  test('`in` yields one value tag per value; AND-ed equality tags every constraint', () => {
-    const tags = queryTags(ctx, 'posts', { and: [{ author: { equals: 3 } }, { categories: { in: [1, '2'] } }] }, [])
-    expect(tags).toEqual(
-      expect.arrayContaining([t.value('posts', 'author', '3'), t.value('posts', 'categories', '1'), t.value('posts', 'categories', '2')]),
-    )
-    expect(tags).not.toContain(t.membership('posts'))
-  })
+	test('`in` yields one value tag per value; AND-ed equality tags every constraint', () => {
+		const tags = queryTags(
+			ctx,
+			'posts',
+			{ and: [{ author: { equals: 3 } }, { categories: { in: [1, '2'] } }] },
+			[],
+		)
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.value('posts', 'author', '3'),
+				t.value('posts', 'categories', '1'),
+				t.value('posts', 'categories', '2'),
+			]),
+		)
+		expect(tags).not.toContain(t.membership('posts'))
+	})
 
-  test('numbers and numeric strings normalize alike', () => {
-    expect(queryTags(ctx, 'posts', { author: { equals: 3 } }, [])).toEqual(queryTags(ctx, 'posts', { author: { equals: '3' } }, []))
-  })
+	test('numbers and numeric strings normalize alike', () => {
+		expect(queryTags(ctx, 'posts', { author: { equals: 3 } }, [])).toEqual(
+			queryTags(ctx, 'posts', { author: { equals: '3' } }, []),
+		)
+	})
 
-  test('localized equality is scoped to the read locale', () => {
-    expect(queryTags(ctx, 'posts', { title: { equals: 'Hi' } }, [])).toContain(t.value('posts', 'title', 'Hi', 'en'))
-    expect(queryTags({ ...ctx, locale: 'all' }, 'posts', { title: { equals: 'Hi' } }, [])).toContain(t.value('posts', 'title', 'Hi'))
-    expect(queryTags({ ...ctx, localeTags: false }, 'posts', { title: { equals: 'Hi' } }, [])).toContain(t.value('posts', 'title', 'Hi'))
-  })
+	test('localized equality is scoped to the read locale', () => {
+		expect(queryTags(ctx, 'posts', { title: { equals: 'Hi' } }, [])).toContain(
+			t.value('posts', 'title', 'Hi', 'en'),
+		)
+		expect(
+			queryTags({ ...ctx, locale: 'all' }, 'posts', { title: { equals: 'Hi' } }, []),
+		).toContain(t.value('posts', 'title', 'Hi'))
+		expect(
+			queryTags({ ...ctx, localeTags: false }, 'posts', { title: { equals: 'Hi' } }, []),
+		).toContain(t.value('posts', 'title', 'Hi'))
+	})
 
-  test('other operators fall back to membership + field tags', () => {
-    const tags = queryTags(ctx, 'posts', { views: { greater_than: 3 } }, [])
-    expect(tags).toEqual(expect.arrayContaining([t.membership('posts'), t.field('posts', 'views')]))
-  })
+	test('other operators fall back to membership + field tags', () => {
+		const tags = queryTags(ctx, 'posts', { views: { greater_than: 3 } }, [])
+		expect(tags).toEqual(expect.arrayContaining([t.membership('posts'), t.field('posts', 'views')]))
+	})
 
-  test('`or` with several branches is not equality-only; single-branch `or` is', () => {
-    const multi = queryTags(ctx, 'posts', { or: [{ slug: { equals: 'a' } }, { slug: { equals: 'b' } }] }, [])
-    expect(multi).toEqual(expect.arrayContaining([t.membership('posts'), t.field('posts', 'slug')]))
-    const single = queryTags(ctx, 'posts', { or: [{ slug: { equals: 'a' } }] }, [])
-    expect(single).toEqual([t.value('posts', 'slug', 'a')])
-  })
+	test('`or` with several branches is not equality-only; single-branch `or` is', () => {
+		const multi = queryTags(
+			ctx,
+			'posts',
+			{ or: [{ slug: { equals: 'a' } }, { slug: { equals: 'b' } }] },
+			[],
+		)
+		expect(multi).toEqual(expect.arrayContaining([t.membership('posts'), t.field('posts', 'slug')]))
+		const single = queryTags(ctx, 'posts', { or: [{ slug: { equals: 'a' } }] }, [])
+		expect(single).toEqual([t.value('posts', 'slug', 'a')])
+	})
 
-  test('relationship traversal tags both collections', () => {
-    const tags = queryTags(ctx, 'posts', { 'author.slug': { equals: 'ada' } }, [])
-    expect(tags).toEqual(
-      expect.arrayContaining([t.membership('posts'), t.field('posts', 'author'), t.field('authors', 'slug'), t.membership('authors')]),
-    )
-  })
+	test('relationship traversal tags both collections', () => {
+		const tags = queryTags(ctx, 'posts', { 'author.slug': { equals: 'ada' } }, [])
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.membership('posts'),
+				t.field('posts', 'author'),
+				t.field('authors', 'slug'),
+				t.membership('authors'),
+			]),
+		)
+	})
 
-  test('empty where is a list query; default sort from the collection', () => {
-    const tags = queryTags(ctx, 'posts', undefined, undefined)
-    expect(tags).toEqual(expect.arrayContaining([t.membership('posts'), t.field('posts', 'publishedAt')]))
-  })
+	test('empty where is a list query; default sort from the collection', () => {
+		const tags = queryTags(ctx, 'posts', undefined, undefined)
+		expect(tags).toEqual(
+			expect.arrayContaining([t.membership('posts'), t.field('posts', 'publishedAt')]),
+		)
+	})
 
-  test('too many equality values degrade to a list query', () => {
-    const tags = queryTags({ ...ctx, maxValueTags: 3 }, 'posts', { slug: { in: ['a', 'b', 'c', 'd'] } }, [])
-    expect(tags).toContain(t.membership('posts'))
-    expect(tags.some((x) => x.startsWith('pc:v:'))).toBe(false)
-  })
+	test('too many equality values degrade to a list query', () => {
+		const tags = queryTags(
+			{ ...ctx, maxValueTags: 3 },
+			'posts',
+			{ slug: { in: ['a', 'b', 'c', 'd'] } },
+			[],
+		)
+		expect(tags).toContain(t.membership('posts'))
+		expect(tags.some((x) => x.startsWith('pc:v:'))).toBe(false)
+	})
 
-  test('trash reads depend on membership', () => {
-    expect(queryTags(ctx, 'posts', { slug: { equals: 'a' } }, [], { trash: true })).toContain(t.membership('posts'))
-  })
+	test('trash reads depend on membership', () => {
+		expect(queryTags(ctx, 'posts', { slug: { equals: 'a' } }, [], { trash: true })).toContain(
+			t.membership('posts'),
+		)
+	})
 })
 
 describe('computeReadTags', () => {
-  test('findByID tags the document, its populated relations and bare references', () => {
-    const result = {
-      author: { avatar: 7, id: 2, name: 'Ada' },
-      categories: [{ id: 5, title: 'x' }, 6],
-      content: {
-        root: {
-          children: [
-            { relationTo: 'posts', type: 'relationship', value: { id: 9, title: 'linked' } },
-            { relationTo: 'media', type: 'upload', value: 11 },
-            { children: [], fields: { doc: { relationTo: 'pages', value: { id: 3, title: 'p' } }, linkType: 'internal' }, type: 'link' },
-            { fields: { blockType: 'callout', relatedPost: { id: 12, title: 'c' }, text: 'hi' }, type: 'block' },
-          ],
-        },
-      },
-      id: 1,
-      layout: [{ blockType: 'hero', heading: 'h', image: { alt: 'a', id: 8 } }, { blockType: 'related', posts: [{ id: 13 }] }],
-      meta: { image: { id: 14 } },
-    }
-    const { tags } = computeReadTags(ctx, { collection: 'posts', id: 1, kind: 'findByID' }, result)
-    expect(tags).toEqual(
-      expect.arrayContaining([
-        t.all(),
-        t.doc('posts', 1, 'en'),
-        t.doc('authors', 2), // authors are not localized: no locale suffix
-        t.existence('media', 7), // avatar left unpopulated
-        t.doc('categories', 5, 'en'),
-        t.existence('categories', 6),
-        t.doc('posts', 9, 'en'), // lexical relationship node
-        t.existence('media', 11), // lexical upload node, unpopulated
-        t.doc('pages', 3), // lexical link
-        t.doc('posts', 12, 'en'), // lexical block field
-        t.doc('media', 8), // blocks field upload
-        t.doc('posts', 13, 'en'),
-        t.doc('media', 14), // group field
-        t.scope('posts'),
-        t.scope('media'),
-      ]),
-    )
-  })
+	test('findByID tags the document, its populated relations and bare references', () => {
+		const result = {
+			author: { avatar: 7, id: 2, name: 'Ada' },
+			categories: [{ id: 5, title: 'x' }, 6],
+			content: {
+				root: {
+					children: [
+						{ relationTo: 'posts', type: 'relationship', value: { id: 9, title: 'linked' } },
+						{ relationTo: 'media', type: 'upload', value: 11 },
+						{
+							children: [],
+							fields: {
+								doc: { relationTo: 'pages', value: { id: 3, title: 'p' } },
+								linkType: 'internal',
+							},
+							type: 'link',
+						},
+						{
+							fields: { blockType: 'callout', relatedPost: { id: 12, title: 'c' }, text: 'hi' },
+							type: 'block',
+						},
+					],
+				},
+			},
+			id: 1,
+			layout: [
+				{ blockType: 'hero', heading: 'h', image: { alt: 'a', id: 8 } },
+				{ blockType: 'related', posts: [{ id: 13 }] },
+			],
+			meta: { image: { id: 14 } },
+		}
+		const { tags } = computeReadTags(ctx, { collection: 'posts', id: 1, kind: 'findByID' }, result)
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.all(),
+				t.doc('posts', 1, 'en'),
+				t.doc('authors', 2), // authors are not localized: no locale suffix
+				t.existence('media', 7), // avatar left unpopulated
+				t.doc('categories', 5, 'en'),
+				t.existence('categories', 6),
+				t.doc('posts', 9, 'en'), // lexical relationship node
+				t.existence('media', 11), // lexical upload node, unpopulated
+				t.doc('pages', 3), // lexical link
+				t.doc('posts', 12, 'en'), // lexical block field
+				t.doc('media', 8), // blocks field upload
+				t.doc('posts', 13, 'en'),
+				t.doc('media', 14), // group field
+				t.scope('posts'),
+				t.scope('media'),
+			]),
+		)
+	})
 
-  test('joins depend on the joined collection via the `on` field', () => {
-    const result = { id: 4, name: 'Ada', posts: { docs: [{ id: 21, title: 'a' }, 22], hasNextPage: false } }
-    const { tags } = computeReadTags(ctx, { collection: 'authors', id: 4, kind: 'findByID' }, result)
-    expect(tags).toEqual(expect.arrayContaining([t.value('posts', 'author', '4'), t.doc('posts', 21, 'en'), t.existence('posts', 22)]))
-  })
+	test('joins depend on the joined collection via the `on` field', () => {
+		const result = {
+			id: 4,
+			name: 'Ada',
+			posts: { docs: [{ id: 21, title: 'a' }, 22], hasNextPage: false },
+		}
+		const { tags } = computeReadTags(
+			ctx,
+			{ collection: 'authors', id: 4, kind: 'findByID' },
+			result,
+		)
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.value('posts', 'author', '4'),
+				t.doc('posts', 21, 'en'),
+				t.existence('posts', 22),
+			]),
+		)
+	})
 
-  test('polymorphic relationships record the right collections', () => {
-    const result = {
-      highlights: [{ relationTo: 'authors', value: { id: 1 } }, { relationTo: 'posts', value: 2 }],
-      id: 1,
-      linked: { relationTo: 'categories', value: { id: 3 } },
-    }
-    const { tags } = computeReadTags(ctx, { collection: 'pages', id: 1, kind: 'findByID' }, result)
-    expect(tags).toEqual(expect.arrayContaining([t.doc('authors', 1), t.existence('posts', 2), t.doc('categories', 3, 'en')]))
-  })
+	test('polymorphic relationships record the right collections', () => {
+		const result = {
+			highlights: [
+				{ relationTo: 'authors', value: { id: 1 } },
+				{ relationTo: 'posts', value: 2 },
+			],
+			id: 1,
+			linked: { relationTo: 'categories', value: { id: 3 } },
+		}
+		const { tags } = computeReadTags(ctx, { collection: 'pages', id: 1, kind: 'findByID' }, result)
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.doc('authors', 1),
+				t.existence('posts', 2),
+				t.doc('categories', 3, 'en'),
+			]),
+		)
+	})
 
-  test('find tags query membership plus every document', () => {
-    const result = { docs: [{ id: 1 }, { id: 2 }], totalDocs: 2 }
-    const { tags } = computeReadTags(ctx, { collection: 'posts', kind: 'find', where: { featured: { equals: true } } }, result)
-    expect(tags).toEqual(expect.arrayContaining([t.value('posts', 'featured', 'true'), t.doc('posts', 1, 'en'), t.doc('posts', 2, 'en')]))
-  })
+	test('find tags query membership plus every document', () => {
+		const result = { docs: [{ id: 1 }, { id: 2 }], totalDocs: 2 }
+		const { tags } = computeReadTags(
+			ctx,
+			{ collection: 'posts', kind: 'find', where: { featured: { equals: true } } },
+			result,
+		)
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.value('posts', 'featured', 'true'),
+				t.doc('posts', 1, 'en'),
+				t.doc('posts', 2, 'en'),
+			]),
+		)
+	})
 
-  test('globals', () => {
-    const result = { nav: [{ label: 'Home', page: { id: 1, parent: 2, title: 'Home' } }] }
-    const { tags } = computeReadTags(ctx, { kind: 'findGlobal', slug: 'header' }, result)
-    expect(tags).toEqual(expect.arrayContaining([t.global('header', 'en'), t.doc('pages', 1), t.existence('pages', 2)]))
-    const settings = computeReadTags(ctx, { kind: 'findGlobal', slug: 'settings' }, { featuredPost: 3 })
-    expect(settings.tags).toContain(t.global('settings')) // not localized
-  })
+	test('globals', () => {
+		const result = { nav: [{ label: 'Home', page: { id: 1, parent: 2, title: 'Home' } }] }
+		const { tags } = computeReadTags(ctx, { kind: 'findGlobal', slug: 'header' }, result)
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.global('header', 'en'),
+				t.doc('pages', 1),
+				t.existence('pages', 2),
+			]),
+		)
+		const settings = computeReadTags(
+			ctx,
+			{ kind: 'findGlobal', slug: 'settings' },
+			{ featuredPost: 3 },
+		)
+		expect(settings.tags).toContain(t.global('settings')) // not localized
+	})
 
-  test('collapses over-budget collections into collection tags', () => {
-    const docs = Array.from({ length: 30 }, (_, i) => ({ author: { id: 1000 + i }, id: i + 1 }))
-    const { collapsed, tags } = computeReadTags({ ...ctx, tagBudget: 40 }, { collection: 'posts', kind: 'find' }, { docs })
-    expect(collapsed.length).toBeGreaterThan(0)
-    expect(tags.length).toBeLessThanOrEqual(128)
-    expect(tags).toContain(t.collection(collapsed[0]!))
-  })
+	test('collapses over-budget collections into collection tags', () => {
+		const docs = Array.from({ length: 30 }, (_, i) => ({ author: { id: 1000 + i }, id: i + 1 }))
+		const { collapsed, tags } = computeReadTags(
+			{ ...ctx, tagBudget: 40 },
+			{ collection: 'posts', kind: 'find' },
+			{ docs },
+		)
+		expect(collapsed.length).toBeGreaterThan(0)
+		expect(tags.length).toBeLessThanOrEqual(128)
+		expect(tags).toContain(t.collection(collapsed[0]!))
+	})
 
-  test('never exceeds 128 tags', () => {
-    const docs = Array.from({ length: 500 }, (_, i) => ({ author: { id: 5000 + i }, categories: [{ id: 9000 + i }], id: i + 1 }))
-    const { tags } = computeReadTags(ctx, { collection: 'posts', kind: 'find', where: { slug: { in: docs.map((d) => `s${d.id}`).slice(0, 30) } } }, { docs })
-    expect(tags.length).toBeLessThanOrEqual(128)
-    expect(tags).toEqual(expect.arrayContaining([t.collection('posts'), t.collection('authors'), t.collection('categories')]))
-  })
+	test('never exceeds 128 tags', () => {
+		const docs = Array.from({ length: 500 }, (_, i) => ({
+			author: { id: 5000 + i },
+			categories: [{ id: 9000 + i }],
+			id: i + 1,
+		}))
+		const { tags } = computeReadTags(
+			ctx,
+			{
+				collection: 'posts',
+				kind: 'find',
+				where: { slug: { in: docs.map((d) => `s${d.id}`).slice(0, 30) } },
+			},
+			{ docs },
+		)
+		expect(tags.length).toBeLessThanOrEqual(128)
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.collection('posts'),
+				t.collection('authors'),
+				t.collection('categories'),
+			]),
+		)
+	})
 })
 
 describe('preReadTags (unstable_cache backend)', () => {
-  test('tags reachable collections at the requested depth', () => {
-    const depth0 = preReadTags(ctx, { collection: 'authors', id: 1, kind: 'findByID' }, 0)
-    expect(depth0).toEqual(expect.arrayContaining([t.doc('authors', 1), t.scope('authors')]))
-    expect(depth0).not.toContain(t.collection('media'))
-    const depth1 = preReadTags(ctx, { collection: 'authors', id: 1, kind: 'findByID' }, 1)
-    expect(depth1).toEqual(expect.arrayContaining([t.collection('media'), t.collection('posts')]))
-    const list = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 0)
-    expect(list).toEqual(expect.arrayContaining([t.collection('posts'), t.membership('posts')]))
-  })
-  test('join fields depend on their collection even at depth 0 (they return IDs)', () => {
-    // authors has a join to posts: unpublishing a post changes every author list.
-    expect(preReadTags(ctx, { collection: 'authors', kind: 'find' }, 0)).toContain(t.collection('posts'))
-  })
+	test('tags reachable collections at the requested depth', () => {
+		const depth0 = preReadTags(ctx, { collection: 'authors', id: 1, kind: 'findByID' }, 0)
+		expect(depth0).toEqual(expect.arrayContaining([t.doc('authors', 1), t.scope('authors')]))
+		expect(depth0).not.toContain(t.collection('media'))
+		const depth1 = preReadTags(ctx, { collection: 'authors', id: 1, kind: 'findByID' }, 1)
+		expect(depth1).toEqual(expect.arrayContaining([t.collection('media'), t.collection('posts')]))
+		const list = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 0)
+		expect(list).toEqual(expect.arrayContaining([t.collection('posts'), t.membership('posts')]))
+	})
+	test('join fields depend on their collection even at depth 0 (they return IDs)', () => {
+		// authors has a join to posts: unpublishing a post changes every author list.
+		expect(preReadTags(ctx, { collection: 'authors', kind: 'find' }, 0)).toContain(
+			t.collection('posts'),
+		)
+	})
 
-  test('every covered collection gets its existence tag (permanent deletes of trashed documents)', () => {
-    const tags = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 1)
-    expect(tags).toEqual(expect.arrayContaining([t.existence('posts'), t.existence('authors')]))
-  })
+	test('every covered collection gets its existence tag (permanent deletes of trashed documents)', () => {
+		const tags = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 1)
+		expect(tags).toEqual(expect.arrayContaining([t.existence('posts'), t.existence('authors')]))
+	})
 
-  test('too many tags collapse to collection tags instead of being cut off', () => {
-    const where = { or: Array.from({ length: 80 }, (_, i) => ({ slug: { equals: `s${i}` } })) }
-    const tags = preReadTags(ctx, { collection: 'posts', kind: 'find', where }, 1)
-    expect(tags.length).toBeLessThanOrEqual(64)
-    expect(tags).toEqual(expect.arrayContaining([t.all(), t.collection('posts'), t.existence('posts'), t.collection('authors')]))
-    expect(tags.some((x) => x.startsWith(`${t.base}:v:`))).toBe(false)
-  })
+	test('too many tags collapse to collection tags instead of being cut off', () => {
+		const where = { or: Array.from({ length: 80 }, (_, i) => ({ slug: { equals: `s${i}` } })) }
+		const tags = preReadTags(ctx, { collection: 'posts', kind: 'find', where }, 1)
+		expect(tags.length).toBeLessThanOrEqual(64)
+		expect(tags).toEqual(
+			expect.arrayContaining([
+				t.all(),
+				t.collection('posts'),
+				t.existence('posts'),
+				t.collection('authors'),
+			]),
+		)
+		expect(tags.some((x) => x.startsWith(`${t.base}:v:`))).toBe(false)
+	})
 })
 
 describe('normalizeValue', () => {
-  test('relationships, dates and primitives', () => {
-    expect(normalizeValue({ id: 3, title: 'x' })).toBe('3')
-    expect(normalizeValue({ relationTo: 'posts', value: { id: 3 } })).toBe('posts:3')
-    expect(normalizeValue(new Date('2026-01-01T00:00:00Z'))).toBe('2026-01-01T00:00:00.000Z')
-    expect(normalizeValue(true)).toBe('true')
-    expect(normalizeValue(null)).toBe('null')
-    expect(normalizeValue(undefined)).toBe('null')
-  })
+	test('relationships, dates and primitives', () => {
+		expect(normalizeValue({ id: 3, title: 'x' })).toBe('3')
+		expect(normalizeValue({ relationTo: 'posts', value: { id: 3 } })).toBe('posts:3')
+		expect(normalizeValue(new Date('2026-01-01T00:00:00Z'))).toBe('2026-01-01T00:00:00.000Z')
+		expect(normalizeValue(true)).toBe('true')
+		expect(normalizeValue(null)).toBe('null')
+		expect(normalizeValue(undefined)).toBe('null')
+	})
 })

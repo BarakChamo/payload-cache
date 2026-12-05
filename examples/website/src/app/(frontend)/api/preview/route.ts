@@ -4,19 +4,19 @@ import { redirect } from 'next/navigation'
 import { cms } from '@/lib/cms'
 
 /**
- * Turn on Next.js draft mode for a logged-in Payload user, then redirect to the page.
+ * @description Turn on Next.js draft mode for a logged-in Payload user, then redirect to the page.
  * In draft mode the `cms` reader returns drafts and Next.js neither reads nor writes cached
  * entries, so previews never leak into what visitors see.
  */
 export async function GET(request: Request) {
-  const url = new URL(request.url)
-  const path = url.searchParams.get('path') ?? '/'
-  if (!path.startsWith('/') || path.startsWith('//')) {
-    return new Response('Invalid path', { status: 400 })
-  }
-  const payload = await cms.payload()
-  const { user } = await payload.auth({ headers: request.headers })
-  if (!user) return new Response('Log in to the admin to preview drafts', { status: 401 })
-  ;(await draftMode()).enable()
-  redirect(path)
+	const url = new URL(request.url)
+	const path = url.searchParams.get('path') ?? '/'
+	if (!path.startsWith('/') || path.startsWith('//')) {
+		return new Response('Invalid path', { status: 400 })
+	}
+	const payload = await cms.payload()
+	const { user } = await payload.auth({ headers: request.headers })
+	if (!user) return new Response('Log in to the admin to preview drafts', { status: 401 })
+	;(await draftMode()).enable()
+	redirect(path)
 }

@@ -2,19 +2,25 @@
 line-length = 100
 cache-dir = ".cache/rumdl"
 exclude = [
-  ".agents",
-  ".claude",
-  ".openhands",
-  ".trail",
-  "graft",
-  "e2e/.work",
-  "compat/payload4/src",
-  "compat/payload4/test",
-  "packages/payload-cache/README.md",
-  "packages/payload-cache/CHANGELOG.md",
-  "**/node_modules",
+	".agents",
+	".claude",
+	".openhands",
+	".trail",
+	"graft",
+	"e2e/.work",
+	"compat/payload4/src",
+	"compat/payload4/test",
+	"packages/payload-cache/README.md",
+	"packages/payload-cache/CHANGELOG.md",
+	"**/node_modules",
 ]
 
 [MD013]
 code-blocks = false
 tables = false
+# `rumdl check --fix` wraps long prose lines instead of only reporting them.
+reflow = true
+
+# The README opens with a centered HTML header (logo, tagline, badges), as GitHub renders it.
+[per-file-ignores]
+"README.md" = ["MD033", "MD041"]

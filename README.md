@@ -26,46 +26,54 @@
 
 ## Why payload-cache
 
-Most Payload sites cache whole pages and purge them by hand: a `revalidatePath` hook per collection, a list of paths to remember, and the whole site purged when in doubt. payload-cache does it for you:
+Most Payload sites cache whole pages and purge them by hand: a `revalidatePath` hook per collection,
+a list of paths to remember, and the whole site purged when in doubt. payload-cache does it for you:
 
-- **Caches data, not just pages.** Every read is tagged with exactly the documents, fields and query values it depends on. It works with `"use cache"`, `"use cache: remote"`, ISR, Partial Prerendering and the Vercel Runtime Cache, through a small reader or, opt-in, your existing `payload.find()` calls.
-- **Invalidates for you.** The plugin watches every create, update, publish, unpublish, trash, restore and delete, and refreshes only the cached reads that write could have changed.
-- **Correct by default.** Cached reads run as an anonymous visitor, drafts are never cached, and takedowns never serve stale content. Writes outside a request fall back to a job or webhook instead of being lost.
-- **Runs where you do.** Payload 3 and 4 beta, on SQLite, Postgres and MongoDB, with or without Cache Components, on Vercel or your own server.
+- **Caches data, not just pages.** Every read is tagged with exactly the documents, fields and query
+  values it depends on. It works with `"use cache"`, `"use cache: remote"`, ISR, Partial
+  Prerendering and the Vercel Runtime Cache, through a small reader or, opt-in, your existing
+  `payload.find()` calls.
+- **Invalidates for you.** The plugin watches every create, update, publish, unpublish, trash,
+  restore and delete, and refreshes only the cached reads that write could have changed.
+- **Correct by default.** Cached reads run as an anonymous visitor, drafts are never cached, and
+  takedowns never serve stale content. Writes outside a request fall back to a job or webhook
+  instead of being lost.
+- **Runs where you do.** Payload 3 and 4 beta, on SQLite, Postgres and MongoDB, with or without
+  Cache Components, on Vercel or your own server.
 
 ## Quick start
 
-**1. Install**
+### 1. Install
 
 ```bash
 npm install payload-cache
 ```
 
-**2. Add the plugin**
+### 2. Add the plugin
 
 ```ts
 // payload.config.ts
 import { payloadCache } from 'payload-cache'
 
 export default buildConfig({
-  // ...
-  plugins: [payloadCache()],
+	// ...
+	plugins: [payloadCache()],
 })
 ```
 
-**3. Turn on Cache Components** (recommended)
+### 3. Turn on Cache Components (recommended)
 
 ```ts
 // next.config.ts
 import { withPayload } from '@payloadcms/next/withPayload'
 
 export default withPayload({
-  cacheComponents: true,
-  partialPrefetching: false,
+	cacheComponents: true,
+	partialPrefetching: false,
 })
 ```
 
-**4. Read through the cache**
+### 4. Read through the cache
 
 ```ts
 // lib/cms.ts
@@ -80,47 +88,63 @@ export const cms = createCache({ config })
 import { cms } from '@/lib/cms'
 
 async function getPost(slug: string) {
-  'use cache'
-  return cms.findOne({ collection: 'posts', where: { slug: { equals: slug } }, depth: 1 })
+	'use cache'
+	return cms.findOne({ collection: 'posts', where: { slug: { equals: slug } }, depth: 1 })
 }
 ```
 
-That's it. Edit the post and its page refreshes. So does the home page that lists it, and every page showing its author if you rename the author. A page showing an unrelated post stays cached.
+That's it. Edit the post and its page refreshes. So does the home page that lists it, and every page
+showing its author if you rename the author. A page showing an unrelated post stays cached.
 
-**Already calling `payload.find()` everywhere?** Keep those calls. Opt in with `payloadCache({ read: { tag: true } })`, globally or per collection, and the plugin tags Local API reads inside `"use cache"` the same way. Pass `overrideAccess: false` so cached results only hold what visitors may see. The same opt-in style covers [CDN caching for REST](docs/without-the-reader.md#cdn-caching-for-rest) and, experimentally, [pages without `"use cache"`](docs/without-the-reader.md#local-api-caching-experimental). See [Caching without `cms`](docs/without-the-reader.md).
+**Already calling `payload.find()` everywhere?** Keep those calls. Opt in with
+`payloadCache({ read: { tag: true } })`, globally or per collection, and the plugin tags Local API
+reads inside `"use cache"` the same way. Pass `overrideAccess: false` so cached results only hold
+what visitors may see. The same opt-in style covers
+[CDN caching for REST](docs/without-the-reader.md#cdn-caching-for-rest) and, experimentally,
+[pages without `"use cache"`](docs/without-the-reader.md#local-api-caching-experimental). See
+[Caching without `cms`](docs/without-the-reader.md).
 
-The [getting started guide](docs/getting-started.md) walks through each step, and [Caching your pages](docs/caching-pages.md) has recipes for lists, layouts, personal parts and classic ISR.
+The [getting started guide](docs/getting-started.md) walks through each step, and
+[Caching your pages](docs/caching-pages.md) has recipes for lists, layouts, personal parts and
+classic ISR.
 
 ## How it works
 
 payload-cache has two halves that share one vocabulary of **tags**:
 
-- The **reader** (`createCache`) runs a normal Payload read and tags the surrounding cache entry with what it returned and queried: `pc:d:posts:42` for a document, `pc:v:posts:slug=hello` for a query value, `pc:g:header` for a global.
-- The **plugin** (`payloadCache()`) compares what the public could see before and after each write and invalidates the matching tags.
+- The **reader** (`createCache`) runs a normal Payload read and tags the surrounding cache entry
+  with what it returned and queried: `pc:d:posts:42` for a document, `pc:v:posts:slug=hello` for a
+  query value, `pc:g:header` for a global.
+- The **plugin** (`payloadCache()`) compares what the public could see before and after each write
+  and invalidates the matching tags.
 
-| When you… | payload-cache refreshes |
-|---|---|
-| Edit a published post | Reads that returned that post, and queries on the fields you changed |
+| When you…                                    | payload-cache refreshes                                                                |
+| -------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Edit a published post                        | Reads that returned that post, and queries on the fields you changed                   |
 | Publish, unpublish, trash, restore or delete | Every list it could join or leave, plus the post itself. Takedowns expire immediately. |
-| Rename an author | Every read that populated that author, at any depth |
-| Edit a global | Every read of that global |
-| Save a draft or autosave | Nothing. The public didn't see it. |
+| Rename an author                             | Every read that populated that author, at any depth                                    |
+| Edit a global                                | Every read of that global                                                              |
+| Save a draft or autosave                     | Nothing. The public didn't see it.                                                     |
 
-Edits are served stale-while-revalidate, and takedowns expire at once. Read more in [How it works](docs/concepts.md).
+Edits are served stale-while-revalidate, and takedowns expire at once. Read more in
+[How it works](docs/concepts.md).
 
 ## Features
 
 ### Reading
 
-`cms` has the Local API's read methods (`find`, `findOne`, `findByID`, `findGlobal`, `count`), with your generated types. Call them inside `"use cache"`, `"use cache: remote"` or `"use cache: private"`. Without Cache Components the reader falls back to `unstable_cache` with collection-level tags, so the same code works on classic ISR.
+`cms` has the Local API's read methods (`find`, `findOne`, `findByID`, `findGlobal`, `count`), with
+your generated types. Call them inside `"use cache"`, `"use cache: remote"` or
+`"use cache: private"`. Without Cache Components the reader falls back to `unstable_cache` with
+collection-level tags, so the same code works on classic ISR.
 
 Not ready to switch to `cms`? These are off until you turn them on, globally or per collection:
 
-| `read` option | Caches |
-|---|---|
-| `tag` | your existing `payload.find()` calls inside `"use cache"`, tagged precisely |
-| `http` | anonymous REST reads and GraphQL queries (over GET) at the CDN, through `createPublicApiRoute`, purged by tag |
-| `localApi` (experimental) | `payload.find()` while a page renders, without `"use cache"` |
+| `read` option             | Caches                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `tag`                     | your existing `payload.find()` calls inside `"use cache"`, tagged precisely                                   |
+| `http`                    | anonymous REST reads and GraphQL queries (over GET) at the CDN, through `createPublicApiRoute`, purged by tag |
+| `localApi` (experimental) | `payload.find()` while a page renders, without `"use cache"`                                                  |
 
 → [Reading data](docs/reading.md) · [Caching without `cms`](docs/without-the-reader.md)
 
@@ -128,9 +152,11 @@ Not ready to switch to `cms`? These are off until you turn them on, globally or 
 
 Automatic by default, with escape hatches when you need them:
 
-- `context: { payloadCache: { immediate: true } }` expires a write's tags right away, and Server Actions see their own writes.
+- `context: { payloadCache: { immediate: true } }` expires a write's tags right away, and Server
+  Actions see their own writes.
 - Custom tags and `dependsOn` cover pages that depend on data the reader didn't read.
-- `purgeCache()`, an admin dashboard panel and an authenticated endpoint purge one document, a collection, a global, specific tags or everything.
+- `purgeCache()`, an admin dashboard panel and an authenticated endpoint purge one document, a
+  collection, a global, specific tags or everything.
 
 → [Invalidation](docs/invalidation.md)
 
@@ -138,51 +164,55 @@ Automatic by default, with escape hatches when you need them:
 
 Where invalidations go:
 
-| Transport | Use it when |
-|---|---|
-| `nextTransport()` (default) | Payload runs inside the Next.js app that serves your pages |
-| `webhookTransport()` + `createRevalidateRoute()` | Payload and the frontend are separate deployments |
-| `vercelTransport()` | Rare writes from scripts and jobs, as a fallback. Vercel rate-limits this API. |
-| `combineTransports()` | Several caches at once |
+| Transport                                        | Use it when                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `nextTransport()` (default)                      | Payload runs inside the Next.js app that serves your pages                     |
+| `webhookTransport()` + `createRevalidateRoute()` | Payload and the frontend are separate deployments                              |
+| `vercelTransport()`                              | Rare writes from scripts and jobs, as a fallback. Vercel rate-limits this API. |
+| `combineTransports()`                            | Several caches at once                                                         |
 
-Writes outside a request, such as seeds, migrations and scheduled publishing, fall back to a job, a webhook or the Vercel API.
+Writes outside a request, such as seeds, migrations and scheduled publishing, fall back to a job, a
+webhook or the Vercel API.
 
 → [Transports](docs/transports.md)
 
 ### Drafts, preview and localization
 
-Draft mode reads bypass the cache. Localized fields get per-locale tags, and fallback locales are invalidated with the locale they fall back to.
+Draft mode reads bypass the cache. Localized fields get per-locale tags, and fallback locales are
+invalidated with the locale they fall back to.
 
 → [Drafts, preview and localization](docs/drafts-and-localization.md)
 
 ### Vercel
 
-One tag reaches the CDN, ISR, `"use cache: remote"` and the Runtime Cache. Both examples were deployed to Vercel and passed the full test suite there.
+One tag reaches the CDN, ISR, `"use cache: remote"` and the Runtime Cache. Both examples were
+deployed to Vercel and passed the full test suite there.
 
 → [Deploying on Vercel](docs/vercel.md)
 
 ## Documentation
 
-| Guide | What's in it |
-|---|---|
-| [Getting started](docs/getting-started.md) | Install, Cache Components setup, your first cached read |
-| [How it works](docs/concepts.md) | Tags, soft and hard invalidation, renders in flight, the tag budget |
-| [Reading data](docs/reading.md) | `createCache`, cache scopes, access, without Cache Components, key-value stores |
-| [Caching your pages](docs/caching-pages.md) | Recipes: pages per document, lists, layouts, personal parts, classic ISR, checking it works |
-| [Caching without `cms`](docs/without-the-reader.md) | Opt-in: tag plain Local API reads, CDN caching for REST, experimental Local API caching |
-| [Invalidation](docs/invalidation.md) | Request flags, custom tags, `dependsOn`, purging, the admin panel |
-| [Transports](docs/transports.md) | In-process, webhook, Vercel API, fallbacks and jobs |
-| [Drafts, preview and localization](docs/drafts-and-localization.md) | Draft mode, preview, per-locale tags |
-| [Deploying on Vercel](docs/vercel.md) | Cache layers, limits, rate limits, observed behaviour |
-| [Configuration](docs/configuration.md) | Every plugin, reader and transport option |
-| [Payload 3 and 4](docs/payload-versions.md) | Version support and the verified matrix |
-| [Testing and debugging](docs/testing-and-debugging.md) | Debug logs, common problems, testing your app |
-| [Migrating](docs/migrating.md) | From the website template, `revalidatePath` hooks or other plugins |
-| [Limits and FAQ](docs/faq.md) | Known limits and answers |
-| [Examples](docs/examples.md) | The two example apps and what each shows |
-| [Packages](docs/packages.md) | Every entry point and what it exports |
+| Guide                                                               | What's in it                                                                                |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Getting started](docs/getting-started.md)                          | Install, Cache Components setup, your first cached read                                     |
+| [How it works](docs/concepts.md)                                    | Tags, soft and hard invalidation, renders in flight, the tag budget                         |
+| [Reading data](docs/reading.md)                                     | `createCache`, cache scopes, access, without Cache Components, key-value stores             |
+| [Caching your pages](docs/caching-pages.md)                         | Recipes: pages per document, lists, layouts, personal parts, classic ISR, checking it works |
+| [Caching without `cms`](docs/without-the-reader.md)                 | Opt-in: tag plain Local API reads, CDN caching for REST, experimental Local API caching     |
+| [Invalidation](docs/invalidation.md)                                | Request flags, custom tags, `dependsOn`, purging, the admin panel                           |
+| [Transports](docs/transports.md)                                    | In-process, webhook, Vercel API, fallbacks and jobs                                         |
+| [Drafts, preview and localization](docs/drafts-and-localization.md) | Draft mode, preview, per-locale tags                                                        |
+| [Deploying on Vercel](docs/vercel.md)                               | Cache layers, limits, rate limits, observed behaviour                                       |
+| [Configuration](docs/configuration.md)                              | Every plugin, reader and transport option                                                   |
+| [Payload 3 and 4](docs/payload-versions.md)                         | Version support and the verified matrix                                                     |
+| [Testing and debugging](docs/testing-and-debugging.md)              | Debug logs, common problems, testing your app                                               |
+| [Migrating](docs/migrating.md)                                      | From the website template, `revalidatePath` hooks or other plugins                          |
+| [Limits and FAQ](docs/faq.md)                                       | Known limits and answers                                                                    |
+| [Examples](docs/examples.md)                                        | The two example apps and what each shows                                                    |
+| [Packages](docs/packages.md)                                        | Every entry point and what it exports                                                       |
 
-Background reading: the [design proposal](docs/proposal.md) and the [Vercel platform spike report](docs/spikes.md).
+Background reading: the [design proposal](docs/proposal.md) and the
+[Vercel platform spike report](docs/spikes.md).
 
 ## Requirements
 
@@ -193,7 +223,12 @@ Background reading: the [design proposal](docs/proposal.md) and the [Vercel plat
 
 ## Tested
 
-Every pull request runs unit tests, integration tests on Payload 3 and 4 × SQLite, Postgres and MongoDB, and the end-to-end suite on both examples under `next build && next start`. The integration tests include a randomized **invalidation oracle**, which checks that no cached read goes stale across thousands of random writes. The end-to-end suite includes a concurrency "race hammer". Both examples also passed the end-to-end suite on Vercel. Details are in [`e2e/`](e2e/README.md) and the [verified matrix](docs/payload-versions.md).
+Every pull request runs unit tests, integration tests on Payload 3 and 4 × SQLite, Postgres and
+MongoDB, and the end-to-end suite on both examples under `next build && next start`. The integration
+tests include a randomized **invalidation oracle**, which checks that no cached read goes stale
+across thousands of random writes. The end-to-end suite includes a concurrency "race hammer". Both
+examples also passed the end-to-end suite on Vercel. Details are in [`e2e/`](e2e/README.md) and the
+[verified matrix](docs/payload-versions.md).
 
 ## Development
 
@@ -205,17 +240,27 @@ PC_DB=sqlite npm run test:integration          # also postgres, mongo
 node ../../e2e/run.ts --matrix                 # end-to-end; Docker for Postgres and MongoDB
 ```
 
-See [Testing and debugging](docs/testing-and-debugging.md#running-this-repositorys-tests) for database setup.
+See [Testing and debugging](docs/testing-and-debugging.md#running-this-repositorys-tests) for
+database setup.
 
-**Releasing.** Add the release to [CHANGELOG.md](CHANGELOG.md), bump `version` in `packages/payload-cache/package.json` and merge to `main`. Versions follow semver; before 1.0, a minor version (0.2.0) adds features or changes behavior, and a patch version (0.2.1) only fixes bugs. Once CI passes, tag that commit and push the tag:
+**Releasing.** Add the release to [CHANGELOG.md](CHANGELOG.md), bump `version` in
+`packages/payload-cache/package.json` and merge to `main`. Versions follow semver; before 1.0, a
+minor version (0.2.0) adds features or changes behavior, and a patch version (0.2.1) only fixes
+bugs. Once CI passes, tag that commit and push the tag:
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The [release workflow](.github/workflows/release.yml) then checks that the tag matches the version and that CI passed on that commit. It publishes to npm with provenance and creates a GitHub release with that version's CHANGELOG section as its notes. Prereleases such as `0.2.0-beta.1` go to the `next` dist-tag.
+The [release workflow](.github/workflows/release.yml) then checks that the tag matches the version
+and that CI passed on that commit. It publishes to npm with provenance and creates a GitHub release
+with that version's CHANGELOG section as its notes. Prereleases such as `0.2.0-beta.1` go to the
+`next` dist-tag.
 
-Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers): npm trusts `release.yml` in this repository, run in the `npm` environment, so there is no token to manage. `npm trust list payload-cache` shows the setting; the workflow file explains how to recreate it. To publish by hand instead, run `npm run release` from the repository root (2FA, no provenance).
+Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers): npm trusts
+`release.yml` in this repository, run in the `npm` environment, so there is no token to manage.
+`npm trust list payload-cache` shows the setting; the workflow file explains how to recreate it. To
+publish by hand instead, run `npm run release` from the repository root (2FA, no provenance).
 
 ## License
 

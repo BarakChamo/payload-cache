@@ -1,38 +1,38 @@
 {
-  "name": "payload-cache-example-without-cache-components",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "seed": "payload run src/seed.ts",
-    "generate:types": "payload generate:types",
-    "generate:importmap": "payload generate:importmap",
-    "payload": "payload",
-    "typecheck": "next typegen && tsc --noEmit"
-  },
-  "dependencies": {
-    "@payloadcms/db-mongodb": "3.94.2",
-    "@payloadcms/db-postgres": "3.94.2",
-    "@payloadcms/db-sqlite": "3.94.2",
-    "@payloadcms/next": "3.94.2",
-    "@payloadcms/ui": "3.94.2",
-    "graphql": "^16.8.1",
-    "next": "16.5.0",
-    "payload": "3.94.2",
-    "payload-cache": "workspace:*",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "sharp": "^0.34.2"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.2.3",
-    "typescript": "7.0.2"
-  },
-  "engines": {
-    "node": ">=20.9.0"
-  }
+	"name": "payload-cache-example-without-cache-components",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "next dev",
+		"build": "next build",
+		"start": "next start",
+		"seed": "payload run src/seed.ts",
+		"generate:types": "payload generate:types",
+		"generate:importmap": "payload generate:importmap",
+		"payload": "payload",
+		"typecheck": "next typegen && tsc --noEmit"
+	},
+	"dependencies": {
+		"@payloadcms/db-mongodb": "3.94.2",
+		"@payloadcms/db-postgres": "3.94.2",
+		"@payloadcms/db-sqlite": "3.94.2",
+		"@payloadcms/next": "3.94.2",
+		"@payloadcms/ui": "3.94.2",
+		"graphql": "^16.8.1",
+		"next": "16.5.0",
+		"payload": "3.94.2",
+		"payload-cache": "workspace:*",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"sharp": "^0.34.2"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.11",
+		"@types/react": "^19.3.3",
+		"@types/react-dom": "^19.2.3",
+		"typescript": "7.0.2"
+	},
+	"engines": {
+		"node": ">=20.9.0"
+	}
 }

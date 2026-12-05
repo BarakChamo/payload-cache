@@ -32,7 +32,8 @@ fixes.
 - `collections` and `globals` options are type-checked against your generated Payload types;
   `GlobalCacheOptions` type.
 - A startup warning when `read.tagBudget` is above its effective maximum (48).
-- Docs: [Caching your pages](docs/caching-pages.md), [Caching without `cms`](docs/without-the-reader.md).
+- Docs: [Caching your pages](docs/caching-pages.md),
+  [Caching without `cms`](docs/without-the-reader.md).
 
 ### Fixed
 

@@ -1,12 +1,12 @@
 {
-  // Typechecks the package's source and tests (symlinked from packages/payload-cache) against
-  // Payload 4's types. preserveSymlinks makes their imports resolve from this directory.
-  "extends": "../../packages/payload-cache/tsconfig.json",
-  "compilerOptions": {
-    "noEmit": true,
-    "preserveSymlinks": true,
-    "declaration": false,
-    "declarationMap": false
-  },
-  "include": ["src", "test", "vitest.config.ts"]
+	// Typechecks the package's source and tests (symlinked from packages/payload-cache) against
+	// Payload 4's types. preserveSymlinks makes their imports resolve from this directory.
+	"extends": "../../packages/payload-cache/tsconfig.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"preserveSymlinks": true,
+		"declaration": false,
+		"declarationMap": false
+	},
+	"include": ["src", "test", "vitest.config.ts"]
 }

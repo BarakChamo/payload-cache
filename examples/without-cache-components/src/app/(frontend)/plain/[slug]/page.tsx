@@ -12,29 +12,35 @@ import { RenderedAt } from '@/components/RenderedAt'
 export const revalidate = 86400
 
 export async function generateStaticParams() {
-  const payload = await getPayload({ config })
-  const { docs } = await payload.find({ collection: 'posts', depth: 0, limit: 100, overrideAccess: false, select: { slug: true } })
-  return docs.map((d) => ({ slug: d.slug }))
+	const payload = await getPayload({ config })
+	const { docs } = await payload.find({
+		collection: 'posts',
+		depth: 0,
+		limit: 100,
+		overrideAccess: false,
+		select: { slug: true },
+	})
+	return docs.map((d) => ({ slug: d.slug }))
 }
 
 export default async function PlainPostPage({ params }: PageProps<'/plain/[slug]'>) {
-  const { slug } = await params
-  const payload = await getPayload({ config })
-  const { docs } = await payload.find({
-    collection: 'posts',
-    depth: 1,
-    limit: 1,
-    overrideAccess: false,
-    where: { slug: { equals: slug } },
-  })
-  const post = docs[0]
-  if (!post) notFound()
-  const author = typeof post.author === 'object' ? post.author : null
-  return (
-    <article data-testid="plain-post">
-      <h1 data-testid="post-title">{post.title}</h1>
-      {author ? <p data-testid="post-author">{author.name}</p> : null}
-      <RenderedAt id="plain" at={Date.now()} />
-    </article>
-  )
+	const { slug } = await params
+	const payload = await getPayload({ config })
+	const { docs } = await payload.find({
+		collection: 'posts',
+		depth: 1,
+		limit: 1,
+		overrideAccess: false,
+		where: { slug: { equals: slug } },
+	})
+	const post = docs[0]
+	if (!post) notFound()
+	const author = typeof post.author === 'object' ? post.author : null
+	return (
+		<article data-testid="plain-post">
+			<h1 data-testid="post-title">{post.title}</h1>
+			{author ? <p data-testid="post-author">{author.name}</p> : null}
+			<RenderedAt id="plain" at={Date.now()} />
+		</article>
+	)
 }

@@ -4,6 +4,6 @@ import { createRevalidateRoute } from 'payload-cache/next'
 // outside a request (seed scripts, migrations, jobs) cannot call revalidateTag themselves, so
 // they send their tags here and this route applies them inside a request.
 export const POST = createRevalidateRoute({
-  secret: process.env.PAYLOAD_CACHE_SECRET,
-  tagPrefix: 'pc:',
+	secret: process.env.PAYLOAD_CACHE_SECRET,
+	tagPrefix: 'pc:',
 })

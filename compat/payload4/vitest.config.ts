@@ -4,13 +4,13 @@ import { defineConfig } from 'vitest/config'
 // packages/payload-cache; preserveSymlinks makes their bare imports (payload, @payloadcms/*)
 // resolve from this directory's node_modules.
 export default defineConfig({
-  resolve: { preserveSymlinks: true },
-  test: {
-    environment: 'node',
-    env: { PAYLOAD_FORCE_DRIZZLE_PUSH: 'true' },
-    fileParallelism: false,
-    hookTimeout: 120_000,
-    include: ['test/integration/**/*.test.ts'],
-    testTimeout: 300_000,
-  },
+	resolve: { preserveSymlinks: true },
+	test: {
+		environment: 'node',
+		env: { PAYLOAD_FORCE_DRIZZLE_PUSH: 'true' },
+		fileParallelism: false,
+		hookTimeout: 120_000,
+		include: ['test/integration/**/*.test.ts'],
+		testTimeout: 300_000,
+	},
 })
