@@ -1,3 +1,4 @@
+import { isProduction } from '../core/env.js'
 import { infoOnce } from '../core/logger.js'
 /**
  * @description A read-only, anonymous mirror of Payload's REST API (and, optionally, of GraphQL queries over
@@ -294,7 +295,7 @@ async function notice(
 	key: string,
 	message: string,
 ): Promise<void> {
-	if (process.env.NODE_ENV === 'production' || !shared.runtime) {
+	if (isProduction() || !shared.runtime) {
 		return
 	}
 	try {

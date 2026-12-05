@@ -1,6 +1,7 @@
+import { envFlag } from '../core/env.js'
 import { createLogger } from '../core/logger.js'
 import type { CollectionCacheOptions, PayloadCacheOptions } from '../core/options.js'
-import { envFlag, isTrackedByDefault } from '../core/options.js'
+import { isTrackedByDefault } from '../core/options.js'
 import { getSchemaIndex } from '../core/schema.js'
 import type { Tagger } from '../core/tags.js'
 import { createTagger } from '../core/tags.js'

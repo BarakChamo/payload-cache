@@ -1,5 +1,6 @@
 import type { CollectionSlug, GlobalSlug } from 'payload'
 
+import { envFlag, readEnv } from './env.js'
 import type { InvalidationProfile, InvalidationReport, Transport } from './types.js'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -192,11 +193,6 @@ export function isTrackedByDefault(slug: string): boolean {
 	return !INTERNAL_COLLECTIONS.has(slug)
 }
 
-export function envFlag(name: string): boolean {
-	const v = typeof process === 'undefined' ? undefined : process.env?.[name]
-	return v === '1' || v === 'true'
-}
-
 export function readSharedOptions(config: any): ResolvedSharedOptions {
 	const shared = config?.custom?.[SHARED_OPTIONS_KEY] as Partial<ResolvedSharedOptions> | undefined
 	return {
@@ -227,7 +223,7 @@ export function resolveReadOptions(
 	global: ReadCacheOptions | undefined,
 	entity: ReadCacheOptions | undefined,
 	env: { onVercel: boolean } = {
-		onVercel: Boolean(typeof process !== 'undefined' && process.env?.VERCEL),
+		onVercel: Boolean(readEnv('VERCEL')),
 	},
 ): ResolvedReadOptions {
 	const pick = <K extends keyof ReadCacheOptions>(key: K): ReadCacheOptions[K] =>

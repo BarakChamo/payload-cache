@@ -1,3 +1,4 @@
+import { readEnv } from '../core/env.js'
 import { DEFAULT_RACE_WINDOW_MS } from '../core/race.js'
 import type { InvalidationBatch, Transport, TransportResult } from '../core/types.js'
 import { track } from '../plugin/dispatcher.js'
@@ -59,11 +60,9 @@ function chunk<T>(list: T[], size: number): T[][] {
  * `payload-cache/vercel/runtime-cache`, so this entry has no dependency on `@vercel/functions`.
  */
 export function vercelTransport(options: VercelTransportOptions = {}): Transport {
-	const env =
-		typeof process === 'undefined' ? ({} as Record<string, string | undefined>) : process.env
-	const token = options.token ?? env.VERCEL_TOKEN
-	const projectId = options.projectId ?? env.VERCEL_PROJECT_ID
-	const teamId = options.teamId ?? env.VERCEL_TEAM_ID
+	const token = options.token ?? readEnv('VERCEL_TOKEN')
+	const projectId = options.projectId ?? readEnv('VERCEL_PROJECT_ID')
+	const teamId = options.teamId ?? readEnv('VERCEL_TEAM_ID')
 	const doFetch = options.fetch ?? globalThis.fetch
 	const apiUrl = (options.apiUrl ?? 'https://api.vercel.com').replace(/\/$/, '')
 	const retries = options.retries ?? 4

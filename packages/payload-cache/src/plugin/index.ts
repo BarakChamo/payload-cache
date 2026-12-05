@@ -1,5 +1,6 @@
+import { envFlag, readEnv } from '../core/env.js'
 import type { PayloadCacheOptions, ResolvedSharedOptions } from '../core/options.js'
-import { envFlag, SHARED_OPTIONS_KEY } from '../core/options.js'
+import { SHARED_OPTIONS_KEY } from '../core/options.js'
 import { coarseTags } from '../core/read-tags.js'
 import { getSchemaIndex } from '../core/schema.js'
 import { MAX_TAGS_PER_READ } from '../core/tags.js'
@@ -333,7 +334,8 @@ function preflight(payload: any, runtime: CacheRuntime, options: PayloadCacheOpt
 				`read.tagBudget is ${budget}, but one read carries at most ${MAX_TAG_BUDGET} document tags (${MAX_TAGS_PER_READ} tags in all); ${MAX_TAG_BUDGET} applies`,
 			)
 		}
-		if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'development' && !options.namespace) {
+		const vercelEnv = readEnv('VERCEL_ENV')
+		if (vercelEnv && vercelEnv !== 'development' && !options.namespace) {
 			// Hobby teams share one Runtime Cache across projects.
 			log.debug(
 				'running on Vercel without a namespace; set `namespace` if several projects share a Hobby team cache',

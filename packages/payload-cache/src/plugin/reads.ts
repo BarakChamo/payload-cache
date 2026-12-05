@@ -1,3 +1,4 @@
+import { isProduction } from '../core/env.js'
 import { stableStringify } from '../core/hash.js'
 import { infoOnce, warnOnce } from '../core/logger.js'
 /**
@@ -277,7 +278,7 @@ export class ReadCaching {
 		const message =
 			`${describe(event.op)} on ${route} ran outside "use cache", so it is not cached and the page renders on every request. ` +
 			`Move it into a "use cache" function or component to cache the page (see docs/caching-pages.md).`
-		if (process.env.NODE_ENV === 'production') {
+		if (isProduction()) {
 			log.debug(message)
 		} else {
 			infoOnce(log, `uncached:${route}:${event.slug}`, message)

@@ -298,6 +298,67 @@
 				"unicorn/prefer-top-level-await": "off",
 				"vitest/require-hook": "off"
 			}
+		},
+		// ---- payload-cache: repository-specific overrides ----
+		{
+			// Payload's draft status field is named `_status`; the rule otherwise bans touching it.
+			"files": ["**/*.{ts,tsx}"],
+			"rules": { "eslint/no-underscore-dangle": ["error", { "allow": ["_status"] }] }
+		},
+		{
+			// The e2e runner, its fixtures, package scripts and the examples' seed scripts are CLIs:
+			// they read their settings from the environment, write progress to stdout, use synchronous
+			// file APIs and top-level await, and exit with a status code.
+			"files": ["e2e/**", "**/scripts/**", "examples/*/src/seed.ts"],
+			"rules": {
+				"eslint/no-console": "off",
+				"node/no-process-env": "off",
+				"node/no-sync": "off",
+				"node/no-top-level-await": "off",
+				"unicorn/no-process-exit": "off",
+				"vitest/require-hook": "off"
+			}
+		},
+		{
+			// Test suites: one file per behaviour area, so length is not a design smell there. The
+			// package's own tests import its source by path (the restriction guards imports between
+			// workspaces), and they choose their database from PC_* environment variables.
+			"files": ["packages/payload-cache/test/**", "e2e/scenarios.ts"],
+			"rules": {
+				"eslint/max-lines": "off",
+				"eslint/no-restricted-imports": "off",
+				"node/no-process-env": "off"
+			}
+		},
+		{
+			// Hashing, constant-time comparison and the seeded test PRNG are bit arithmetic by nature.
+			"files": [
+				"packages/payload-cache/src/core/hash.ts",
+				"packages/payload-cache/src/transports/webhook.ts",
+				"packages/payload-cache/test/fixtures/content.ts"
+			],
+			"rules": { "eslint/no-bitwise": "off" }
+		},
+		{
+			// The library's single boundaries: env.ts is the only module that reads process.env, and
+			// the logger is the only module that writes to the console.
+			"files": ["packages/payload-cache/src/core/env.ts"],
+			"rules": { "node/no-process-env": "off" }
+		},
+		{
+			"files": ["packages/payload-cache/src/core/logger.ts"],
+			"rules": { "eslint/no-console": "off" }
+		},
+		{
+			// Examples read like Payload's templates: collections, globals and components use
+			// PascalCase file names, a page keeps its small components beside it so each file reads on
+			// its own, and configuration is read from the environment where it is used.
+			"files": ["examples/**"],
+			"rules": {
+				"node/no-process-env": "off",
+				"react/no-multi-comp": "off",
+				"unicorn/filename-case": "off"
+			}
 		}
 	]
 }
