@@ -55,3 +55,6 @@ examples/*/package-lock.json
 
 # Claude Code per-user settings
 .claude/settings.local.json
+
+# Claude Code agent worktrees
+.claude/worktrees/

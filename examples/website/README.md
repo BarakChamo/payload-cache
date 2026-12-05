@@ -7,19 +7,22 @@ show what changed.
 ## Run it
 
 ```sh
-# from the repository root: build and pack the library (the example installs the tarball)
-cd packages/payload-cache && npm run pack:local && cd -
+# from the repository root: install the workspace and build the library (the example links it)
+bun install
+bun run build
 
 cd examples/website
 cp .env.example .env          # SQLite by default
-npm install
-npm run seed                  # admin@example.com / password, 3 authors, 4 posts, 1 draft
-npm run build && npm start    # caching only behaves like production in `next build && next start`
+bun run seed                  # admin@example.com / password, 3 authors, 4 posts, 1 draft
+bun run build && bun run start  # caching only behaves like production in `next build && next start`
 ```
+
+Outside this repository, replace `"payload-cache": "workspace:*"` in `package.json` with the
+published version (`"payload-cache": "^0.2.0"`) and install with your package manager.
 
 Open <http://localhost:3000> and the admin at <http://localhost:3000/admin>.
 
-Postgres: set `DATABASE_URI=postgres://…` in `.env`. Run `npm run seed` against it once from your
+Postgres: set `DATABASE_URI=postgres://…` in `.env`. Run `bun run seed` against it once from your
 machine (outside production, Payload pushes the schema), then build. This is also how to deploy
 it to Vercel with Neon or Supabase; use migrations for a real project.
 
@@ -70,14 +73,16 @@ Try it:
 
 ## Deploy to Vercel
 
-1. Create a project and add a Postgres database from the Vercel Marketplace (e.g. Neon). The
+1. Copy the example out of this repository and depend on the published `payload-cache` (see
+   above), or deploy the repository with the project's root directory set to `examples/website`.
+2. Create a project and add a Postgres database from the Vercel Marketplace (e.g. Neon). The
    example reads its `DATABASE_URL`.
-2. Add `PAYLOAD_SECRET` (and, for the webhook fallback, `PAYLOAD_CACHE_SECRET`) as sensitive
+3. Add `PAYLOAD_SECRET` (and, for the webhook fallback, `PAYLOAD_CACHE_SECRET`) as sensitive
    environment variables.
-3. From your machine, seed the database once. A non-production `payload run` pushes the
+4. From your machine, seed the database once. A non-production `payload run` pushes the
    schema; use migrations for a real project:
-   `DATABASE_URI=<unpooled url> PAYLOAD_SECRET=… SEED_ADMIN_PASSWORD=<strong password> npm run seed`
-4. Deploy (`vercel deploy --prod`). Set the framework preset to Next.js if the project was
+   `DATABASE_URI=<unpooled url> PAYLOAD_SECRET=… SEED_ADMIN_PASSWORD=<strong password> bun run seed`
+5. Deploy (`vercel deploy --prod`). Set the framework preset to Next.js if the project was
    created before its code.
 
 To invalidate the deployed site from scripts and migrations, run them with

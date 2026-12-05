@@ -83,13 +83,20 @@ them. To check that a particular cached read would be refreshed, compute its tag
 
 ## Running this repository's tests
 
+From the repository root, after `bun install`:
+
 ```bash
-cd packages/payload-cache
-npm run test:unit
-PC_DB=sqlite npm run test:integration
-PC_DB=postgres PC_POSTGRES_URL=postgres://… npm run test:integration
-PC_DB=mongo PC_MONGO_URL=mongodb://…?replicaSet=rs0 npm run test:integration
-PC_ORACLE_ITERATIONS=500 PC_ORACLE_SEED=42 PC_DB=sqlite npx vitest run test/integration/oracle.test.ts
+bun run check:tests:unit
+PC_DB=sqlite bun run check:tests:integration
+PC_DB=postgres PC_POSTGRES_URL=postgres://… bun run check:tests:integration
+PC_DB=mongo PC_MONGO_URL=mongodb://…?replicaSet=rs0 bun run check:tests:integration
+bun run check:tests:e2e         # see e2e/README.md
+
+# one suite, from packages/payload-cache
+PC_ORACLE_ITERATIONS=500 PC_ORACLE_SEED=42 PC_DB=sqlite bunx vitest run test/integration/oracle.test.ts
+
+# the same integration suite against Payload 4, from compat/payload4
+bun install && bunx vitest run
 ```
 
 MongoDB needs a replica set, which transactions require.

@@ -232,14 +232,29 @@ examples also passed the end-to-end suite on Vercel. Details are in [`e2e/`](e2e
 
 ## Development
 
+The repository is a [bun](https://bun.sh) workspace (bun 1.4.5, Node.js 22.18+): the package in
+`packages/payload-cache`, the two examples and the end-to-end runner. `compat/payload4` installs
+separately and runs the same source and tests against Payload 4.
+
 ```bash
-cd packages/payload-cache
-npm install
-npm run typecheck && npm run test:unit
-PC_DB=sqlite npm run test:integration          # also postgres, mongo
-node ../../e2e/run.ts --matrix                 # end-to-end; Docker for Postgres and MongoDB
+bun run setup                     # install, and turn on the pre-commit hook
+bun run check                     # build, format, lint, Markdown, knip, types, unit tests (applies fixes)
+bun run check:tests:integration   # PC_DB=sqlite by default; also postgres, mongo
+bun run check:tests:e2e --matrix  # end-to-end; Docker for Postgres and MongoDB
 ```
 
+| Check                                  | Tool                                                           | Command                                                                 |
+| -------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Formatting                             | [oxfmt](https://oxc.rs) (`.oxfmtrc.json`)                      | `bun run check:format`                                                  |
+| Lint, type-aware                       | [oxlint](https://oxc.rs) (`.oxlintrc.json`)                    | `bun run check:lint`                                                    |
+| Markdown                               | [rumdl](https://github.com/rvben/rumdl) (`.config/rumdl.toml`) | `bun run check:docs`                                                    |
+| Unused files, exports and dependencies | [knip](https://knip.dev) (`.config/knip.jsonc`)                | `bun run check:knip`                                                    |
+| Types: package, e2e runner, examples   | TypeScript                                                     | `bun run check:types`                                                   |
+| Types against Payload 4                | TypeScript                                                     | `bun run check:types:compat` (after `bun install` in `compat/payload4`) |
+| Unit, integration, end-to-end tests    | Vitest, `e2e/run.ts`                                           | `bun run check:tests:unit`, `:integration`, `:e2e`                      |
+| Dependency audit                       | `bun audit`                                                    | `bun run check:dependencies`                                            |
+
+CI runs all of them on every pull request. The pre-commit hook runs formatting, lint and Markdown.
 See [Testing and debugging](docs/testing-and-debugging.md#running-this-repositorys-tests) for
 database setup.
 

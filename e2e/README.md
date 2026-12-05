@@ -1,17 +1,18 @@
 # End-to-end tests (real `next build && next start`)
 
 ```sh
-node e2e/run.ts                 # website example, Payload 3.94.2, SQLite
-node e2e/run.ts --matrix        # website x {Payload 3, Payload 4 beta} x {SQLite, Postgres, MongoDB}
-                                # + without-cache-components x Payload 3 x {SQLite, Postgres, MongoDB}
+bun run check:tests:e2e            # website example, Payload 3.94.2, SQLite (node e2e/run.ts)
+bun run check:tests:e2e --matrix   # website x {Payload 3, Payload 4 beta} x {SQLite, Postgres, MongoDB}
+                                   # + without-cache-components x Payload 3 x {SQLite, Postgres, MongoDB}
 ```
 
 CI runs each matrix combination as its own job (`e2e` in `.github/workflows/ci.yml`) and uploads
 `e2e/.work/results/` and the server logs as artifacts.
 
-Requirements: Node 22.18+ (runs the TypeScript files directly), npm, Docker container `pc-postgres`
-for Postgres runs (`postgres://postgres:postgres@localhost:54329`, override with `E2E_POSTGRES_URL`
-/ `E2E_POSTGRES_CONTAINER`), and `pc-mongo` for MongoDB runs, a single-node replica set
+Requirements: Node 22.18+ (runs the TypeScript files directly), bun for the repository and npm for
+the example copies, Docker container `pc-postgres` for Postgres runs
+(`postgres://postgres:postgres@localhost:54329`, override with `E2E_POSTGRES_URL` /
+`E2E_POSTGRES_CONTAINER`), and `pc-mongo` for MongoDB runs, a single-node replica set
 (`mongodb://localhost:27029`, replica set `rs0`; override with `E2E_MONGO_URL` /
 `E2E_MONGO_CONTAINER`). Start it like CI does:
 `docker run -d --name pc-mongo -p 27029:27017 mongo:8 --replSet rs0 --bind_ip_all`, then

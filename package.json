@@ -9,14 +9,14 @@
 	],
 	"type": "module",
 	"scripts": {
-		"setup": "bun install --frozen-lockfile && bun run setup:hooks",
+		"setup": "bun install --frozen-lockfile && bun run setup:hooks && bun run setup:git",
 		"setup:hooks": "git config core.hooksPath .config/githooks",
-		"check": "oxfmt . && oxlint --fix . && rumdl check --fix . && bun run check:knip && bun run check:types && bun run check:tests:unit",
+		"check": "bun run build && oxfmt . && oxlint --fix . && rumdl check --fix . && bun run check:knip && bun run check:types && bun run check:tests:unit",
 		"check:format": "oxfmt --check .",
 		"check:lint": "oxlint .",
 		"check:docs": "rumdl check .",
 		"check:knip": "knip -c .config/knip.jsonc",
-		"check:types": "bun run --cwd packages/payload-cache typecheck && tsc -p e2e/tsconfig.json",
+		"check:types": "bun run --cwd packages/payload-cache typecheck && tsc -p e2e/tsconfig.json && bun run --cwd examples/website typecheck && bun run --cwd examples/without-cache-components typecheck",
 		"check:types:compat": "tsc -p compat/payload4/tsconfig.json",
 		"check:tests": "bun run check:tests:unit && bun run check:tests:integration",
 		"check:tests:unit": "bun run --cwd packages/payload-cache test:unit",
@@ -26,7 +26,8 @@
 		"build": "bun run --cwd packages/payload-cache build",
 		"pack:local": "bun run --cwd packages/payload-cache pack:local",
 		"release": "cd packages/payload-cache && npm publish --access public",
-		"release:dry": "cd packages/payload-cache && npm publish --access public --dry-run"
+		"release:dry": "cd packages/payload-cache && npm publish --access public --dry-run",
+		"setup:git": "git config blame.ignoreRevsFile .git-blame-ignore-revs"
 	},
 	"devDependencies": {
 		"@types/node": "26.6.11",
@@ -36,6 +37,10 @@
 		"oxlint-tsgolint": "7.0.2007",
 		"rumdl": "0.3.4",
 		"typescript": "7.0.2"
+	},
+	"overrides": {
+		"dompurify": "3.5.1",
+		"mongoose@8": "8.24.12"
 	},
 	"devEngines": {
 		"packageManager": {

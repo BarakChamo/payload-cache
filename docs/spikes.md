@@ -5,7 +5,9 @@ Date: 2026-12-03. Next.js 16.5.0 (Turbopack builds), React 19.3.1, `@vercel/func
 `pc-spike-main` and `pc-spike-durable`, production deployments, function region `iad1`. All requests
 went through the `hnd1` (Tokyo) edge. Both projects have since been deleted.
 
-Source and raw outputs are in [`spikes/`](../spikes):
+The spike source and raw outputs were removed from the repository after the plugin shipped. They
+remain in its history, under
+[`spikes/` at commit d45e0a7](https://github.com/BarakChamo/payload-cache/tree/d45e0a7/spikes):
 
 | Path                                             | What                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------- |

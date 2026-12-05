@@ -13,13 +13,14 @@ plus `'use cache'` directives.
 ## Run it
 
 ```sh
-cd packages/payload-cache && npm run pack:local && cd -   # from the repository root
+bun install && bun run build   # from the repository root: the workspace and the library
 cd examples/without-cache-components
 cp .env.example .env
-npm install
-npm run seed
-npm run build && npm start
+bun run seed
+bun run build && bun run start
 ```
+
+Outside this repository, depend on the published `payload-cache` instead of `workspace:*`.
 
 ## What to look at
 

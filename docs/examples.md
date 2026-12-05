@@ -20,15 +20,19 @@ and some `"use cache"` directives.
 ## Run one
 
 ```bash
-# from the repository root: build and pack the library (the examples install the tarball)
-cd packages/payload-cache && npm run pack:local && cd -
+# from the repository root: install the workspace and build the library (the examples link it)
+bun install
+bun run build
 
 cd examples/website           # or examples/without-cache-components
 cp .env.example .env          # SQLite by default
-npm install
-npm run seed                  # admin@example.com / password
-npm run build && npm start    # caching only behaves like production after a build
+bun run seed                  # admin@example.com / password
+bun run build && bun run start  # caching only behaves like production after a build
 ```
+
+The examples depend on `payload-cache` as `workspace:*`. In a copy outside this repository, depend
+on the published version instead. The end-to-end suite installs the packed tarball, exactly as
+users do.
 
 Open <http://localhost:3000>, and the admin at `/admin`.
 

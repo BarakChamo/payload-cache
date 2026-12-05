@@ -1,0 +1,5 @@
+# Formatting-only commits, skipped by `git blame` (GitHub reads this file; locally run
+# `git config blame.ignoreRevsFile .git-blame-ignore-revs`).
+
+# style: format with oxfmt and wrap markdown at 100 columns with rumdl
+d96288c7a97adeb4eec2f636263eba17c0334f13

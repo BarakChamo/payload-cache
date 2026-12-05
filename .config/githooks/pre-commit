@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fast, local and offline: formatting, lint and Markdown. Turn it on with `bun run setup:hooks`.
+# `bun run check` applies the fixes; CI runs the same checks and more.
+set -e
+bun run --silent check:format
+bun run --silent check:lint
+bun run --silent check:docs
