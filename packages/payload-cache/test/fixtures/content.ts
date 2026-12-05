@@ -1,10 +1,17 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Payload } from 'payload'
 
+/** @description Returns the value, or throws when it is missing (for indexes known to be in range). */
+export function defined<T>(value: T | undefined, what = 'value'): T {
+	if (value === undefined) {
+		throw new Error(`Expected ${what} to be defined`)
+	}
+	return value
+}
+
 /** @description Deterministic PRNG (mulberry32). */
-export function rng(seed: number) {
-	let a = seed >>> 0
-	const next = () => {
+export function rng(seedValue: number) {
+	let a = seedValue >>> 0
+	const nextFloat = () => {
 		a = (a + 0x6d_2b_79_f5) >>> 0
 		let t = a
 		t = Math.imul(t ^ (t >>> 15), t | 1)
@@ -12,15 +19,18 @@ export function rng(seed: number) {
 		return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
 	}
 	return {
-		bool: (p = 0.5) => next() < p,
-		int: (min: number, max: number) => Math.floor(next() * (max - min + 1)) + min,
-		next,
-		pick: <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!,
+		bool: (p = 0.5) => nextFloat() < p,
+		int: (min: number, max: number) => Math.floor(nextFloat() * (max - min + 1)) + min,
+		next: nextFloat,
+		pick: <T>(list: readonly T[]): T =>
+			defined(list[Math.floor(nextFloat() * list.length)], 'list item'),
 		sample: <T>(list: readonly T[], n: number): T[] => {
 			const copy = [...list]
 			const out: T[] = []
 			while (copy.length > 0 && out.length < n) {
-				out.push(copy.splice(Math.floor(next() * copy.length), 1)[0]!)
+				const index = Math.floor(nextFloat() * copy.length)
+				const [item] = copy.splice(index, 1)
+				out.push(defined(item, 'sampled item'))
 			}
 			return out
 		},
@@ -102,10 +112,57 @@ export async function createMedia(payload: Payload, alt: string, track = false) 
 		file: {
 			data,
 			mimetype: 'text/plain',
-			name: `${alt.replaceAll(/\W/g, '-')}-${Date.now()}.txt`,
+			name: `${alt.replaceAll(/\W/gu, '-')}-${Date.now()}.txt`,
 			size: data.length,
 		},
 	})
+}
+
+type Id = number | string
+
+/**
+ * @description The lexical body of the i-th seeded post; links to the previous post when there is
+ * one.
+ */
+function postContent(i: number, slug: string, related: Id | undefined, media: Id[]) {
+	const hasRelated = related !== undefined
+	return lexical.root(
+		lexical.paragraph(`Body of ${slug}`, ...(hasRelated ? [lexical.link('posts', related)] : [])),
+		...(i % 2 === 0 ? [lexical.upload('media', defined(media[i % media.length], 'media'))] : []),
+		...(hasRelated && i % 3 === 0 ? [lexical.relationship('posts', related)] : []),
+		...(hasRelated && i % 3 === 1
+			? [
+					lexical.block({
+						blockName: '',
+						blockType: 'callout',
+						id: `cb${i}`,
+						relatedPost: related,
+						text: 'see also',
+					}),
+				]
+			: []),
+	)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null
+}
+
+/**
+ * @description Rows of an array field (e.g. a global's `nav`), each with `patch(row, index)` merged in.
+ * Anything that is not an array of objects yields no rows.
+ */
+export function patchRows(
+	value: unknown,
+	patch: (row: Record<string, unknown>, index: number) => Record<string, unknown>,
+): Record<string, unknown>[] {
+	const rows: Record<string, unknown>[] = []
+	for (const row of Array.isArray(value) ? value : []) {
+		if (isRecord(row)) {
+			rows.push({ ...row, ...patch(row, rows.length) })
+		}
+	}
+	return rows
 }
 
 /** @description Seed a small but structurally complete content graph. Writes are not tracked. */
@@ -118,14 +175,15 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 	) =>
 		payload.create({
 			overrideAccess: true,
-			collection: collection as any,
+			collection,
 			context: SKIP,
 			data,
 			...extra,
 		})
 
 	for (const alt of ['one', 'two', 'three']) {
-		out.media.push((await createMedia(payload, alt)).id)
+		const media = await createMedia(payload, alt)
+		out.media.push(media.id)
 	}
 
 	for (const [i, name] of ['Ada', 'Grace', 'Linus'].entries()) {
@@ -147,7 +205,7 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 			data: { title: `${slug} fr` },
 			id: c.id,
 			locale: 'fr',
-		} as any)
+		})
 		if (i === 0) {
 			await payload.update({
 				overrideAccess: true,
@@ -156,7 +214,7 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 				data: { title: `${slug} de` },
 				id: c.id,
 				locale: 'de',
-			} as any)
+			})
 		}
 		out.categories.push(c.id)
 	}
@@ -164,32 +222,14 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 	const slugs = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf']
 	for (const [i, slug] of slugs.entries()) {
 		const published = i !== 5
-		const related = out.posts.length > 0 ? out.posts.at(-1) : undefined
+		const related = out.posts.at(-1)
 		const doc = await create(
 			'posts',
 			{
 				_status: published ? 'published' : 'draft',
 				author: out.authors[i % out.authors.length],
 				categories: r.sample(out.categories, r.int(0, 2)),
-				content: lexical.root(
-					lexical.paragraph(
-						`Body of ${slug}`,
-						...(related ? [lexical.link('posts', related)] : []),
-					),
-					...(i % 2 === 0 ? [lexical.upload('media', out.media[i % out.media.length]!)] : []),
-					...(related && i % 3 === 0 ? [lexical.relationship('posts', related)] : []),
-					...(related && i % 3 === 1
-						? [
-								lexical.block({
-									blockName: '',
-									blockType: 'callout',
-									id: `cb${i}`,
-									relatedPost: related,
-									text: 'see also',
-								}),
-							]
-						: []),
-				),
+				content: postContent(i, slug, related, out.media),
 				featured: i % 3 === 0,
 				layout: [
 					{
@@ -197,7 +237,7 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 						heading: `Hero ${slug}`,
 						image: out.media[(i + 1) % out.media.length],
 					},
-					...(related ? [{ blockType: 'related', posts: [related] }] : []),
+					...(related === undefined ? [] : [{ blockType: 'related', posts: [related] }]),
 				],
 				meta: { image: out.media[i % out.media.length], title: `Meta ${slug}` },
 				publishedAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(),
@@ -218,7 +258,7 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 				data: { title: `Titre ${slug}` },
 				id: doc.id,
 				locale: 'fr',
-			} as any)
+			})
 		}
 		out.posts.push(doc.id)
 		out.slugs.push(slug)
@@ -254,18 +294,18 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 		locale: 'en',
 		slug: 'header',
 	})
-	const header: any = await payload.findGlobal({
+	const header = await payload.findGlobal({
 		overrideAccess: true,
 		depth: 0,
 		locale: 'en',
 		slug: 'header',
 	})
+	const labels = ['Accueil', 'À propos']
+	const nav = patchRows(header.nav, (_row, i) => ({ label: labels[i] }))
 	await payload.updateGlobal({
 		overrideAccess: true,
 		context: SKIP,
-		data: {
-			nav: header.nav.map((row: any, i: number) => ({ ...row, label: ['Accueil', 'À propos'][i] })),
-		},
+		data: { nav },
 		locale: 'fr',
 		slug: 'header',
 	})
