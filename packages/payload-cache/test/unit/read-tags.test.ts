@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, test } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import type { ReadTagContext } from '../../src/core/read-tags.js'
 import { computeReadTags, preReadTags, queryTags } from '../../src/core/read-tags.js'
@@ -6,6 +6,7 @@ import { getSchemaIndex } from '../../src/core/schema.js'
 import { createTagger } from '../../src/core/tags.js'
 import { normalizeValue } from '../../src/core/values.js'
 import { makeConfig } from '../fixtures/config.js'
+import { must } from './helpers.js'
 
 const t = createTagger()
 let ctx: ReadTagContext
@@ -30,7 +31,7 @@ describe('queryTags', () => {
 			{ and: [{ author: { equals: 3 } }, { categories: { in: [1, '2'] } }] },
 			[],
 		)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.value('posts', 'author', '3'),
 				t.value('posts', 'categories', '1'),
@@ -41,7 +42,7 @@ describe('queryTags', () => {
 	})
 
 	it('numbers and numeric strings normalize alike', () => {
-		expect(queryTags(ctx, 'posts', { author: { equals: 3 } }, [])).toEqual(
+		expect(queryTags(ctx, 'posts', { author: { equals: 3 } }, [])).toStrictEqual(
 			queryTags(ctx, 'posts', { author: { equals: '3' } }, []),
 		)
 	})
@@ -60,7 +61,9 @@ describe('queryTags', () => {
 
 	it('other operators fall back to membership + field tags', () => {
 		const tags = queryTags(ctx, 'posts', { views: { greater_than: 3 } }, [])
-		expect(tags).toEqual(expect.arrayContaining([t.membership('posts'), t.field('posts', 'views')]))
+		expect(tags).toStrictEqual(
+			expect.arrayContaining([t.membership('posts'), t.field('posts', 'views')]),
+		)
 	})
 
 	it('`or` with several branches is not equality-only; single-branch `or` is', () => {
@@ -70,14 +73,16 @@ describe('queryTags', () => {
 			{ or: [{ slug: { equals: 'a' } }, { slug: { equals: 'b' } }] },
 			[],
 		)
-		expect(multi).toEqual(expect.arrayContaining([t.membership('posts'), t.field('posts', 'slug')]))
+		expect(multi).toStrictEqual(
+			expect.arrayContaining([t.membership('posts'), t.field('posts', 'slug')]),
+		)
 		const single = queryTags(ctx, 'posts', { or: [{ slug: { equals: 'a' } }] }, [])
-		expect(single).toEqual([t.value('posts', 'slug', 'a')])
+		expect(single).toStrictEqual([t.value('posts', 'slug', 'a')])
 	})
 
 	it('relationship traversal tags both collections', () => {
 		const tags = queryTags(ctx, 'posts', { 'author.slug': { equals: 'ada' } }, [])
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.membership('posts'),
 				t.field('posts', 'author'),
@@ -89,7 +94,7 @@ describe('queryTags', () => {
 
 	it('empty where is a list query; default sort from the collection', () => {
 		const tags = queryTags(ctx, 'posts', undefined, undefined)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([t.membership('posts'), t.field('posts', 'publishedAt')]),
 		)
 	})
@@ -145,21 +150,29 @@ describe('computeReadTags', () => {
 			meta: { image: { id: 14 } },
 		}
 		const { tags } = computeReadTags(ctx, { collection: 'posts', id: 1, kind: 'findByID' }, result)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.all(),
 				t.doc('posts', 1, 'en'),
-				t.doc('authors', 2), // Authors are not localized: no locale suffix
-				t.existence('media', 7), // Avatar left unpopulated
+				// Authors are not localized: no locale suffix
+				t.doc('authors', 2),
+				// Avatar left unpopulated
+				t.existence('media', 7),
 				t.doc('categories', 5, 'en'),
 				t.existence('categories', 6),
-				t.doc('posts', 9, 'en'), // Lexical relationship node
-				t.existence('media', 11), // Lexical upload node, unpopulated
-				t.doc('pages', 3), // Lexical link
-				t.doc('posts', 12, 'en'), // Lexical block field
-				t.doc('media', 8), // Blocks field upload
+				// Lexical relationship node
+				t.doc('posts', 9, 'en'),
+				// Lexical upload node, unpopulated
+				t.existence('media', 11),
+				// Lexical link
+				t.doc('pages', 3),
+				// Lexical block field
+				t.doc('posts', 12, 'en'),
+				// Blocks field upload
+				t.doc('media', 8),
 				t.doc('posts', 13, 'en'),
-				t.doc('media', 14), // Group field
+				// Group field
+				t.doc('media', 14),
 				t.scope('posts'),
 				t.scope('media'),
 			]),
@@ -177,7 +190,7 @@ describe('computeReadTags', () => {
 			{ collection: 'authors', id: 4, kind: 'findByID' },
 			result,
 		)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.value('posts', 'author', '4'),
 				t.doc('posts', 21, 'en'),
@@ -196,7 +209,7 @@ describe('computeReadTags', () => {
 			linked: { relationTo: 'categories', value: { id: 3 } },
 		}
 		const { tags } = computeReadTags(ctx, { collection: 'pages', id: 1, kind: 'findByID' }, result)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.doc('authors', 1),
 				t.existence('posts', 2),
@@ -212,7 +225,7 @@ describe('computeReadTags', () => {
 			{ collection: 'posts', kind: 'find', where: { featured: { equals: true } } },
 			result,
 		)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.value('posts', 'featured', 'true'),
 				t.doc('posts', 1, 'en'),
@@ -224,7 +237,7 @@ describe('computeReadTags', () => {
 	it('globals', () => {
 		const result = { nav: [{ label: 'Home', page: { id: 1, parent: 2, title: 'Home' } }] }
 		const { tags } = computeReadTags(ctx, { kind: 'findGlobal', slug: 'header' }, result)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.global('header', 'en'),
 				t.doc('pages', 1),
@@ -236,7 +249,8 @@ describe('computeReadTags', () => {
 			{ kind: 'findGlobal', slug: 'settings' },
 			{ featuredPost: 3 },
 		)
-		expect(settings.tags).toContain(t.global('settings')) // Not localized
+		// Not localized
+		expect(settings.tags).toContain(t.global('settings'))
 	})
 
 	it('collapses over-budget collections into collection tags', () => {
@@ -248,7 +262,7 @@ describe('computeReadTags', () => {
 		)
 		expect(collapsed.length).toBeGreaterThan(0)
 		expect(tags.length).toBeLessThanOrEqual(128)
-		expect(tags).toContain(t.collection(collapsed[0]!))
+		expect(tags).toContain(t.collection(must(collapsed[0], 'a collapsed collection')))
 	})
 
 	it('never exceeds 128 tags', () => {
@@ -267,7 +281,7 @@ describe('computeReadTags', () => {
 			{ docs },
 		)
 		expect(tags.length).toBeLessThanOrEqual(128)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.collection('posts'),
 				t.collection('authors'),
@@ -280,15 +294,19 @@ describe('computeReadTags', () => {
 describe('preReadTags (unstable_cache backend)', () => {
 	it('tags reachable collections at the requested depth', () => {
 		const depth0 = preReadTags(ctx, { collection: 'authors', id: 1, kind: 'findByID' }, 0)
-		expect(depth0).toEqual(expect.arrayContaining([t.doc('authors', 1), t.scope('authors')]))
+		expect(depth0).toStrictEqual(expect.arrayContaining([t.doc('authors', 1), t.scope('authors')]))
 		expect(depth0).not.toContain(t.collection('media'))
 		const depth1 = preReadTags(ctx, { collection: 'authors', id: 1, kind: 'findByID' }, 1)
-		expect(depth1).toEqual(expect.arrayContaining([t.collection('media'), t.collection('posts')]))
+		expect(depth1).toStrictEqual(
+			expect.arrayContaining([t.collection('media'), t.collection('posts')]),
+		)
 		const list = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 0)
-		expect(list).toEqual(expect.arrayContaining([t.collection('posts'), t.membership('posts')]))
+		expect(list).toStrictEqual(
+			expect.arrayContaining([t.collection('posts'), t.membership('posts')]),
+		)
 	})
 
-	test('join fields depend on their collection even at depth 0 (they return IDs)', () => {
+	it('join fields depend on their collection even at depth 0 (they return IDs)', () => {
 		// Authors has a join to posts: unpublishing a post changes every author list.
 		expect(preReadTags(ctx, { collection: 'authors', kind: 'find' }, 0)).toContain(
 			t.collection('posts'),
@@ -297,14 +315,16 @@ describe('preReadTags (unstable_cache backend)', () => {
 
 	it('every covered collection gets its existence tag (permanent deletes of trashed documents)', () => {
 		const tags = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 1)
-		expect(tags).toEqual(expect.arrayContaining([t.existence('posts'), t.existence('authors')]))
+		expect(tags).toStrictEqual(
+			expect.arrayContaining([t.existence('posts'), t.existence('authors')]),
+		)
 	})
 
 	it('too many tags collapse to collection tags instead of being cut off', () => {
 		const where = { or: Array.from({ length: 80 }, (_, i) => ({ slug: { equals: `s${i}` } })) }
 		const tags = preReadTags(ctx, { collection: 'posts', kind: 'find', where }, 1)
 		expect(tags.length).toBeLessThanOrEqual(64)
-		expect(tags).toEqual(
+		expect(tags).toStrictEqual(
 			expect.arrayContaining([
 				t.all(),
 				t.collection('posts'),

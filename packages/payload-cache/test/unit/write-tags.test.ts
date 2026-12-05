@@ -6,6 +6,7 @@ import { createTagger } from '../../src/core/tags.js'
 import type { WriteTagContext } from '../../src/core/write-tags.js'
 import { computeWriteTags, visibilityOf } from '../../src/core/write-tags.js'
 import { makeConfig } from '../fixtures/config.js'
+import { must } from './helpers.js'
 
 const t = createTagger()
 let index: SchemaIndex
@@ -32,18 +33,20 @@ const post = (over: Record<string, unknown> = {}) => ({
 	...over,
 })
 
-const run = (before: unknown, after: unknown, slug = 'posts', id: number | string = 10) =>
-	computeWriteTags(ctx, {
-		after: after as never,
-		before: before as never,
-		entity: index.collections.get(slug) ?? index.globals.get(slug)!,
-		id,
-	})
+const entityOf = (slug: string) =>
+	must(index.collections.get(slug) ?? index.globals.get(slug), `entity ${slug}`)
+
+const run = (
+	before: null | object,
+	after: null | object,
+	slug = 'posts',
+	id: number | string = 10,
+) => computeWriteTags(ctx, { after, before, entity: entityOf(slug), id })
 
 describe('computeWriteTags', () => {
 	it('scalar edit: doc, field and old/new value tags, soft', () => {
 		const r = run(post(), post({ views: 2 }))
-		expect([...r.soft]).toEqual(
+		expect([...r.soft]).toStrictEqual(
 			expect.arrayContaining([
 				t.doc('posts', 10),
 				t.field('posts', 'views'),
@@ -59,7 +62,7 @@ describe('computeWriteTags', () => {
 
 	it('localized edit only reaches the edited locale and its fallback dependents', () => {
 		const r = run(post(), post({ title: { de: null, en: 'Hello', fr: 'Salut' } }))
-		expect([...r.soft]).toEqual(
+		expect([...r.soft]).toStrictEqual(
 			expect.arrayContaining([
 				t.field('posts', 'title', 'fr'),
 				t.field('posts', 'title', 'de'),
@@ -69,8 +72,9 @@ describe('computeWriteTags', () => {
 		)
 		expect(r.soft.has(t.field('posts', 'title', 'en'))).toBe(false)
 		expect(r.soft.has(t.doc('posts', 10, 'en'))).toBe(false)
-		expect(r.soft.has(t.doc('posts', 10))).toBe(true) // 'all' readers
-		expect(r.event?.locales.sort()).toEqual(['de', 'fr'])
+		// 'all' readers
+		expect(r.soft.has(t.doc('posts', 10))).toBe(true)
+		expect(r.event?.locales.toSorted()).toStrictEqual(['de', 'fr'])
 	})
 
 	it('editing the default locale reaches every locale that falls back to it', () => {
@@ -113,7 +117,7 @@ describe('computeWriteTags', () => {
 
 	it('publishing: membership, existence and every value, no field tags', () => {
 		const r = run(post({ _status: 'draft' }), post())
-		expect([...r.soft]).toEqual(
+		expect([...r.soft]).toStrictEqual(
 			expect.arrayContaining([
 				t.membership('posts'),
 				t.existence('posts', 10),
@@ -150,7 +154,7 @@ describe('computeWriteTags', () => {
 		expect(r.hard.has(t.doc('posts', 10))).toBe(true)
 		expect(r.event?.kind).toBe('delete')
 		const hidden = run(post({ _status: 'draft' }), null)
-		expect([...hidden.soft]).toEqual([t.existence('posts', 10), t.existence('posts')])
+		expect([...hidden.soft]).toStrictEqual([t.existence('posts', 10), t.existence('posts')])
 	})
 
 	it('trash and restore', () => {
@@ -177,7 +181,7 @@ describe('computeWriteTags', () => {
 			{ nav: [{ id: 'a', label: { en: 'Home', fr: 'Maison', de: null }, page: 1 }] },
 			'header',
 		)
-		expect([...r.soft]).toEqual(
+		expect([...r.soft]).toStrictEqual(
 			expect.arrayContaining([
 				t.global('header'),
 				t.global('header', 'fr'),
@@ -185,16 +189,16 @@ describe('computeWriteTags', () => {
 			]),
 		)
 		expect(r.soft.has(t.global('header', 'en'))).toBe(false)
-		expect([...r.soft].some((x) => x.startsWith('pc:m:') || x.startsWith('pc:f:'))).toBe(false)
+		expect([...r.soft].some((x) => /^pc:[mf]:/u.test(x))).toBe(false)
 	})
 
 	it('localeTags: false emits only locale-neutral tags', () => {
 		const r = computeWriteTags(
 			{ ...ctx, localeTags: false },
 			{
-				after: post({ views: 5 }) as never,
-				before: post() as never,
-				entity: index.collections.get('posts')!,
+				after: post({ views: 5 }),
+				before: post(),
+				entity: entityOf('posts'),
 				id: 10,
 			},
 		)
@@ -204,8 +208,8 @@ describe('computeWriteTags', () => {
 
 describe('visibilityOf', () => {
 	it('collections without drafts are always visible', () => {
-		expect(visibilityOf(index.collections.get('authors')!, { id: 1 }, index)).toEqual({ all: true })
-		expect(visibilityOf(index.collections.get('authors')!, null, index)).toEqual({
+		expect(visibilityOf(entityOf('authors'), { id: 1 }, index)).toStrictEqual({ all: true })
+		expect(visibilityOf(entityOf('authors'), null, index)).toStrictEqual({
 			all: false,
 			locales: new Set(),
 		})

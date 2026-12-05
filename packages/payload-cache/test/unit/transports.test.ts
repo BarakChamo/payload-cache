@@ -1,9 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { InvalidationBatch, TransportContext } from '../../src/core/types.js'
 import { createRevalidateRoute } from '../../src/next/route.js'
 import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
+import { field } from '../../src/plugin/guards.js'
 import { combineTransports } from '../../src/transports/combine.js'
 import { memoryTransport } from '../../src/transports/memory.js'
 import {
@@ -19,14 +19,23 @@ import {
 	webhookTransport,
 } from '../../src/transports/webhook.js'
 import { vercelTransport } from '../../src/vercel/index.js'
+import { fakeReq, must } from './helpers.js'
 
 const revalidated: [string, unknown][] = []
 vi.mock('next/cache.js', () => ({
-	revalidateTag: (tag: string, profile: unknown) => revalidated.push([tag, profile]),
+	revalidateTag: (tag: string, profile: unknown) => {
+		revalidated.push([tag, profile])
+	},
 }))
 
+type LogFn = (msg: string, extra?: Record<string, unknown>) => void
 const ctx: TransportContext = {
-	log: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
+	log: {
+		debug: vi.fn<LogFn>(),
+		error: vi.fn<LogFn>(),
+		info: vi.fn<LogFn>(),
+		warn: vi.fn<LogFn>(),
+	},
 	payload: {},
 	profiles: { hard: { expire: 0 }, soft: 'max' },
 }
@@ -38,9 +47,41 @@ const batch = (over: Partial<InvalidationBatch> = {}): InvalidationBatch => ({
 	...over,
 })
 
+/** @description A `revalidateTag` that records every call. */
+const record = (calls: [string, unknown][]) => (tag: string, profile: unknown) => {
+	calls.push([tag, profile])
+}
+
+/** @description The URL a `fetch` call was made with. */
+const urlOf = (input: Parameters<typeof fetch>[0]): string =>
+	input instanceof Request ? input.url : String(input)
+
+/** @description The last path segment of a URL, without its query string. */
+const lastSegment = (url: string): string => url.split('?')[0]?.split('/').pop() ?? ''
+
+/** @description The JSON a `fetch` call was sent, parsed. */
+const sentJson = (init: RequestInit | undefined): unknown => {
+	const body = init?.body
+	return JSON.parse(typeof body === 'string' ? body : '{}')
+}
+
+/** @description Throw for one specific tag, as Next.js does outside a Server Action. */
+const rejectTag = (tag: string, rejected: string): void => {
+	if (tag === rejected) {
+		throw new Error('not in a server action')
+	}
+}
+
 /** @description Captures `after()` tasks so tests can run them. */
 const afterTasks: (() => Promise<void> | void)[] = []
-const fakeAfter = { after: (task: () => Promise<void> | void) => void afterTasks.push(task) }
+const fakeAfter = {
+	after: (task: () => Promise<void> | void) => {
+		afterTasks.push(task)
+	},
+}
+
+/** @description Run the first captured `after()` task. */
+const runFirstAfterTask = async () => must(afterTasks[0], 'an after() task')()
 
 afterEach(() => {
 	__setNextCacheModule(undefined)
@@ -55,16 +96,16 @@ describe('nextTransport', () => {
 		// fresh (Next.js stamps ISR entries when they are stored); the repeat expires it.
 		__setNextServerModule(fakeAfter)
 		const calls: [string, unknown][] = []
-		__setNextCacheModule({ revalidateTag: (tag, profile) => void calls.push([tag, profile]) })
-		await expect(nextTransport({ raceWindowMs: 5 }).send(batch(), ctx)).resolves.toEqual({
+		__setNextCacheModule({ revalidateTag: record(calls) })
+		await expect(nextTransport({ raceWindowMs: 5 }).send(batch(), ctx)).resolves.toStrictEqual({
 			ok: true,
 		})
 		expect(calls).toHaveLength(3)
 		expect(afterTasks).toHaveLength(1)
 		const started = Date.now()
-		await afterTasks[0]!()
+		await runFirstAfterTask()
 		expect(Date.now() - started).toBeGreaterThanOrEqual(4)
-		expect(calls).toEqual([
+		expect(calls).toStrictEqual([
 			['pc:d:posts:1', { expire: 0 }],
 			['pc:f:posts:title', 'max'],
 			['pc:m:posts', 'max'],
@@ -78,13 +119,13 @@ describe('nextTransport', () => {
 		__setNextServerModule(fakeAfter)
 		const calls: [string, unknown][] = []
 		__setNextCacheModule({
-			revalidateTag: (tag, profile) => void calls.push([tag, profile]),
+			revalidateTag: record(calls),
 			updateTag: () => {},
 		})
 		await nextTransport({ raceWindowMs: 1 }).send(batch({ immediate: true }), ctx)
-		expect(calls).toEqual([])
-		await afterTasks[0]!()
-		expect(calls.map(([, p]) => p)).toEqual([{ expire: 0 }, { expire: 0 }, { expire: 0 }])
+		expect(calls).toStrictEqual([])
+		await runFirstAfterTask()
+		expect(calls.map(([, p]) => p)).toStrictEqual([{ expire: 0 }, { expire: 0 }, { expire: 0 }])
 	})
 
 	it('no repeat when disabled, when the first invalidation failed, or outside a request', async () => {
@@ -107,14 +148,14 @@ describe('nextTransport', () => {
 				throw new Error('`after` was called outside a request scope')
 			},
 		})
-		await expect(nextTransport().send(batch(), ctx)).resolves.toEqual({ ok: true })
+		await expect(nextTransport().send(batch(), ctx)).resolves.toStrictEqual({ ok: true })
 	})
 
 	it('soft tags use the soft profile, hard tags expire immediately', async () => {
 		const calls: [string, unknown][] = []
-		__setNextCacheModule({ revalidateTag: (tag, profile) => void calls.push([tag, profile]) })
-		await expect(nextTransport().send(batch(), ctx)).resolves.toEqual({ ok: true })
-		expect(calls).toEqual([
+		__setNextCacheModule({ revalidateTag: record(calls) })
+		await expect(nextTransport().send(batch(), ctx)).resolves.toStrictEqual({ ok: true })
+		expect(calls).toStrictEqual([
 			['pc:d:posts:1', { expire: 0 }],
 			['pc:f:posts:title', 'max'],
 			['pc:m:posts', 'max'],
@@ -125,17 +166,17 @@ describe('nextTransport', () => {
 		const updated: string[] = []
 		const expired: string[] = []
 		__setNextCacheModule({
-			revalidateTag: (tag) => void expired.push(tag),
+			revalidateTag: (tag) => {
+				expired.push(tag)
+			},
 			updateTag: (tag) => {
-				if (tag === 'pc:m:posts') {
-					throw new Error('not in a server action')
-				}
+				rejectTag(tag, 'pc:m:posts')
 				updated.push(tag)
 			},
 		})
 		await nextTransport().send(batch({ immediate: true }), ctx)
-		expect(updated).toEqual(['pc:d:posts:1', 'pc:f:posts:title'])
-		expect(expired).toEqual(['pc:m:posts'])
+		expect(updated).toStrictEqual(['pc:d:posts:1', 'pc:f:posts:title'])
+		expect(expired).toStrictEqual(['pc:m:posts'])
 	})
 
 	it('classifies "no request scope" errors so the fallback runs', async () => {
@@ -181,13 +222,13 @@ describe('webhook', () => {
 	})
 
 	it('validates options', () => {
-		expect(() => webhookTransport({ secret, url: '' })).toThrow(/url/)
-		expect(() => webhookTransport({ secret: 'short', url: 'https://x' })).toThrow(/32/)
+		expect(() => webhookTransport({ secret, url: '' })).toThrow(/url/u)
+		expect(() => webhookTransport({ secret: 'short', url: 'https://x' })).toThrow(/32/u)
 	})
 
 	it('end to end through createRevalidateRoute', async () => {
 		const route = createRevalidateRoute({ secret })
-		const fetchMock = vi.fn(async (_url: string, init: any) =>
+		const fetchMock = vi.fn<typeof fetch>(async (_url, init) =>
 			route(new Request('https://app/api/payload-cache', init)),
 		)
 		vi.stubGlobal('fetch', fetchMock)
@@ -196,15 +237,14 @@ describe('webhook', () => {
 				batch(),
 				ctx,
 			)
-			expect(result).toEqual({ ok: true })
-			expect(revalidated).toEqual([
+			expect(result).toStrictEqual({ ok: true })
+			expect(revalidated).toStrictEqual([
 				['pc:d:posts:1', { expire: 0 }],
 				['pc:f:posts:title', 'max'],
 				['pc:m:posts', 'max'],
 			])
-			expect(fetchMock.mock.calls[0]![1].headers[SIGNATURE_HEADER]).toMatch(
-				/^t=\d+,v1=[0-9a-f]{64}$/,
-			)
+			const sent = new Headers(fetchMock.mock.calls[0]?.[1]?.headers)
+			expect(sent.get(SIGNATURE_HEADER)).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/u)
 		} finally {
 			vi.unstubAllGlobals()
 		}
@@ -222,8 +262,8 @@ describe('webhook', () => {
 			}),
 		)
 		expect(revalidated).toHaveLength(2)
-		await afterTasks[0]!()
-		expect(revalidated).toEqual([
+		await runFirstAfterTask()
+		expect(revalidated).toStrictEqual([
 			['pc:d:posts:1', { expire: 0 }],
 			['pc:m:posts', 'max'],
 			['pc:d:posts:1', { expire: 0 }],
@@ -234,7 +274,8 @@ describe('webhook', () => {
 	it('route rejects bad signatures, missing secrets and foreign tags', async () => {
 		const route = createRevalidateRoute({ secret, tagPrefix: 'pc:' })
 		const body = JSON.stringify({ events: [], hard: [], soft: ['other:tag', 'pc:m:posts'], v: 1 })
-		expect((await route(new Request('https://x', { body, method: 'POST' }))).status).toBe(401)
+		const unsigned = await route(new Request('https://x', { body, method: 'POST' }))
+		expect(unsigned.status).toBe(401)
 		const ok = await route(
 			new Request('https://x', {
 				body,
@@ -243,17 +284,14 @@ describe('webhook', () => {
 			}),
 		)
 		await expect(ok.json()).resolves.toMatchObject({ ok: true, soft: 1 })
-		expect(
-			(
-				await createRevalidateRoute({ secret: undefined })(
-					new Request('https://x', { body, method: 'POST' }),
-				)
-			).status,
-		).toBe(500)
+		const unconfigured = await createRevalidateRoute({ secret: undefined })(
+			new Request('https://x', { body, method: 'POST' }),
+		)
+		expect(unconfigured.status).toBe(500)
 	})
 
 	it('retries 5xx then gives up with an error result', async () => {
-		const fetchMock = vi.fn(async () => new Response('boom', { status: 503 }))
+		const fetchMock = vi.fn<typeof fetch>(async () => new Response('boom', { status: 503 }))
 		vi.stubGlobal('fetch', fetchMock)
 		try {
 			const result = await webhookTransport({ retries: 1, secret, url: 'https://x' }).send(
@@ -270,14 +308,15 @@ describe('webhook', () => {
 
 describe('vercelTransport', () => {
 	it('chunks tags by 16, deletes hard tags, invalidates soft ones', async () => {
-		const calls: { body: any; url: string }[] = []
-		const fetchMock = vi.fn(async (url: string, init: any) => {
-			calls.push({ body: JSON.parse(init.body), url })
+		const calls: { body: unknown; url: string }[] = []
+		const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+			const body = sentJson(init)
+			calls.push({ body, url: urlOf(url) })
 			return new Response('{}', { status: 200 })
 		})
 		const soft = Array.from({ length: 20 }, (_, i) => `pc:s${i}`)
 		const t = vercelTransport({
-			fetch: fetchMock as any,
+			fetch: fetchMock,
 			projectId: 'prj_1',
 			raceWindowMs: 0,
 			target: 'production',
@@ -285,40 +324,39 @@ describe('vercelTransport', () => {
 			token: 'tok',
 		})
 		expect(t.afterCommit).toBe(true)
-		await expect(t.send(batch({ soft }), ctx)).resolves.toEqual({ ok: true })
-		expect(calls.map((c) => c.url.split('?')[0])).toEqual([
+		await expect(t.send(batch({ soft }), ctx)).resolves.toStrictEqual({ ok: true })
+		expect(calls.map((c) => c.url.split('?')[0])).toStrictEqual([
 			'https://api.vercel.com/v1/edge-cache/dangerously-delete-by-tags',
 			'https://api.vercel.com/v1/edge-cache/invalidate-by-tags',
 			'https://api.vercel.com/v1/edge-cache/invalidate-by-tags',
 		])
-		expect(calls[1]!.body.tags).toHaveLength(16)
-		expect(calls[2]!.body.tags).toHaveLength(4)
-		expect(calls[0]!.body).toMatchObject({ revalidationDeadlineSeconds: 0, target: 'production' })
-		expect(calls[0]!.url).toContain('projectIdOrName=prj_1')
-		expect(calls[0]!.url).toContain('teamId=team_1')
-		expect((fetchMock.mock.calls[0] as any)[1].headers.authorization).toBe('Bearer tok')
+		expect(field(calls[1]?.body, 'tags')).toHaveLength(16)
+		expect(field(calls[2]?.body, 'tags')).toHaveLength(4)
+		expect(calls[0]?.body).toMatchObject({ revalidationDeadlineSeconds: 0, target: 'production' })
+		expect(calls[0]?.url).toContain('projectIdOrName=prj_1')
+		expect(calls[0]?.url).toContain('teamId=team_1')
+		const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers)
+		expect(headers.get('authorization')).toBe('Bearer tok')
 	})
 
 	it('backs off on 429 and fails fast on 4xx', async () => {
-		let n = 0
-		const fetch429 = vi.fn(async () =>
-			n++ === 0
-				? new Response('', { headers: { 'retry-after': '0' }, status: 429 })
-				: new Response('{}'),
-		)
+		const fetch429 = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(new Response('', { headers: { 'retry-after': '0' }, status: 429 }))
+			.mockResolvedValue(new Response('{}'))
 		await expect(
 			vercelTransport({
-				fetch: fetch429 as any,
+				fetch: fetch429,
 				projectId: 'p',
 				raceWindowMs: 0,
 				token: 't',
 			}).send(batch({ hard: [] }), ctx),
-		).resolves.toEqual({ ok: true })
+		).resolves.toStrictEqual({ ok: true })
 		expect(fetch429).toHaveBeenCalledTimes(2)
-		const fetch403 = vi.fn(async () => new Response('forbidden', { status: 403 }))
+		const fetch403 = vi.fn<typeof fetch>(async () => new Response('forbidden', { status: 403 }))
 		await expect(
 			vercelTransport({
-				fetch: fetch403 as any,
+				fetch: fetch403,
 				projectId: 'p',
 				raceWindowMs: 0,
 				token: 't',
@@ -328,7 +366,7 @@ describe('vercelTransport', () => {
 	})
 
 	it('fails fast when rate limited for longer than maxRetryWaitMs', async () => {
-		const limited = vi.fn(
+		const limited = vi.fn<typeof fetch>(
 			async () =>
 				new Response('{"error":{"code":"rate_limited"}}', {
 					headers: { 'retry-after': '60', 'x-ratelimit-limit': '5' },
@@ -343,31 +381,31 @@ describe('vercelTransport', () => {
 			token: 't',
 		}).send(batch(), ctx)
 		expect(result).toMatchObject({ ok: false, reason: 'error' })
-		expect(String((result as any).error)).toContain('rate limited (5 calls per window)')
+		expect(String(field(result, 'error'))).toContain('rate limited (5 calls per window)')
 		expect(limited).toHaveBeenCalledTimes(1)
 		expect(Date.now() - started).toBeLessThan(1000)
 	})
 
 	it('repeats the purge after raceWindowMs, in the background', async () => {
 		const urls: string[] = []
-		const fetchMock = vi.fn(async (url: string) => {
-			urls.push(url.split('?')[0]!.split('/').pop()!)
+		const fetchMock = vi.fn<typeof fetch>(async (url) => {
+			urls.push(lastSegment(urlOf(url)))
 			return new Response('{}')
 		})
 		const t = vercelTransport({
-			fetch: fetchMock as any,
+			fetch: fetchMock,
 			projectId: 'p',
 			raceWindowMs: 50,
 			token: 't',
 		})
 		const started = Date.now()
-		await expect(t.send(batch({ hard: ['pc:h'], soft: ['pc:s'] }), ctx)).resolves.toEqual({
+		await expect(t.send(batch({ hard: ['pc:h'], soft: ['pc:s'] }), ctx)).resolves.toStrictEqual({
 			ok: true,
 		})
-		expect(urls).toEqual(['dangerously-delete-by-tags', 'invalidate-by-tags'])
+		expect(urls).toStrictEqual(['dangerously-delete-by-tags', 'invalidate-by-tags'])
 		await waitForInvalidations()
 		expect(Date.now() - started).toBeGreaterThanOrEqual(45)
-		expect(urls).toEqual([
+		expect(urls).toStrictEqual([
 			'dangerously-delete-by-tags',
 			'invalidate-by-tags',
 			'dangerously-delete-by-tags',
@@ -377,9 +415,8 @@ describe('vercelTransport', () => {
 
 	it('is unavailable without credentials', async () => {
 		const t = vercelTransport({ projectId: undefined, token: undefined })
-		const prev = { p: process.env.VERCEL_PROJECT_ID, t: process.env.VERCEL_TOKEN }
-		delete process.env.VERCEL_PROJECT_ID
-		delete process.env.VERCEL_TOKEN
+		vi.stubEnv('VERCEL_PROJECT_ID', undefined)
+		vi.stubEnv('VERCEL_TOKEN', undefined)
 		try {
 			await expect(vercelTransport().send(batch(), ctx)).resolves.toMatchObject({
 				ok: false,
@@ -387,12 +424,7 @@ describe('vercelTransport', () => {
 			})
 			await expect(t.send(batch(), ctx)).resolves.toMatchObject({ ok: false })
 		} finally {
-			if (prev.p) {
-				process.env.VERCEL_PROJECT_ID = prev.p
-			}
-			if (prev.t) {
-				process.env.VERCEL_TOKEN = prev.t
-			}
+			vi.unstubAllEnvs()
 		}
 	})
 })
@@ -414,19 +446,18 @@ describe('combineTransports', () => {
 	it('runs after-commit members in the background', async () => {
 		const inline = memoryTransport()
 		const remote = { ...memoryTransport(), afterCommit: true }
-		const req: any = { transactionID: 1 }
+		const req = fakeReq({ transactionID: 1 })
 		const combined = combineTransports(inline, remote)
 		expect(combined.afterCommit).toBe(false)
 		await combined.send(batch(), { ...ctx, req })
 		expect(inline.batches).toHaveLength(1)
 		expect(remote.batches).toHaveLength(0)
 		delete req.transactionID
-		const { waitForInvalidations } = await import('../../src/plugin/dispatcher.js')
 		await waitForInvalidations()
 		expect(remote.batches).toHaveLength(1)
 	})
 
 	it('requires at least one transport', () => {
-		expect(() => combineTransports()).toThrow()
+		expect(() => combineTransports()).toThrow(/at least one transport/u)
 	})
 })

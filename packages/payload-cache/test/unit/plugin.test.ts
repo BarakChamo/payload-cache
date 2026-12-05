@@ -1,13 +1,15 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from 'vitest'
 
 import { readSharedOptions } from '../../src/core/options.js'
 import { getTags } from '../../src/index.js'
 import { getRuntime, payloadCache } from '../../src/plugin/index.js'
+import { applyPlugin, asSanitized, must } from './helpers.js'
+
+const existingHook = () => 'existing'
 
 const base = () => ({
 	collections: [
-		{ fields: [], hooks: { afterChange: [() => 'existing'] }, slug: 'posts' },
+		{ fields: [], hooks: { afterChange: [existingHook] }, slug: 'posts' },
 		{ fields: [], slug: 'payload-preferences' },
 	],
 	globals: [{ fields: [], slug: 'header' }],
@@ -16,34 +18,36 @@ const base = () => ({
 
 describe('payloadCache plugin', () => {
 	it('is ordered last and named', () => {
-		const plugin = payloadCache() as any
+		const plugin = payloadCache()
 		expect(plugin.order).toBe(1000)
 		expect(plugin.slug).toBe('payload-cache')
 	})
 
 	it('adds hooks around existing ones', () => {
-		const config: any = payloadCache()(base() as any)
-		const hooks = config.collections[0].hooks
-		expect(hooks.afterChange).toHaveLength(2)
-		expect(hooks.afterChange[0]()).toBe('existing') // User hook still first
-		expect(hooks.beforeChange).toHaveLength(1)
-		expect(hooks.beforeDelete).toHaveLength(1)
-		expect(hooks.afterDelete).toHaveLength(1)
-		expect(hooks.beforeOperation).toHaveLength(1)
-		expect(hooks.afterOperation).toHaveLength(1)
-		expect(config.globals[0].hooks.afterChange).toHaveLength(1)
-		expect(config.globals[0].hooks.beforeChange).toHaveLength(1)
+		const config = applyPlugin(payloadCache(), base())
+		const hooks = config.collections?.[0]?.hooks
+		expect(hooks?.afterChange).toHaveLength(2)
+		// The user hook is still first
+		expect(hooks?.afterChange?.[0]).toBe(existingHook)
+		expect(hooks?.beforeChange).toHaveLength(1)
+		expect(hooks?.beforeDelete).toHaveLength(1)
+		expect(hooks?.afterDelete).toHaveLength(1)
+		expect(hooks?.beforeOperation).toHaveLength(1)
+		expect(hooks?.afterOperation).toHaveLength(1)
+		expect(config.globals?.[0]?.hooks?.afterChange).toHaveLength(1)
+		expect(config.globals?.[0]?.hooks?.beforeChange).toHaveLength(1)
 	})
 
 	it('registers endpoints, the dashboard panel and shared options', () => {
-		const config: any = payloadCache({ namespace: 'site', prefix: 'cms', read: { tagBudget: 10 } })(
-			base() as any,
+		const config = applyPlugin(
+			payloadCache({ namespace: 'site', prefix: 'cms', read: { tagBudget: 10 } }),
+			base(),
 		)
-		expect(config.endpoints.map((e: any) => `${e.method} ${e.path}`)).toEqual([
+		expect(config.endpoints?.map((e) => `${e.method} ${e.path}`)).toStrictEqual([
 			'post /payload-cache/purge',
 			'get /payload-cache/status',
 		])
-		expect(config.admin.components.beforeDashboard[0]).toMatchObject({
+		expect(config.admin?.components?.beforeDashboard?.[0]).toMatchObject({
 			clientProps: { apiRoute: '/api' },
 			path: 'payload-cache/client#CachePanel',
 		})
@@ -54,35 +58,40 @@ describe('payloadCache plugin', () => {
 			prefix: 'cms',
 			tagBudget: 10,
 		})
-		expect(getTags(config).doc('posts', 1)).toBe('cms:site:d:posts:1')
+		expect(getTags(asSanitized(config)).doc('posts', 1)).toBe('cms:site:d:posts:1')
 		expect(getRuntime(config)).toBeDefined()
 	})
 
 	it('panel can be disabled; job fallback registers a task', () => {
-		const config: any = payloadCache({ admin: { panel: false }, fallback: 'job' })(base() as any)
+		const config = applyPlugin(payloadCache({ admin: { panel: false }, fallback: 'job' }), base())
 		expect(config.admin?.components?.beforeDashboard).toBeUndefined()
-		expect(config.jobs.tasks.map((t: any) => t.slug)).toEqual(['payload-cache-invalidate'])
+		expect(config.jobs?.tasks?.map((t): unknown => t.slug)).toStrictEqual([
+			'payload-cache-invalidate',
+		])
 	})
 
 	it('disabled: only stores shared options', () => {
-		const config: any = payloadCache({ enabled: false })(base() as any)
-		expect(config.collections[0].hooks.afterChange).toHaveLength(1)
+		const config = applyPlugin(payloadCache({ enabled: false }), base())
+		expect(config.collections?.[0]?.hooks?.afterChange).toHaveLength(1)
 		expect(config.endpoints).toBeUndefined()
 		expect(readSharedOptions(config).enabled).toBe(false)
 	})
 
 	it('collection and global options', () => {
-		const config: any = payloadCache({
-			collections: { posts: { immediate: true } },
-			globals: { header: false },
-		})(base() as any)
-		const runtime = getRuntime(config)!
-		expect(runtime.collectionOptions('posts')).toEqual({ immediate: true })
+		const config = applyPlugin(
+			payloadCache({
+				collections: { posts: { immediate: true } },
+				globals: { header: false },
+			}),
+			base(),
+		)
+		const runtime = must(getRuntime(config), 'the runtime')
+		expect(runtime.collectionOptions('posts')).toStrictEqual({ immediate: true })
 		expect(runtime.collectionOptions('payload-preferences')).toBeNull()
-		expect(runtime.collectionOptions('anything-else')).toEqual({})
+		expect(runtime.collectionOptions('anything-else')).toStrictEqual({})
 		expect(runtime.globalOptions('header')).toBeNull()
-		const off: any = payloadCache({ collections: { posts: false } })(base() as any)
-		expect(getRuntime(off)!.collectionOptions('posts')).toBeNull()
+		const off = applyPlugin(payloadCache({ collections: { posts: false } }), base())
+		expect(must(getRuntime(off), 'the runtime').collectionOptions('posts')).toBeNull()
 	})
 
 	it('readSharedOptions defaults without the plugin', () => {

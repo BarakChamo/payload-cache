@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it, vi } from 'vitest'
 
 import type { InvalidationBatch, InvalidationReport, Transport } from '../../src/core/types.js'
@@ -9,8 +8,15 @@ import {
 	waitForInvalidations,
 } from '../../src/plugin/dispatcher.js'
 import { memoryTransport } from '../../src/transports/memory.js'
+import { fakeReq } from './helpers.js'
 
-const log = () => ({ debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() })
+type LogFn = (msg: string, extra?: Record<string, unknown>) => void
+const log = () => ({
+	debug: vi.fn<LogFn>(),
+	error: vi.fn<LogFn>(),
+	info: vi.fn<LogFn>(),
+	warn: vi.fn<LogFn>(),
+})
 const batch: InvalidationBatch = { events: [], hard: [], reason: 'write', soft: ['pc:m:posts'] }
 const profiles = { hard: { expire: 0 }, soft: 'max' }
 const failing = (reason: 'error' | 'no-request-scope' = 'no-request-scope'): Transport => ({
@@ -33,7 +39,9 @@ describe('Dispatcher', () => {
 		await new Dispatcher({
 			fallback: 'log',
 			log: log(),
-			onInvalidate: (r) => void reports.push(r),
+			onInvalidate: (r) => {
+				reports.push(r)
+			},
 			profiles,
 			transport: memoryTransport(),
 		}).dispatch(batch, {})
@@ -54,22 +62,26 @@ describe('Dispatcher', () => {
 
 	it('fallback transport runs after the transaction commits', async () => {
 		const remote = { ...memoryTransport(), afterCommit: true }
-		const req: any = { transactionID: 'tx' }
+		const req = fakeReq({ transactionID: 'tx' })
 		await new Dispatcher({ fallback: remote, log: log(), profiles, transport: failing() }).dispatch(
 			batch,
 			{},
 			req,
 		)
-		await new Promise((r) => setTimeout(r, 30))
-		expect(remote.batches).toHaveLength(0) // Still waiting for commit
-		delete req.transactionID // What commitTransaction does
+		await new Promise<void>((r) => {
+			setTimeout(r, 30)
+		})
+		// Still waiting for commit
+		expect(remote.batches).toHaveLength(0)
+		// What commitTransaction does
+		delete req.transactionID
 		await waitForInvalidations()
 		expect(remote.batches).toHaveLength(1)
 	})
 
 	it('afterCommit primary transports never block the write', async () => {
 		const remote = { ...memoryTransport(), afterCommit: true }
-		const req: any = { transactionID: Promise.resolve(1) }
+		const req = fakeReq({ transactionID: Promise.resolve(1) })
 		const start = Date.now()
 		await new Dispatcher({ fallback: 'log', log: log(), profiles, transport: remote }).dispatch(
 			batch,
@@ -83,8 +95,8 @@ describe('Dispatcher', () => {
 	})
 
 	it("fallback 'job' queues the batch inside the write's request", async () => {
-		const queue = vi.fn(async () => ({}))
-		const req = { id: 'req' }
+		const queue = vi.fn<(args: object) => Promise<object>>(async () => ({}))
+		const req = fakeReq({ context: { id: 'req' } })
 		await new Dispatcher({ fallback: 'job', log: log(), profiles, transport: failing() }).dispatch(
 			batch,
 			{ jobs: { queue } },
@@ -103,7 +115,7 @@ describe('Dispatcher', () => {
 			profiles,
 			transport: failing(),
 		}).dispatch(batch, {})
-		expect(l.error).toHaveBeenCalled()
+		expect(l.error).toHaveBeenCalledWith(expect.stringContaining('failed too'), expect.anything())
 	})
 
 	it('a throwing transport counts as a failure', async () => {
@@ -118,7 +130,10 @@ describe('Dispatcher', () => {
 			batch,
 			{},
 		)
-		expect(l.warn).toHaveBeenCalled()
+		expect(l.warn).toHaveBeenCalledWith(
+			expect.stringContaining('could not invalidate'),
+			expect.anything(),
+		)
 	})
 
 	it('onInvalidate errors are contained', async () => {
@@ -142,8 +157,10 @@ describe('Dispatcher', () => {
 	})
 
 	it('afterTransaction: waits for a real transaction id to be removed, with a timeout', async () => {
-		const req: any = { transactionID: 'tx' }
-		setTimeout(() => delete req.transactionID, 40)
+		const req = fakeReq({ transactionID: 'tx' })
+		setTimeout(() => {
+			delete req.transactionID
+		}, 40)
 		const start = Date.now()
 		await afterTransaction(req, 5000)
 		expect(Date.now() - start).toBeGreaterThanOrEqual(35)

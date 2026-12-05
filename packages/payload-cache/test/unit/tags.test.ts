@@ -1,4 +1,4 @@
-import { describe, expect, it, test } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { hash, stableStringify } from '../../src/core/hash.js'
 import { createTagger, MAX_TAG_LENGTH } from '../../src/core/tags.js'
@@ -8,7 +8,7 @@ describe('hash', () => {
 		expect(hash('hello')).toBe(hash('hello'))
 		expect(hash('hello')).not.toBe(hash('hellp'))
 		expect(hash('x'.repeat(10_000)).length).toBeLessThanOrEqual(14)
-		expect(hash('')).toMatch(/^[0-9a-z]+$/)
+		expect(hash('')).toMatch(/^[0-9a-z]+$/u)
 	})
 
 	it('stableStringify ignores key order and handles dates', () => {
@@ -46,7 +46,7 @@ describe('createTagger', () => {
 		expect(t.value('posts', 'slug', 'a')).not.toBe(t.value('posts', 'slug', 'b'))
 		const unsafe = t.doc('pösts', 'a,b')
 		expect(unsafe).not.toContain(',')
-		expect(/^[\x20-\x7E]+$/.test(unsafe)).toBe(true)
+		expect(/^[\u0020-\u007E]+$/u.test(unsafe)).toBe(true)
 	})
 
 	it('never exceeds the platform tag length', () => {
@@ -65,7 +65,7 @@ describe('createTagger', () => {
 	})
 
 	it('rejects invalid prefixes', () => {
-		expect(() => createTagger({ prefix: 'has space' })).toThrow(/prefix/)
-		expect(() => createTagger({ prefix: '' })).toThrow(/prefix/)
+		expect(() => createTagger({ prefix: 'has space' })).toThrow(/prefix/u)
+		expect(() => createTagger({ prefix: '' })).toThrow(/prefix/u)
 	})
 })
