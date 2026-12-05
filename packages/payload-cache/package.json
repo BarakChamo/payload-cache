@@ -1,6 +1,6 @@
 {
 	"name": "payload-cache",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Precise, automatic Next.js 16 and Vercel caching for Payload CMS: tag every cached read with exactly what it contains, and invalidate exactly what changed.",
 	"keywords": [
 		"cache",

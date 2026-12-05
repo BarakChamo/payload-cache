@@ -3,7 +3,7 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
-## Unreleased
+## 0.3.0
 
 ### Changed
 
