@@ -14,4 +14,5 @@ const nextConfig = {
 	// The cacheComponents flag, so cacheTag() would throw and reads would lose their tags.
 }
 
+// oxlint-disable-next-line import/no-default-export -- Next.js loads its configuration from the default export
 export default withPayload(nextConfig)

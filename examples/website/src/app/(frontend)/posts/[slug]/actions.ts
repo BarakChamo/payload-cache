@@ -1,6 +1,7 @@
 'use server'
 
-import { cms } from '@/lib/cms'
+import config from '@payload-config'
+import { getPayload } from 'payload'
 
 /**
  * @description A Server Action that writes through the Local API. `immediate: true` makes payload-cache use
@@ -8,11 +9,11 @@ import { cms } from '@/lib/cms'
  * instead of the stale-while-revalidate default that serves one stale response first.
  */
 export async function likePost(formData: FormData) {
-	const id = String(formData.get('id') ?? '')
-	if (!id) {
+	const id = formData.get('id')
+	if (typeof id !== 'string' || id === '') {
 		return
 	}
-	const payload = await cms.payload()
+	const payload = await getPayload({ config })
 	const post = await payload.findByID({
 		collection: 'posts',
 		id,

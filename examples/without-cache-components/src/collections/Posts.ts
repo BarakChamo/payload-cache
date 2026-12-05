@@ -1,8 +1,19 @@
-import type { Access, CollectionConfig } from 'payload'
+import type { Access, CollectionBeforeChangeHook, CollectionConfig } from 'payload'
+
+import type { Post } from '../payload-types'
 
 /** @description Visitors see published posts; logged-in editors see everything (drafts included). */
 const publishedOrLoggedIn: Access = ({ req }) =>
 	req.user ? true : { _status: { equals: 'published' } }
+
+/** @description Stamps `publishedAt` the first time a post is published without one. */
+const setPublishedAt: CollectionBeforeChangeHook<Post> = ({ data, originalDoc }) => {
+	const hasDate = Boolean(data.publishedAt) || Boolean(originalDoc?.publishedAt)
+	if (data._status === 'published' && !hasDate) {
+		data.publishedAt = new Date().toISOString()
+	}
+	return data
+}
 
 export const Posts: CollectionConfig = {
 	slug: 'posts',
@@ -10,7 +21,10 @@ export const Posts: CollectionConfig = {
 		useAsTitle: 'title',
 		defaultColumns: ['title', 'author', '_status', 'publishedAt'],
 		// "Preview" in the admin opens the draft-mode route, which shows unpublished changes.
-		preview: (doc) => `/api/preview?path=${encodeURIComponent(`/posts/${String(doc.slug ?? '')}`)}`,
+		preview: (doc) => {
+			const slug = typeof doc.slug === 'string' ? doc.slug : ''
+			return `/api/preview?path=${encodeURIComponent(`/posts/${slug}`)}`
+		},
 	},
 	access: { read: publishedOrLoggedIn },
 	versions: { drafts: true },
@@ -32,14 +46,5 @@ export const Posts: CollectionConfig = {
 			admin: { position: 'sidebar', readOnly: true },
 		},
 	],
-	hooks: {
-		beforeChange: [
-			({ data, originalDoc }) => {
-				if (data._status === 'published' && !data.publishedAt && !originalDoc?.publishedAt) {
-					data.publishedAt = new Date().toISOString()
-				}
-				return data
-			},
-		],
-	},
+	hooks: { beforeChange: [setPublishedAt] },
 }

@@ -13,19 +13,25 @@ import { Posts } from './collections/Posts'
 import { Users } from './collections/Users'
 import { Header } from './globals/Header'
 
-const dirname = import.meta.dirname
+// oxlint-disable-next-line unicorn/prefer-import-meta-properties -- Next.js bundles this config, and import.meta.dirname is undefined there (next build fails)
+const dirname = path.dirname(fileURLToPath(import.meta.url))
 // DATABASE_URL is what the Neon and Supabase integrations on Vercel set.
-const databaseURI = process.env.DATABASE_URI || process.env.DATABASE_URL || 'file:./payload.db'
+const databaseURI = process.env.DATABASE_URI ?? process.env.DATABASE_URL ?? 'file:./payload.db'
 
 // SQLite locally; Postgres for a postgres:// URL (e.g. Neon or Supabase on Vercel); MongoDB for a
 // mongodb:// or mongodb+srv:// URL (e.g. MongoDB Atlas).
-const db = databaseURI.startsWith('postgres')
-	? postgresAdapter({ pool: { connectionString: databaseURI } })
-	: databaseURI.startsWith('mongodb')
-		? // ensureIndexes: create collections and indexes before the first write. Otherwise the
-			// first transaction on a fresh database (e.g. the seed) fails with "catalog changes".
-			mongooseAdapter({ ensureIndexes: true, url: databaseURI })
-		: sqliteAdapter({ client: { url: databaseURI } })
+function databaseAdapter(uri: string) {
+	if (uri.startsWith('postgres')) {
+		return postgresAdapter({ pool: { connectionString: uri } })
+	}
+	if (uri.startsWith('mongodb')) {
+		// Create collections and indexes before the first write (`ensureIndexes`).
+		// Otherwise the first transaction on a fresh database (e.g. the seed) fails with
+		// "catalog changes".
+		return mongooseAdapter({ ensureIndexes: true, url: uri })
+	}
+	return sqliteAdapter({ client: { url: uri } })
+}
 
 export default buildConfig({
 	admin: {
@@ -34,8 +40,8 @@ export default buildConfig({
 	},
 	collections: [Posts, Authors, Categories, Users],
 	globals: [Header],
-	db,
-	secret: process.env.PAYLOAD_SECRET || 'dev-only-secret-change-me',
+	db: databaseAdapter(databaseURI),
+	secret: process.env.PAYLOAD_SECRET ?? 'dev-only-secret-change-me',
 	typescript: { outputFile: path.resolve(dirname, 'payload-types.ts') },
 	plugins: [
 		// Tracks every write and invalidates exactly the cache tags whose content changed.

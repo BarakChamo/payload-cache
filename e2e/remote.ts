@@ -11,9 +11,9 @@
 import dns from 'node:dns'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-import { Api, log, Results } from './lib.ts'
+import { Api } from './api.ts'
+import { field, log, Results } from './lib.ts'
 import { hammer } from './q5.ts'
 import type { Q5Report } from './q5.ts'
 import { runScenarios } from './scenarios.ts'
@@ -21,9 +21,10 @@ import { runScenarios } from './scenarios.ts'
 const a = process.argv.slice(2)
 const val = (name: string, dflt = '') => {
 	const i = a.indexOf(`--${name}`)
-	return i !== -1 && a[i + 1] ? a[i + 1]! : dflt
+	const value = a[i + 1]
+	return i !== -1 && value !== undefined && value !== '' ? value : dflt
 }
-const base = val('url').replace(/\/$/, '')
+const base = val('url').replace(/\/$/u, '')
 if (!base) {
 	throw new Error('--url is required')
 }
@@ -33,27 +34,42 @@ const q5Iterations = Number(val('q5', '12'))
 const q5Concurrency = Number(val('q5-concurrency', '6'))
 const email = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com'
 const password = process.env.E2E_ADMIN_PASSWORD
-if (!password) {
+if (password === undefined || password === '') {
 	throw new Error('set E2E_ADMIN_PASSWORD (the SEED_ADMIN_PASSWORD used to seed the deployment)')
 }
+
+type LookupCallback = (
+	error: NodeJS.ErrnoException | null,
+	address: dns.LookupAddress[] | string,
+	family?: number,
+) => void
 
 if (resolveIp) {
 	// Fetch (undici) connects through net, which looks hosts up with dns.lookup.
 	const host = new URL(base).hostname
 	const original = dns.lookup
-	;(dns as any).lookup = (hostname: string, options: any, callback: any) => {
-		if (typeof options === 'function') {
-			;[callback, options] = [options, {}]
-		}
+	const pinnedLookup = (
+		hostname: string,
+		optionsOrCallback: dns.LookupOptions | LookupCallback | number,
+		maybeCallback?: LookupCallback,
+	) => {
+		const callback = typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback
+		const options = typeof optionsOrCallback === 'function' ? {} : optionsOrCallback
 		if (hostname !== host) {
-			original(hostname, options, callback)
+			Reflect.apply(original, dns, [hostname, options, callback])
 			return
 		}
-		if (options?.all) {
-			return callback(null, [{ address: resolveIp, family: 4 }])
+		if (callback === undefined) {
+			throw new TypeError('dns.lookup needs a callback')
 		}
-		return callback(null, resolveIp, 4)
+		if (typeof options === 'object' && options.all === true) {
+			callback(null, [{ address: resolveIp, family: 4 }])
+			return
+		}
+		callback(null, resolveIp, 4)
 	}
+	// Assigned, not typed: dns.lookup's overloads (and its promisified variant) are not reproduced.
+	Object.assign(dns, { lookup: pinnedLookup })
 }
 
 // Remote platforms: let the repeat invalidation propagate before settling, and allow Vercel's
@@ -70,9 +86,10 @@ await api.login(email, password)
 
 R.scenario = 'admin'
 const admin = await fetch(`${base}/admin`, { headers: { cookie: api.cookie } })
+const adminHtml = admin.status === 200 ? await admin.text() : ''
 R.check(
 	'admin panel renders for a logged-in user',
-	admin.status === 200 && (await admin.text()).includes('payload'),
+	admin.status === 200 && adminHtml.includes('payload'),
 	`status ${admin.status}`,
 )
 const status = await api.req('GET', '/api/payload-cache/status')
@@ -80,7 +97,7 @@ const status = await api.req('GET', '/api/payload-cache/status')
 const transport = a.includes('--transport') ? a[a.indexOf('--transport') + 1] : 'next'
 R.check(
 	`plugin status endpoint reports the ${transport} transport`,
-	status.transport === transport,
+	field(status, 'transport') === transport,
 	JSON.stringify(status),
 )
 
