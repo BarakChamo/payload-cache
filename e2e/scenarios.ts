@@ -108,21 +108,63 @@ async function settle({ api, g }: Ctx, paths = PAGES): Promise<Snapshot> {
 }
 
 /**
- * @description Unrelated pages must keep their render (asked 3 times, since a stale-while-revalidate
- * invalidation would still serve the old render once).
+ * @description Each page's markers, asked 3 times: a stale-while-revalidate invalidation serves the
+ * old render once.
  */
-async function assertUntouched({ R, g, opts }: Ctx, snap: Snapshot, paths: string[]) {
+async function renders(g: Ctx['g'], path: string): Promise<string[]> {
+	const seen: string[] = []
+	for (let i = 0; i < 3; i += 1) {
+		const page = await g(path)
+		seen.push(fmt(page.markers))
+		await sleep(250)
+	}
+	return seen
+}
+
+/**
+ * @description A write of the same kind as the scenario's, repeated to confirm a re-render. It waits
+ * until the write shows.
+ */
+type Repeat = () => Promise<void>
+
+/**
+ * @description Unrelated pages must keep their render. A re-render can also come from outside the
+ * write (a background regeneration still landing, a cold instance on Vercel), so a page that
+ * re-rendered is checked again across a repeat of the same kind of write: a tag the write wrongly
+ * reaches re-renders the page every time, while a one-off re-render doesn't repeat.
+ */
+async function assertUntouched(c: Ctx, snap: Snapshot, paths: string[], repeat?: Repeat) {
+	const { R, g, opts } = c
+	const changed = new Map<string, string>()
 	for (const path of paths) {
-		const seen: string[] = []
-		for (let i = 0; i < 3; i += 1) {
-			const page = await g(path)
-			seen.push(fmt(page.markers))
-			await sleep(250)
-		}
 		const before = fmt(snapshotOf(snap, path).markers)
-		const ok = seen.every((s) => s === before)
+		const seen = await renders(g, path)
+		if (!seen.every((s) => s === before)) {
+			changed.set(path, `before ${before} after ${seen.join(' ')}`)
+		}
+	}
+	const failed = [...changed.keys()]
+	if (opts.precise && failed.length > 0 && repeat) {
+		log(`info [${R.scenario}] ${failed.join(', ')} re-rendered; repeating the write to confirm`)
+		const again = await settle(c, failed)
+		await repeat()
+		for (const path of failed) {
+			const before = fmt(snapshotOf(again, path).markers)
+			const seen = await renders(g, path)
+			const first = changed.get(path) ?? ''
+			if (seen.every((s) => s === before)) {
+				R.notes.push(`[${R.scenario}] ${path} re-rendered once but not on a repeat: ${first}`)
+				changed.delete(path)
+			} else {
+				changed.set(path, `${first}; on a repeat: before ${before} after ${seen.join(' ')}`)
+			}
+		}
+	}
+	for (const path of paths) {
+		const detail = changed.get(path)
+		const ok = detail === undefined
 		if (opts.precise) {
-			R.check(`unrelated ${path} keeps its render`, ok, `before ${before} after ${seen.join(' ')}`)
+			R.check(`unrelated ${path} keeps its render`, ok, detail ?? 'same markers')
 		} else {
 			R.notes.push(
 				`[${R.scenario}] ${path} ${ok ? 'kept its render' : 're-rendered (collection-level tags)'}`,
@@ -203,11 +245,19 @@ async function editPost(c: Ctx) {
 			),
 		)
 	}
-	await assertUntouched(c, snap, [
-		'/posts/tagging-reads',
-		'/posts/postgres-commits',
-		'/authors/bob',
-	])
+	await assertUntouched(
+		c,
+		snap,
+		['/posts/tagging-reads', '/posts/postgres-commits', '/authors/bob'],
+		async () => {
+			const again = `Hello world (edited again ${Date.now()})`
+			await api.req('PATCH', `/api/posts/${post.id}`, { title: again })
+			await poll(
+				async () => g('/posts/hello-world'),
+				(p) => text(p.html, 'post-title') === again,
+			)
+		},
+	)
 }
 
 // ---------------------------------------------------------------- plain Local API reads (opt-in)
@@ -243,7 +293,14 @@ async function plainReads(c: Ctx) {
 		),
 		(p) => `title ${text(p.html, 'post-title')}`,
 	)
-	await assertUntouched(c, snap, ['/plain/tagging-reads'])
+	await assertUntouched(c, snap, ['/plain/tagging-reads'], async () => {
+		const again = `Hello plain (edited again ${Date.now()})`
+		await api.req('PATCH', `/api/posts/${post.id}`, { title: again })
+		await poll(
+			async () => g('/plain/hello-world'),
+			(p) => text(p.html, 'post-title') === again,
+		)
+	})
 }
 
 // ---------------------------------------------------------------- public REST mirror (opt-in)
@@ -400,7 +457,19 @@ async function editAuthor(c: Ctx) {
 			(p) => p.html.includes(name),
 		),
 	)
-	await assertUntouched(c, snap, ['/posts/hello-world', '/posts/tagging-reads', '/authors/alice'])
+	await assertUntouched(
+		c,
+		snap,
+		['/posts/hello-world', '/posts/tagging-reads', '/authors/alice'],
+		async () => {
+			const again = `Bob Brown (edited again ${Date.now()})`
+			await api.req('PATCH', `/api/authors/${bob.id}`, { name: again })
+			await poll(
+				async () => g('/authors/bob'),
+				(p) => text(p.html, 'author-name') === again,
+			)
+		},
+	)
 }
 
 // ---------------------------------------------------------------- publish / unpublish / trash / restore / delete
@@ -466,7 +535,25 @@ async function publish(c: Ctx): Promise<FreshPost> {
 		),
 		(p) => `status ${p.status} title ${text(p.html, 'post-title')}`,
 	)
-	await assertUntouched(c, snap, ['/posts/hello-world', '/authors/alice'])
+	const againIds: Doc['id'][] = []
+	await assertUntouched(c, snap, ['/posts/hello-world', '/authors/alice'], async () => {
+		const againSlug = `fresh-post-again-${Date.now()}`
+		const again = await api.req('POST', '/api/posts', {
+			_status: 'published',
+			author: carol.id,
+			slug: againSlug,
+			title: freshTitle,
+		})
+		againIds.push(asDoc(field(again, 'doc')).id)
+		await poll(
+			async () => g('/'),
+			(p) => listedSlugs(p.html).includes(againSlug),
+		)
+	})
+	// The repeat's post must not leak into the scenarios that follow.
+	for (const id of againIds) {
+		await api.req('DELETE', `/api/posts/${id}`)
+	}
 	return { id: freshId, slug, title: freshTitle }
 }
 
@@ -771,7 +858,12 @@ async function draftPreview(c: Ctx) {
 	const published = text(snapshotOf(snap, path).html, 'post-title')
 	const draftTitle = `Tagging reads (draft ${Date.now()})`
 	await api.req('PATCH', `/api/posts/${post.id}?draft=true`, { title: draftTitle })
-	await assertUntouched(c, snap, [path, '/'])
+	// A draft save shows nowhere, so the repeat waits out the race window instead of polling.
+	const saveDraftAgain: Repeat = async () => {
+		await api.req('PATCH', `/api/posts/${post.id}?draft=true`, { title: draftTitle })
+		await sleep(RACE_WINDOW_MS)
+	}
+	await assertUntouched(c, snap, [path, '/'], saveDraftAgain)
 	const afterSave = await g(path)
 	R.check(
 		'a draft save does not change the public page',
@@ -780,7 +872,7 @@ async function draftPreview(c: Ctx) {
 
 	await previewDraft(c, path, draftTitle)
 	// Visitors still get the published content, from the same cache entries as before.
-	await assertUntouched(c, snap, [path, '/'])
+	await assertUntouched(c, snap, [path, '/'], saveDraftAgain)
 	const visitor = await g(path)
 	R.check(
 		'visitors still see the published title after a preview',
