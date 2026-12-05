@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * @description Opt-in read caching options: resolution (plugin-wide `read` + per-entity `read`) and the hooks
  * the plugin installs. Nothing beyond write tracking may be installed unless a read option is set.
@@ -7,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import { resolveReadOptions } from '../../src/core/options.js'
 import { payloadCache } from '../../src/plugin/index.js'
+import { applyPlugin, readOptionsOf } from './helpers.js'
 
 const base = () => ({
 	collections: [
@@ -18,7 +18,7 @@ const base = () => ({
 
 describe('resolveReadOptions', () => {
 	it('Given no options, when resolved, then every kind of read caching is off', () => {
-		expect(resolveReadOptions(undefined, undefined)).toEqual({
+		expect(resolveReadOptions(undefined, undefined)).toStrictEqual({
 			http: null,
 			localApi: null,
 			tag: false,
@@ -32,7 +32,7 @@ describe('resolveReadOptions', () => {
 	})
 
 	it('Given http: true, when resolved off Vercel, then generic CDN header names and defaults are used', () => {
-		expect(resolveReadOptions({ http: true }, undefined, { onVercel: false }).http).toEqual({
+		expect(resolveReadOptions({ http: true }, undefined, { onVercel: false }).http).toStrictEqual({
 			headers: { cacheControl: 'CDN-Cache-Control', tags: 'Cache-Tag' },
 			maxAge: 86_400,
 			staleWhileRevalidate: 604_800,
@@ -40,12 +40,12 @@ describe('resolveReadOptions', () => {
 	})
 
 	it('Given http: true, when resolved on Vercel, then Vercel header names are used', () => {
-		expect(resolveReadOptions({ http: true }, undefined, { onVercel: true }).http?.headers).toEqual(
-			{
-				cacheControl: 'Vercel-CDN-Cache-Control',
-				tags: 'Vercel-Cache-Tag',
-			},
-		)
+		expect(
+			resolveReadOptions({ http: true }, undefined, { onVercel: true }).http?.headers,
+		).toStrictEqual({
+			cacheControl: 'Vercel-CDN-Cache-Control',
+			tags: 'Vercel-Cache-Tag',
+		})
 	})
 
 	it('Given localApi, when resolved, then tagging is implied and revalidate defaults to false', () => {
@@ -58,31 +58,34 @@ describe('resolveReadOptions', () => {
 
 describe('installed hooks', () => {
 	it('Given no read options, when the plugin runs, then only write-tracking hooks are added', () => {
-		const config: any = payloadCache()(base() as any)
-		expect(config.collections[0].hooks.afterOperation).toHaveLength(1)
-		expect(config.collections[0].hooks.beforeOperation).toHaveLength(1)
-		expect(config.globals[0].hooks.afterRead).toBeUndefined()
-		expect(config.globals[0].hooks.beforeOperation).toBeUndefined()
+		const config = applyPlugin(payloadCache(), base())
+		expect(config.collections?.[0]?.hooks?.afterOperation).toHaveLength(1)
+		expect(config.collections?.[0]?.hooks?.beforeOperation).toHaveLength(1)
+		expect(config.globals?.[0]?.hooks?.afterRead).toBeUndefined()
+		expect(config.globals?.[0]?.hooks?.beforeOperation).toBeUndefined()
 	})
 
 	it('Given one collection opted in, when the plugin runs, then read hooks are added (and do nothing for others)', () => {
-		const config: any = payloadCache({ collections: { posts: { read: { tag: true } } } })(
-			base() as any,
+		const config = applyPlugin(
+			payloadCache({ collections: { posts: { read: { tag: true } } } }),
+			base(),
 		)
-		expect(config.collections[0].hooks.afterOperation).toHaveLength(2)
-		expect(config.collections[0].hooks.beforeOperation).toHaveLength(2)
-		expect(config.globals[0].hooks.afterRead).toHaveLength(1)
-		const readOptions = config.custom.payloadCache.readOptions
-		expect(readOptions('collection', 'posts').tag).toBe(true)
-		expect(readOptions('collection', 'categories').tag).toBe(false)
-		expect(readOptions('global', 'header').tag).toBe(false)
+		expect(config.collections?.[0]?.hooks?.afterOperation).toHaveLength(2)
+		expect(config.collections?.[0]?.hooks?.beforeOperation).toHaveLength(2)
+		expect(config.globals?.[0]?.hooks?.afterRead).toHaveLength(1)
+		const readOptions = readOptionsOf(config)
+		expect(readOptions('collection', 'posts')?.tag).toBe(true)
+		expect(readOptions('collection', 'categories')?.tag).toBe(false)
+		expect(readOptions('global', 'header')?.tag).toBe(false)
 	})
 
 	it('Given an untracked collection, when its read options are asked for, then there are none', () => {
-		const config: any = payloadCache({ collections: { categories: false }, read: { tag: true } })(
-			base() as any,
+		const config = applyPlugin(
+			payloadCache({ collections: { categories: false }, read: { tag: true } }),
+			base(),
 		)
-		expect(config.custom.payloadCache.readOptions('collection', 'categories')).toBeNull()
-		expect(config.custom.payloadCache.readOptions('collection', 'posts').tag).toBe(true)
+		const readOptions = readOptionsOf(config)
+		expect(readOptions('collection', 'categories')).toBeNull()
+		expect(readOptions('collection', 'posts')?.tag).toBe(true)
 	})
 })
