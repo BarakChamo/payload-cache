@@ -34,8 +34,8 @@ jobs:
       - name: Install Payload 4 (compat)
         run: bun install --frozen-lockfile
         working-directory: compat/payload4
-      # The examples and the e2e runner typecheck against the built package.
-      - run: bun run build
+      # Builds the package and generates the examples' route types: lint and typecheck read both.
+      - run: bun run generate
       - name: Format
         run: bun run check:format
       - name: Lint

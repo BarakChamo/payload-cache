@@ -10,7 +10,8 @@
 		"generate:types": "payload generate:types",
 		"generate:importmap": "payload generate:importmap",
 		"payload": "payload",
-		"typecheck": "next typegen && tsc --noEmit"
+		"typecheck": "next typegen && tsc --noEmit",
+		"generate": "next typegen"
 	},
 	"dependencies": {
 		"@payloadcms/db-mongodb": "3.94.2",

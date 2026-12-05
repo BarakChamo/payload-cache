@@ -11,7 +11,7 @@
 	"scripts": {
 		"setup": "bun install --frozen-lockfile && bun run setup:hooks && bun run setup:git",
 		"setup:hooks": "git config core.hooksPath .config/githooks",
-		"check": "bun run build && oxfmt . && oxlint --fix . && rumdl check --fix . && bun run check:knip && bun run check:types && bun run check:tests:unit",
+		"check": "bun run generate && oxfmt . && oxlint --fix . && rumdl check --fix . && bun run check:knip && bun run check:types && bun run check:tests:unit",
 		"check:format": "oxfmt --check .",
 		"check:lint": "oxlint .",
 		"check:docs": "rumdl check .",
@@ -27,7 +27,8 @@
 		"pack:local": "bun run --cwd packages/payload-cache pack:local",
 		"release": "cd packages/payload-cache && npm publish --access public",
 		"release:dry": "cd packages/payload-cache && npm publish --access public --dry-run",
-		"setup:git": "git config blame.ignoreRevsFile .git-blame-ignore-revs"
+		"setup:git": "git config blame.ignoreRevsFile .git-blame-ignore-revs",
+		"generate": "bun run build && bun run --cwd examples/website generate && bun run --cwd examples/without-cache-components generate"
 	},
 	"devDependencies": {
 		"@types/node": "26.6.11",
