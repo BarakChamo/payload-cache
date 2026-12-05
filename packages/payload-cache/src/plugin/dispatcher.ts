@@ -6,8 +6,7 @@ import type {
 	Transport,
 	TransportResult,
 } from '../core/types.js'
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { field, hasMethod } from './guards.js'
 
 export const JOB_TASK_SLUG = 'payload-cache-invalidate'
 
@@ -27,18 +26,23 @@ const inflight = new Set<Promise<unknown>>()
  */
 export async function waitForInvalidations(): Promise<void> {
 	while (inflight.size > 0) {
-		await Promise.allSettled([...inflight])
+		await Promise.allSettled(inflight)
 	}
 }
 
 export async function track<T>(p: Promise<T>): Promise<T> {
 	inflight.add(p)
-	void p.finally(() => inflight.delete(p))
+	void p.finally(() => {
+		inflight.delete(p)
+	})
 	// On Vercel, keep the function alive until background work finishes. This is what
 	// `waitUntil` from @vercel/functions does, without requiring the package.
 	try {
-		const ctx = (globalThis as any)[Symbol.for('@vercel/request-context')]?.get?.()
-		ctx?.waitUntil?.(p)
+		const holder = field(globalThis, Symbol.for('@vercel/request-context'))
+		const ctx = hasMethod(holder, 'get') ? holder.get() : undefined
+		if (hasMethod(ctx, 'waitUntil')) {
+			ctx.waitUntil(p)
+		}
 	} catch {
 		// Not on Vercel.
 	}
@@ -46,46 +50,92 @@ export async function track<T>(p: Promise<T>): Promise<T> {
 }
 
 const sleep = async (ms: number) =>
-	new Promise<undefined>((r) =>
+	new Promise<undefined>((r) => {
 		setTimeout(() => {
 			r(undefined)
-		}, ms),
-	)
+		}, ms)
+	})
+
+/** @description The transaction Payload tracks on a request: `req.transactionID`, if any. */
+function transactionOf(req: unknown): unknown {
+	return field(req, 'transactionID')
+}
 
 /** @description Wait until Payload has committed (or rolled back) the transaction on `req`. */
-export async function afterTransaction(req: any, timeoutMs = 30_000): Promise<void> {
-	if (!req) {
+export async function afterTransaction(req: unknown, timeoutMs = 30_000): Promise<void> {
+	if (req === null || req === undefined) {
 		return
 	}
 	const deadline = Date.now() + timeoutMs
 	// `commitTransaction` / `killTransaction` delete `req.transactionID` when they finish.
 	// `initTransaction` first stores a Promise. When the adapter starts no transaction (SQLite by
 	// Default) that Promise resolves to nothing and stays on the request, so look at what it holds.
-	while (req.transactionID !== undefined && req.transactionID !== null && Date.now() < deadline) {
-		const id = req.transactionID
+	while (transactionOf(req) !== undefined && transactionOf(req) !== null && Date.now() < deadline) {
+		const id = transactionOf(req)
 		if (id instanceof Promise) {
-			const resolved = await Promise.race([id.catch(() => {}), sleep(deadline - Date.now())])
+			const started: Promise<unknown> = id.catch(() => null)
+			const settled = await Promise.race([started, sleep(deadline - Date.now())])
+			const resolved = Boolean(settled)
 			// No transaction was started (or starting one failed): nothing to wait for.
-			if (!resolved && req.transactionID === id) {
+			if (!resolved && transactionOf(req) === id) {
 				return
 			}
-			if (req.transactionID === id) {
+			if (transactionOf(req) === id) {
 				await sleep(5)
 			}
-			continue
+		} else {
+			await sleep(5)
 		}
-		await sleep(5)
 	}
 }
 
-export class Dispatcher {
-	constructor(private readonly options: DispatcherOptions) {}
+/** @description Why a transport could not invalidate, for log messages. */
+function failureReason(result: Extract<TransportResult, { ok: false }>): string {
+	if (result.reason === 'no-request-scope') {
+		return 'the write happened outside a request (script, migration, job runner)'
+	}
+	if (result.reason === 'unavailable') {
+		return 'the transport is not available in this runtime'
+	}
+	return `the transport failed: ${String(result.error)}`
+}
 
-	get transportName(): string {
+/**
+ * @description The batch as a plain JSON value, the form a job stores as its input. JSON semantics
+ * (undefined fields dropped) are the point, so this is not a structured clone.
+ */
+function toJsonValue(batch: InvalidationBatch): unknown {
+	const json = JSON.stringify(batch)
+	const value: unknown = JSON.parse(json)
+	return value
+}
+
+/** @description Queue the invalidation job on Payload's job queue. */
+async function queueJob(payload: unknown, batch: InvalidationBatch, req: unknown): Promise<void> {
+	const jobs = field(payload, 'jobs')
+	if (!hasMethod(jobs, 'queue')) {
+		throw new TypeError('payload.jobs.queue is not a function')
+	}
+	await jobs.queue({
+		input: { batch: toJsonValue(batch) },
+		overrideAccess: true,
+		req,
+		task: JOB_TASK_SLUG,
+	})
+}
+
+export class Dispatcher {
+	private readonly options: DispatcherOptions
+
+	public constructor(options: DispatcherOptions) {
+		this.options = options
+	}
+
+	public get transportName(): string {
 		return this.options.transport.name
 	}
 
-	async dispatch(batch: InvalidationBatch, payload: any, req?: any): Promise<void> {
+	public async dispatch(batch: InvalidationBatch, payload: unknown, req?: unknown): Promise<void> {
 		if (batch.soft.length === 0 && batch.hard.length === 0) {
 			return
 		}
@@ -100,7 +150,7 @@ export class Dispatcher {
 			}
 		}
 
-		if (transport.afterCommit) {
+		if (transport.afterCommit === true) {
 			// Background: the write's response must not wait for, nor fail because of, a remote call.
 			void track(
 				(async () => {
@@ -120,8 +170,8 @@ export class Dispatcher {
 		batch: InvalidationBatch,
 		transportName: string,
 		result: TransportResult,
-		payload: any,
-		req: any,
+		payload: unknown,
+		req: unknown,
 	): Promise<void> {
 		const { fallback, log } = this.options
 		if (result.ok) {
@@ -136,12 +186,7 @@ export class Dispatcher {
 			return
 		}
 
-		const why =
-			result.reason === 'no-request-scope'
-				? 'the write happened outside a request (script, migration, job runner)'
-				: result.reason === 'unavailable'
-					? 'the transport is not available in this runtime'
-					: `the transport failed: ${String((result as { error?: unknown }).error)}`
+		const why = failureReason(result)
 
 		if (fallback === 'log') {
 			log.warn(
@@ -155,12 +200,7 @@ export class Dispatcher {
 
 		if (fallback === 'job') {
 			try {
-				await payload.jobs.queue({
-					input: { batch: JSON.parse(JSON.stringify(batch)) },
-					overrideAccess: true,
-					req,
-					task: JOB_TASK_SLUG,
-				})
+				await queueJob(payload, batch, req)
 				log.debug(`queued job ${JOB_TASK_SLUG} because ${why}`)
 				await this.report({ batch, fallback: 'job', result, transport: transportName })
 			} catch (error) {
@@ -174,7 +214,7 @@ export class Dispatcher {
 
 		const fb = fallback
 		const runFallback = async () => {
-			if (fb.afterCommit) {
+			if (fb.afterCommit === true) {
 				await afterTransaction(req)
 			}
 			let fbResult: TransportResult
@@ -186,17 +226,15 @@ export class Dispatcher {
 			if (fbResult.ok) {
 				log.debug(`invalidated via fallback ${fb.name} because ${why}`)
 			} else {
-				log.error(
-					`fallback ${fb.name} failed too: ${String((fbResult as { error?: unknown }).error ?? fbResult.reason)}`,
-					{
-						hard: batch.hard,
-						soft: batch.soft,
-					},
-				)
+				const detail: unknown = fbResult.error ?? fbResult.reason
+				log.error(`fallback ${fb.name} failed too: ${String(detail)}`, {
+					hard: batch.hard,
+					soft: batch.soft,
+				})
 			}
 			await this.report({ batch, fallback: fb.name, result: fbResult, transport: transportName })
 		}
-		if (fb.afterCommit) {
+		if (fb.afterCommit === true) {
 			void track(runFallback())
 		} else {
 			await runFallback()

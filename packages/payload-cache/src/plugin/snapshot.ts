@@ -1,4 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { field, hasMethod, isRecord } from './guards.js'
+
+/** @description A stored document as the snapshot reads it. */
+type Snapshot = null | Record<string, unknown> | undefined
 
 /**
  * @description A copy of `req` for nested Local API calls. Payload's `createLocalReq` mutates the request it
@@ -6,16 +9,32 @@
  * hook's request object. The copy shares `transactionID`, so it reads the write's uncommitted
  * state on transactional databases.
  */
-export function childRequest(req: any): any {
-	if (!req) {
+function childRequest(req: unknown): Record<string, unknown> | undefined {
+	if (!isRecord(req)) {
 		return undefined
 	}
+	const context = field(req, 'context')
+	const query = field(req, 'query')
 	return {
 		...req,
-		context: { ...req.context },
+		context: { ...(isRecord(context) ? context : undefined) },
 		payloadDataLoader: undefined,
-		query: { ...req.query },
+		query: { ...(isRecord(query) ? query : undefined) },
 	}
+}
+
+/** @description `'all'` when the Payload config has localization, so every locale is read. */
+function allLocales(payload: unknown): 'all' | undefined {
+	const localized = Boolean(field(field(payload, 'config'), 'localization'))
+	return localized ? 'all' : undefined
+}
+
+/** @description What a Local API read returned: the document, null when missing. */
+function toSnapshot(doc: unknown): Snapshot {
+	if (doc === undefined || doc === null) {
+		return null
+	}
+	return isRecord(doc) ? doc : undefined
 }
 
 /**
@@ -23,46 +42,52 @@ export function childRequest(req: any): any {
  * `null` means "does not exist"; `undefined` means "could not be read".
  */
 export async function readCollectionSnapshot(
-	payload: any,
-	req: any,
+	payload: unknown,
+	req: unknown,
 	collection: string,
 	id: number | string,
-): Promise<null | Record<string, any> | undefined> {
+): Promise<Snapshot> {
 	try {
+		if (!hasMethod(payload, 'findByID')) {
+			return undefined
+		}
 		const doc = await payload.findByID({
 			collection,
 			depth: 0,
 			disableErrors: true,
 			draft: false,
 			id,
-			locale: payload.config.localization ? 'all' : undefined,
+			locale: allLocales(payload),
 			overrideAccess: true,
 			req: childRequest(req),
 			showHiddenFields: true,
 			trash: true,
 		})
-		return doc ?? null
+		return toSnapshot(doc)
 	} catch {
 		return undefined
 	}
 }
 
 export async function readGlobalSnapshot(
-	payload: any,
-	req: any,
+	payload: unknown,
+	req: unknown,
 	slug: string,
-): Promise<null | Record<string, any> | undefined> {
+): Promise<Snapshot> {
 	try {
+		if (!hasMethod(payload, 'findGlobal')) {
+			return undefined
+		}
 		const doc = await payload.findGlobal({
 			depth: 0,
 			draft: false,
-			locale: payload.config.localization ? 'all' : undefined,
+			locale: allLocales(payload),
 			overrideAccess: true,
 			req: childRequest(req),
 			showHiddenFields: true,
 			slug,
 		})
-		return doc ?? null
+		return toSnapshot(doc)
 	} catch {
 		return undefined
 	}
