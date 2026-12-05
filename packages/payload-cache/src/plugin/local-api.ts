@@ -4,10 +4,10 @@
  */
 import type { Payload } from 'payload'
 
+import { isRecord } from '../core/guards.js'
 import { stableStringify } from '../core/hash.js'
 import { preReadTags } from '../core/read-tags.js'
 import type { OperationArgs } from './hook-types.js'
-import { isRecord } from './hook-types.js'
 import { nextEnv } from './next-env.js'
 import type { Kind, ReadOptionsLookup } from './read-support.js'
 import {

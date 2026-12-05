@@ -1,6 +1,7 @@
 import type { JsonObject, Payload, PayloadRequest } from 'payload'
 
 import { envFlag } from '../core/env.js'
+import { isRecord } from '../core/guards.js'
 import { createLogger } from '../core/logger.js'
 import type { CollectionCacheOptions, PayloadCacheOptions } from '../core/options.js'
 import { isTrackedByDefault } from '../core/options.js'
@@ -13,7 +14,6 @@ import { computeWriteTags } from '../core/write-tags.js'
 import { nextTransport } from '../transports/next.js'
 import { Dispatcher } from './dispatcher.js'
 import type { RequestFields } from './hook-types.js'
-import { isRecord } from './hook-types.js'
 
 /** @description A document as `extraTags` receives it, or undefined when there is none. */
 function jsonObject(value: unknown): JsonObject | undefined {

@@ -1,4 +1,4 @@
-import { field, hasMethod, isRecord } from './guards.js'
+import { field, hasMethod, isRecord } from '../core/guards.js'
 
 /** @description A stored document as the snapshot reads it. */
 type Snapshot = null | Record<string, unknown> | undefined

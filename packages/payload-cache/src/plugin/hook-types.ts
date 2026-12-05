@@ -1,5 +1,6 @@
 import type { PayloadRequest } from 'payload'
 
+import { isRecord } from '../core/guards.js'
 import type { Sort, Where } from '../core/query-tags.js'
 
 /**
@@ -73,10 +74,6 @@ export type BeforeOperationHook = <A extends OperationArgs | undefined>(
  * was given, typed per operation.
  */
 export type AfterOperationHook = <I extends AfterOperationInput>(input: I) => Promise<I['result']>
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null
-}
 
 /**
  * @description Operation arguments as a record of unknown values, or undefined when Payload passed

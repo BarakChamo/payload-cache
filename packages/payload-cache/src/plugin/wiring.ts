@@ -4,11 +4,11 @@
  */
 import type { CollectionConfig, Config, GlobalConfig, PayloadRequest, TaskConfig } from 'payload'
 
+import { field, isRecord } from '../core/guards.js'
 import type { PayloadCacheOptions } from '../core/options.js'
 import type { InvalidationBatch } from '../core/types.js'
 import { nextTransport } from '../transports/next.js'
 import { JOB_TASK_SLUG } from './dispatcher.js'
-import { field, isRecord } from './guards.js'
 import type { ReadCaching } from './reads.js'
 import type { CacheRuntime } from './runtime.js'
 

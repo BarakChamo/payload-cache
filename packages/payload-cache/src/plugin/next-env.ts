@@ -6,7 +6,7 @@
  * the loaders resolve to null and the read hooks do nothing. Tests replace the loaders with
  * `setNextEnvForTests`.
  */
-import { field, hasMethod } from './guards.js'
+import { field, hasMethod } from '../core/guards.js'
 
 interface NextCacheApi {
 	cacheTag?: (...tags: string[]) => void

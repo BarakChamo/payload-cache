@@ -1,5 +1,6 @@
 import type { PayloadRequest } from 'payload'
 
+import { field, hasMethod } from '../core/guards.js'
 import type {
 	InvalidationBatch,
 	InvalidationProfile,
@@ -8,7 +9,6 @@ import type {
 	Transport,
 	TransportResult,
 } from '../core/types.js'
-import { field, hasMethod } from './guards.js'
 
 export const JOB_TASK_SLUG = 'payload-cache-invalidate'
 

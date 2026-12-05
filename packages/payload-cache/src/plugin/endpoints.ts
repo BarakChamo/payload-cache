@@ -4,9 +4,9 @@
  */
 import type { Endpoint, PayloadRequest } from 'payload'
 
+import { field } from '../core/guards.js'
 import type { PayloadCacheOptions, ResolvedSharedOptions } from '../core/options.js'
 import { getSchemaIndex } from '../core/schema.js'
-import { field } from './guards.js'
 import type { ReadCaching } from './reads.js'
 import type { CacheRuntime } from './runtime.js'
 

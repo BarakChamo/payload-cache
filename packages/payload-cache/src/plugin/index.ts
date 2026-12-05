@@ -1,12 +1,12 @@
 import type { Config, Payload, Plugin } from 'payload'
 
 import { envFlag } from '../core/env.js'
+import { field } from '../core/guards.js'
 import type { PayloadCacheOptions, ResolvedSharedOptions } from '../core/options.js'
 import { SHARED_OPTIONS_KEY } from '../core/options.js'
 import { coarseTags } from '../core/read-tags.js'
 import { getSchemaIndex } from '../core/schema.js'
 import { purgeEndpoint, statusEndpoint } from './endpoints.js'
-import { field } from './guards.js'
 import { preflight } from './preflight.js'
 import { ReadCaching } from './reads.js'
 import { CacheRuntime } from './runtime.js'
