@@ -1,6 +1,6 @@
-import type { ChangeEvent } from './write-tags.js'
+import type { PayloadRequest } from 'payload'
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { ChangeEvent } from './write-tags.js'
 
 /**
  * @description How long invalidated content may still be served while it refreshes.
@@ -32,8 +32,9 @@ export interface InvalidationBatch {
 }
 
 export interface TransportContext {
-	payload: any
-	req?: any
+	/** @description The Payload instance (Payload 3 or 4), for transports that need it. */
+	payload: unknown
+	req?: PayloadRequest
 	profiles: { hard: InvalidationProfile; soft: InvalidationProfile }
 	log: Logger
 }
@@ -51,14 +52,14 @@ export interface Transport {
 	 * route handler or Server Action finishes, which is after Payload commits).
 	 */
 	afterCommit?: boolean
-	send(batch: InvalidationBatch, ctx: TransportContext): Promise<TransportResult>
+	send: (batch: InvalidationBatch, ctx: TransportContext) => Promise<TransportResult>
 }
 
 export interface Logger {
-	debug(msg: string, extra?: Record<string, unknown>): void
-	info(msg: string, extra?: Record<string, unknown>): void
-	warn(msg: string, extra?: Record<string, unknown>): void
-	error(msg: string, extra?: Record<string, unknown>): void
+	debug: (msg: string, extra?: Record<string, unknown>) => void
+	info: (msg: string, extra?: Record<string, unknown>) => void
+	warn: (msg: string, extra?: Record<string, unknown>) => void
+	error: (msg: string, extra?: Record<string, unknown>) => void
 }
 
 export interface InvalidationReport {

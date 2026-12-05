@@ -1,3 +1,4 @@
+import { isNonEmptyString } from './guards.js'
 import { hash } from './hash.js'
 
 /** @description Next.js and Vercel both reject tags longer than 256 characters (bytes on Vercel). */
@@ -47,34 +48,39 @@ export interface TagOptions {
  */
 export interface Tagger {
 	readonly base: string
-	all(): string
-	doc(collection: string, id: number | string, locale?: null | string): string
-	global(slug: string, locale?: null | string): string
-	value(collection: string, path: string, normalizedValue: string, locale?: null | string): string
-	field(collection: string, path: string, locale?: null | string): string
-	membership(collection: string): string
+	all: () => string
+	doc: (collection: string, id: number | string, locale?: null | string) => string
+	global: (slug: string, locale?: null | string) => string
+	value: (
+		collection: string,
+		path: string,
+		normalizedValue: string,
+		locale?: null | string,
+	) => string
+	field: (collection: string, path: string, locale?: null | string) => string
+	membership: (collection: string) => string
 	/**
 	 * @description A document's existence/visibility, for reads that contain only its ID (unpopulated
 	 * relationships: depth exhausted or not readable). Without `id`: any such change in the
 	 * collection.
 	 */
-	existence(collection: string, id?: number | string): string
-	collection(collection: string): string
+	existence: (collection: string, id?: number | string) => string
+	collection: (collection: string) => string
 	/**
 	 * @description Attached to every read that touches a collection; never emitted by writes. Used only to
 	 * purge everything derived from one collection (admin panel, `purge({ collection })`).
 	 */
-	scope(collection: string): string
+	scope: (collection: string) => string
 	/**
 	 * @description A tag in this library's namespace for your own use, e.g.
 	 * `tags.custom('navigation')`.
 	 */
-	custom(name: string): string
+	custom: (name: string) => string
 	/** @description True when `tag` was produced by this tagger. */
-	owns(tag: string): boolean
+	owns: (tag: string) => boolean
 }
 
-const SAFE_SEGMENT = /^[\w.\-/]{1,64}$/
+const SAFE_SEGMENT = /^[\w.\-/]{1,64}$/u
 
 /** @description Keep a tag segment readable when it is safe, hash it otherwise. */
 function segment(value: number | string): string {
@@ -83,16 +89,16 @@ function segment(value: number | string): string {
 }
 
 function withLocale(tag: string, locale?: null | string): string {
-	return locale ? `${tag}@${segment(locale)}` : tag
+	return isNonEmptyString(locale) ? `${tag}@${segment(locale)}` : tag
 }
 
 export function createTagger(options: TagOptions = {}): Tagger {
 	const prefix = options.prefix ?? 'pc'
-	if (!/^[\w-]{1,16}$/.test(prefix)) {
+	if (!/^[\w-]{1,16}$/u.test(prefix)) {
 		throw new Error(`[payload-cache] tag prefix must match /^[\\w-]{1,16}$/, received "${prefix}"`)
 	}
-	const ns = options.namespace ? segment(options.namespace) : undefined
-	const base = ns ? `${prefix}:${ns}` : prefix
+	const ns = isNonEmptyString(options.namespace) ? segment(options.namespace) : undefined
+	const base = isNonEmptyString(ns) ? `${prefix}:${ns}` : prefix
 
 	const finalize = (tag: string): string =>
 		tag.length <= MAX_TAG_LENGTH ? tag : `${base}:h:${hash(tag)}`

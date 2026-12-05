@@ -1,8 +1,8 @@
+import { childFields, unnamedChildren } from './fields.js'
+import { arrayOf, isNonEmptyString, isPlainObject, prop } from './guards.js'
 import { stableStringify } from './hash.js'
 import type { AnyField, EntityInfo, SchemaIndex } from './schema.js'
 import { blocksOf } from './schema.js'
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 /**
  * @description Normalize a stored or queried value to the string that value tags are built from.
@@ -10,13 +10,16 @@ import { blocksOf } from './schema.js'
  * unpopulated relationship, Date vs ISO string) normalize to the same string.
  */
 export function normalizeValue(value: unknown): string {
-	if (value === null || value === undefined) {
+	if (value === null) {
 		return 'null'
 	}
 	if (value instanceof Date) {
 		return value.toISOString()
 	}
 	switch (typeof value) {
+		case 'undefined': {
+			return 'null'
+		}
 		case 'string': {
 			return value
 		}
@@ -26,37 +29,36 @@ export function normalizeValue(value: unknown): string {
 			return String(value)
 		}
 		case 'object': {
-			const obj = value as Record<string, unknown>
-			if ('relationTo' in obj && 'value' in obj && typeof obj.relationTo === 'string') {
-				return `${obj.relationTo}:${normalizeValue(obj.value)}`
+			if ('relationTo' in value && 'value' in value && typeof value.relationTo === 'string') {
+				return `${value.relationTo}:${normalizeValue(value.value)}`
 			}
-			if ('id' in obj && (typeof obj.id === 'string' || typeof obj.id === 'number')) {
-				return String(obj.id)
+			if ('id' in value && (typeof value.id === 'string' || typeof value.id === 'number')) {
+				return String(value.id)
 			}
-			return stableStringify(obj)
+			return stableStringify(value)
+		}
+		case 'symbol':
+		case 'function': {
+			return value.toString()
 		}
 		default: {
-			return String(value)
+			// Unreachable: every `typeof` result is handled above.
+			return 'null'
 		}
 	}
 }
 
-export function isPlainObject(value: unknown): value is Record<string, any> {
-	return (
-		typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-	)
-}
-
 /** @description True when `value` looks like `{ [locale]: … }` for the configured locales. */
 export function isLocaleMap(value: unknown, index: SchemaIndex): value is Record<string, unknown> {
-	if (!index.locales || !isPlainObject(value)) {
+	const locales = index.locales
+	if (!locales || !isPlainObject(value)) {
 		return false
 	}
 	const keys = Object.keys(value)
 	if (keys.length === 0) {
 		return true
 	}
-	return keys.every((k) => index.locales!.codes.includes(k))
+	return keys.every((k) => locales.codes.includes(k))
 }
 
 export interface Leaf {
@@ -76,133 +78,146 @@ export type Leaves = Map<string, Leaf>
 const leafKey = (path: string, locale: null | string) => `${path}\u0000${locale ?? ''}`
 
 /**
- * @description Flatten a depth-0, `locale: 'all'` document into one leaf per (queryable path, locale),
- * mirroring the paths `where` clauses use (array and block indices removed).
+ * @description Where a value sits: its path (or the prefix of the fields under it) and the locale
+ * it belongs to.
  */
-export function flattenDocument(
-	entity: EntityInfo,
-	doc: Record<string, any>,
-	index: SchemaIndex,
-): Leaves {
-	const leaves: Leaves = new Map()
+interface Scope {
+	path: string
+	locale: null | string
+	inLocalized: boolean
+}
 
-	const add = (path: string, locale: null | string, raw: unknown) => {
-		const info = entity.paths.get(path)
+/** @description Join fields and virtual fields store nothing; `ui` fields never carry data. */
+function isStored(field: AnyField): boolean {
+	const virtual = Boolean(field.virtual)
+	return field.type !== 'ui' && field.type !== 'join' && !virtual
+}
+
+/** @description Walks a document's stored values into leaves. */
+class Flattener {
+	public readonly leaves: Leaves = new Map()
+	private readonly entity: EntityInfo
+	private readonly index: SchemaIndex
+
+	public constructor(entity: EntityInfo, index: SchemaIndex) {
+		this.entity = entity
+		this.index = index
+	}
+
+	public walk(fields: AnyField[], obj: object | undefined, at: Scope): void {
+		for (const field of fields.filter((f) => isStored(f))) {
+			if (isNonEmptyString(field.name)) {
+				this.walkNamed(field, field.name, obj, at)
+			} else {
+				for (const list of unnamedChildren(field)) {
+					this.walk(list, obj, at)
+				}
+			}
+		}
+	}
+
+	private add(path: string, locale: null | string, raw: unknown): void {
+		const info = this.entity.paths.get(path)
 		const indexable = info?.indexable ?? false
 		const localized = locale !== null
 		const key = leafKey(path, locale)
-		let leaf = leaves.get(key)
+		let leaf = this.leaves.get(key)
 		if (!leaf) {
 			leaf = { digest: [], indexable, locale, localized, path, values: new Set() }
-			leaves.set(key, leaf)
+			this.leaves.set(key, leaf)
 		}
 		leaf.digest.push(stableStringify(raw))
-		if (indexable) {
-			if (Array.isArray(raw)) {
-				if (raw.length === 0) {
-					leaf.values.add('null')
-				}
-				for (const item of raw) {
-					leaf.values.add(normalizeValue(item))
-				}
-			} else {
-				leaf.values.add(normalizeValue(raw))
+		if (!indexable) {
+			return
+		}
+		if (Array.isArray(raw)) {
+			if (raw.length === 0) {
+				leaf.values.add('null')
 			}
+			for (const item of raw) {
+				leaf.values.add(normalizeValue(item))
+			}
+		} else {
+			leaf.values.add(normalizeValue(raw))
 		}
 	}
 
-	const walk = (
-		fields: AnyField[],
-		obj: Record<string, any> | undefined,
-		prefix: string,
-		locale: null | string,
-		inLocalized: boolean,
-	) => {
-		for (const field of fields) {
-			if (field.type === 'ui' || field.type === 'join' || field.virtual) {
-				continue
+	private walkNamed(field: AnyField, name: string, obj: object | undefined, at: Scope): void {
+		const path = at.path === '' ? name : `${at.path}.${name}`
+		const raw = obj === undefined ? undefined : prop(obj, name)
+		const fieldLocalized = Boolean(field.localized)
+		const locales = this.index.locales
+		if (fieldLocalized && !at.inLocalized && locales && isLocaleMap(raw, this.index)) {
+			for (const code of locales.codes) {
+				this.walkValue(field, raw[code], { inLocalized: true, locale: code, path })
 			}
-			if (!field.name) {
-				if (field.type === 'tabs') {
-					for (const tab of field.tabs ?? []) {
-						if (tab.name) {
-							walk([{ ...tab, type: 'group' }], obj, prefix, locale, inLocalized)
-						} else {
-							walk(tab.fields ?? [], obj, prefix, locale, inLocalized)
-						}
-					}
-				} else {
-					walk(field.flattenedFields ?? field.fields ?? [], obj, prefix, locale, inLocalized)
-				}
-				continue
-			}
-			const path = prefix ? `${prefix}.${field.name}` : field.name
-			const raw = obj?.[field.name]
-			if (field.localized && !inLocalized && index.locales && isLocaleMap(raw, index)) {
-				for (const code of index.locales.codes) {
-					walkValue(field, raw[code], path, code, true)
-				}
-			} else {
-				walkValue(field, raw, path, locale, inLocalized || Boolean(field.localized))
-			}
+		} else {
+			this.walkValue(field, raw, {
+				inLocalized: at.inLocalized || fieldLocalized,
+				locale: at.locale,
+				path,
+			})
 		}
 	}
 
-	const walkValue = (
-		field: AnyField,
-		raw: unknown,
-		path: string,
-		locale: null | string,
-		inLocalized: boolean,
-	) => {
-		const children: AnyField[] = field.flattenedFields ?? field.fields ?? []
+	private walkValue(field: AnyField, raw: unknown, at: Scope): void {
+		const children = childFields(field)
 		switch (field.type) {
 			case 'group':
 			case 'tab': {
-				walk(children, isPlainObject(raw) ? raw : undefined, path, locale, inLocalized)
+				this.walk(children, isPlainObject(raw) ? raw : undefined, at)
 				return
 			}
 			case 'array': {
-				const rows = Array.isArray(raw) ? raw : []
+				const rows = arrayOf(raw)
 				// Record the row count so adding/removing rows is detected even without child changes.
-				add(path, locale, rows.length)
+				this.add(at.path, at.locale, rows.length)
 				for (const row of rows) {
-					walk(children, isPlainObject(row) ? row : undefined, path, locale, inLocalized)
+					this.walk(children, isPlainObject(row) ? row : undefined, at)
 				}
 				if (rows.length === 0) {
-					walk(children, undefined, path, locale, inLocalized)
+					this.walk(children, undefined, at)
 				}
 				return
 			}
 			case 'blocks': {
-				const rows = Array.isArray(raw) ? raw : []
-				add(path, locale, rows.length)
-				const types: string[] = []
-				for (const row of rows) {
-					if (!isPlainObject(row)) {
-						continue
-					}
-					types.push(String(row.blockType))
-					const block =
-						blocksOf(field, index).find((b) => b.slug === row.blockType) ??
-						index.blocks.get(row.blockType)
-					if (block) {
-						walk(block.flattenedFields ?? block.fields ?? [], row, path, locale, inLocalized)
-					} else {
-						add(`${path}.~unknown`, locale, row)
-					}
-				}
-				add(`${path}.blockType`, locale, types)
+				this.walkBlocks(field, raw, at)
 				return
 			}
 			default: {
-				add(path, locale, raw ?? null)
+				this.add(at.path, at.locale, raw ?? null)
 			}
 		}
 	}
 
-	walk(entity.fields, doc, '', null, false)
-	return leaves
+	private walkBlocks(field: AnyField, raw: unknown, at: Scope): void {
+		const rows = arrayOf(raw)
+		this.add(at.path, at.locale, rows.length)
+		const types: string[] = []
+		for (const row of rows.filter((r) => isPlainObject(r))) {
+			const blockType = row.blockType
+			types.push(String(blockType))
+			const block =
+				blocksOf(field, this.index).find((b) => b.slug === blockType) ??
+				(typeof blockType === 'string' ? this.index.blocks.get(blockType) : undefined)
+			if (block) {
+				this.walk(childFields(block), row, at)
+			} else {
+				this.add(`${at.path}.~unknown`, at.locale, row)
+			}
+		}
+		this.add(`${at.path}.blockType`, at.locale, types)
+	}
+}
+
+/**
+ * @description Flatten a depth-0, `locale: 'all'` document into one leaf per (queryable path, locale),
+ * mirroring the paths `where` clauses use (array and block indices removed).
+ */
+export function flattenDocument(entity: EntityInfo, doc: object, index: SchemaIndex): Leaves {
+	const flattener = new Flattener(entity, index)
+	flattener.walk(entity.fields, doc, { inLocalized: false, locale: null, path: '' })
+	return flattener.leaves
 }
 
 export function leafDigest(leaf: Leaf | undefined): string {
