@@ -2,7 +2,7 @@
  * @description The plugin's REST endpoints: `POST /payload-cache/purge` and
  * `GET /payload-cache/status`, both restricted to admin users by default.
  */
-import type { Endpoint, Payload } from 'payload'
+import type { Endpoint, PayloadRequest } from 'payload'
 
 import type { PayloadCacheOptions, ResolvedSharedOptions } from '../core/options.js'
 import { getSchemaIndex } from '../core/schema.js'
@@ -18,20 +18,15 @@ interface AccessRequest {
 	user?: null | { collection?: unknown }
 }
 
-/** @description What the endpoints read from Payload's request. */
-interface EndpointRequest extends AccessRequest {
-	data?: unknown
-	headers?: { get?: (name: string) => null | string }
-	json?: () => Promise<unknown>
-	payload: Payload
-}
+/** @description Payload's request, as the endpoint handlers receive it. */
+type EndpointRequest = PayloadRequest
 
 function nonEmpty(value: null | string | undefined): value is string {
 	return value !== undefined && value !== null && value !== ''
 }
 
 async function readJSON(req: EndpointRequest): Promise<unknown> {
-	if (typeof req.data === 'object' && req.data !== null) {
+	if (req.data) {
 		return req.data
 	}
 	if (typeof req.json === 'function') {
@@ -90,8 +85,8 @@ export function purgeEndpoint(runtime: CacheRuntime, options: PayloadCacheOption
 				return Response.json({ error: 'Forbidden' }, { status: 403 })
 			}
 			// Same-origin check against CSRF: browsers always send Origin on cross-site POSTs.
-			const origin = req.headers?.get?.('origin')
-			const host = req.headers?.get?.('host')
+			const origin = req.headers.get('origin')
+			const host = req.headers.get('host')
 			if (nonEmpty(origin) && nonEmpty(host) && new URL(origin).host !== host) {
 				return Response.json({ error: 'Cross-origin purge rejected' }, { status: 403 })
 			}
