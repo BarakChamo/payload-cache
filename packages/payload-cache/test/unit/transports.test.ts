@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { field } from '../../src/core/guards.js'
 import type { InvalidationBatch, TransportContext } from '../../src/core/types.js'
 import { createRevalidateRoute } from '../../src/next/route.js'
 import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
-import { field } from '../../src/plugin/guards.js'
 import { combineTransports } from '../../src/transports/combine.js'
 import { memoryTransport } from '../../src/transports/memory.js'
 import {

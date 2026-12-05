@@ -1,7 +1,7 @@
 import type { Config, PayloadRequest, Plugin, SanitizedConfig } from 'payload'
 
+import { field, hasMethod } from '../../src/core/guards.js'
 import type { ResolvedReadOptions } from '../../src/core/options.js'
-import { field, hasMethod } from '../../src/plugin/guards.js'
 
 /** @description Unwrap a value a test relies on being present; fails the test with a clear message. */
 export function must<T>(value: null | T | undefined, what = 'value'): T {

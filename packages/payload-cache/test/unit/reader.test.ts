@@ -1,10 +1,10 @@
 import type { SanitizedConfig } from 'payload'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { field } from '../../src/core/guards.js'
 import { createTagger } from '../../src/core/tags.js'
 import type { CacheStore, ReaderInternals, ReadInfo } from '../../src/next/reader.js'
 import { createCache } from '../../src/next/reader.js'
-import { field } from '../../src/plugin/guards.js'
 import { makeConfig } from '../fixtures/config.js'
 import { must } from './helpers.js'
 
