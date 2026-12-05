@@ -1,7 +1,5 @@
 import type { InvalidationBatch, Transport, TransportResult } from '../core/types.js'
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 export const SIGNATURE_HEADER = 'x-payload-cache-signature'
 
 export interface WebhookPayload {
@@ -39,8 +37,8 @@ function timingSafeEqual(a: string, b: string): boolean {
 		return false
 	}
 	let diff = 0
-	for (let i = 0; i < a.length; i++) {
-		diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+	for (let i = 0; i < a.length; i += 1) {
+		diff |= (a.codePointAt(i) ?? 0) ^ (b.codePointAt(i) ?? 0)
 	}
 	return diff === 0
 }
@@ -55,7 +53,7 @@ export async function verifyWebhook(
 	header: null | string | undefined,
 	toleranceSeconds = 300,
 ): Promise<boolean> {
-	if (!header) {
+	if (header === null || header === undefined || header === '') {
 		return false
 	}
 	const parts = Object.fromEntries(
@@ -65,13 +63,14 @@ export async function verifyWebhook(
 		}),
 	)
 	const t = Number(parts.t)
-	if (!Number.isFinite(t) || !parts.v1) {
+	const { v1 } = parts
+	if (!Number.isFinite(t) || v1 === undefined || v1 === '') {
 		return false
 	}
 	if (Math.abs(Math.floor(Date.now() / 1000) - t) > toleranceSeconds) {
 		return false
 	}
-	return timingSafeEqual(await hmac(secret, `${t}.${body}`), parts.v1)
+	return timingSafeEqual(await hmac(secret, `${t}.${body}`), v1)
 }
 
 export interface WebhookTransportOptions {
@@ -113,7 +112,7 @@ export function webhookTransport(options: WebhookTransportOptions): Transport {
 			}
 			const body = JSON.stringify(payload)
 			let lastError: unknown
-			for (let attempt = 0; attempt <= retries; attempt++) {
+			for (let attempt = 0; attempt <= retries; attempt += 1) {
 				const controller = new AbortController()
 				const timer = setTimeout(() => {
 					controller.abort()
@@ -132,9 +131,8 @@ export function webhookTransport(options: WebhookTransportOptions): Transport {
 					if (res.ok) {
 						return { ok: true }
 					}
-					lastError = new Error(
-						`webhook responded ${res.status}: ${(await res.text()).slice(0, 200)}`,
-					)
+					const text = await res.text()
+					lastError = new Error(`webhook responded ${res.status}: ${text.slice(0, 200)}`)
 					if (res.status < 500 && res.status !== 429) {
 						break
 					}
@@ -143,7 +141,9 @@ export function webhookTransport(options: WebhookTransportOptions): Transport {
 				} finally {
 					clearTimeout(timer)
 				}
-				await new Promise((r) => setTimeout(r, 2 ** attempt * 250))
+				await new Promise((r) => {
+					setTimeout(r, 2 ** attempt * 250)
+				})
 			}
 			return { error: lastError, ok: false, reason: 'error' }
 		},

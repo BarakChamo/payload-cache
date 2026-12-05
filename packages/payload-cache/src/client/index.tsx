@@ -29,6 +29,68 @@ const btn: CSSProperties = {
 }
 const select: CSSProperties = { font: 'inherit', padding: '5px 8px' }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null
+
+const isStringList = (value: unknown): value is string[] =>
+	Array.isArray(value) && value.every((item) => typeof item === 'string')
+
+/** @description Checks the response of the plugin's status endpoint. */
+function isStatus(value: unknown): value is Status {
+	return (
+		isRecord(value) &&
+		isStringList(value.collections) &&
+		isStringList(value.globals) &&
+		(value.namespace === null || typeof value.namespace === 'string') &&
+		typeof value.prefix === 'string' &&
+		typeof value.transport === 'string'
+	)
+}
+
+async function loadStatus(apiRoute: string): Promise<null | Status> {
+	const res = await fetch(`${apiRoute}/payload-cache/status`, { credentials: 'include' })
+	if (res.status === 403) {
+		return null
+	}
+	if (!res.ok) {
+		throw new Error(`status ${res.status}`)
+	}
+	const json: unknown = await res.json()
+	if (!isStatus(json)) {
+		throw new Error('unexpected status response')
+	}
+	return json
+}
+
+type PurgeOutcome = { error: string; ok: false } | { ok: true; tags: number }
+
+/** @description Calls the plugin's purge endpoint; never throws. */
+async function requestPurge(
+	apiRoute: string,
+	body: Record<string, unknown>,
+): Promise<PurgeOutcome> {
+	try {
+		const res = await fetch(`${apiRoute}/payload-cache/purge`, {
+			body: JSON.stringify(body),
+			credentials: 'include',
+			headers: { 'content-type': 'application/json' },
+			method: 'POST',
+		})
+		const json: unknown = await res.json()
+		const record = isRecord(json) ? json : {}
+		if (!res.ok) {
+			const reason: unknown = record.error ?? `status ${res.status}`
+			throw new Error(String(reason))
+		}
+		if (!Array.isArray(record.tags)) {
+			throw new TypeError('unexpected purge response')
+		}
+		return { ok: true, tags: record.tags.length }
+	} catch (error) {
+		return { error: String(error), ok: false }
+	}
+}
+
 /**
  * @description Dashboard panel added by the payload-cache plugin: purge everything, a collection, a
  * global or one document. Registered automatically as `beforeDashboard`; disable with `admin.panel:
@@ -44,18 +106,11 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 	const [busy, setBusy] = useState(false)
 
 	useEffect(() => {
-		fetch(`${apiRoute}/payload-cache/status`, { credentials: 'include' })
-			.then(async (res) => {
-				if (res.status === 403) {
-					return null
-				}
-				if (!res.ok) {
-					throw new Error(`status ${res.status}`)
-				}
-				return (await res.json()) as Status
+		loadStatus(apiRoute)
+			.then((loaded) => {
+				setStatus(loaded)
 			})
-			.then(setStatus)
-			.catch((error_) => {
+			.catch((error_: unknown) => {
 				setError(String(error_))
 			})
 	}, [apiRoute])
@@ -65,37 +120,34 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 			setBusy(true)
 			setMessage(null)
 			setError(null)
-			try {
-				const res = await fetch(`${apiRoute}/payload-cache/purge`, {
-					body: JSON.stringify({ ...body, hard }),
-					credentials: 'include',
-					headers: { 'content-type': 'application/json' },
-					method: 'POST',
-				})
-				const json = await res.json()
-				if (!res.ok) {
-					throw new Error(json.error ?? `status ${res.status}`)
-				}
+			const outcome = await requestPurge(apiRoute, { ...body, hard })
+			if (outcome.ok) {
 				setMessage(
-					`Purged ${label} (${json.tags.length} tag${json.tags.length === 1 ? '' : 's'}${hard ? ', immediate' : ''}).`,
+					`Purged ${label} (${outcome.tags} tag${outcome.tags === 1 ? '' : 's'}${hard ? ', immediate' : ''}).`,
 				)
-			} catch (error_) {
-				setError(String(error_))
-			} finally {
-				setBusy(false)
+			} else {
+				setError(outcome.error)
 			}
+			setBusy(false)
 		},
 		[apiRoute, hard],
 	)
 
-	if (!status && !error) {
-		return null
-	}
-	if (!status) {
+	if (status === null) {
 		return null
 	}
 
-	const [kind, slug] = target.split(':') as ['collection' | 'global' | '', string]
+	const [kind = '', slug = ''] = target.split(':')
+	const purgeTarget = () => {
+		if (kind === 'global') {
+			void purge({ global: slug }, `global ${slug}`)
+			return
+		}
+		void purge(
+			{ collection: slug, id: docId || undefined },
+			docId ? `${slug} ${docId}` : `collection ${slug}`,
+		)
+	}
 
 	return (
 		<section aria-label="Cache" style={box}>
@@ -107,7 +159,9 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 			<div style={row}>
 				<button
 					disabled={busy}
-					onClick={async () => purge({ all: true }, 'everything')}
+					onClick={() => {
+						void purge({ all: true }, 'everything')
+					}}
 					style={btn}
 					type="button"
 				>
@@ -148,19 +202,7 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 						value={docId}
 					/>
 				)}
-				<button
-					disabled={busy || !kind}
-					onClick={async () =>
-						kind === 'global'
-							? purge({ global: slug }, `global ${slug}`)
-							: purge(
-									{ collection: slug, id: docId || undefined },
-									docId ? `${slug} ${docId}` : `collection ${slug}`,
-								)
-					}
-					style={btn}
-					type="button"
-				>
+				<button disabled={busy || kind === ''} onClick={purgeTarget} style={btn} type="button">
 					Purge
 				</button>
 				<label style={{ ...row, gap: 4 }}>
@@ -174,13 +216,13 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 					Expire immediately
 				</label>
 			</div>
-			{message && <p style={{ margin: '12px 0 0' }}>{message}</p>}
-			{error && (
+			{(message ?? '') !== '' && <p style={{ margin: '12px 0 0' }}>{message}</p>}
+			{(error ?? '') !== '' && (
 				<p style={{ color: 'var(--theme-error-500, #c00)', margin: '12px 0 0' }}>{error}</p>
 			)}
 			<p style={{ fontSize: 12, margin: '12px 0 0', opacity: 0.6 }}>
 				Transport: {status.transport} · Tag prefix: {status.prefix}
-				{status.namespace ? `:${status.namespace}` : ''}
+				{(status.namespace ?? '') === '' ? '' : `:${status.namespace}`}
 			</p>
 		</section>
 	)

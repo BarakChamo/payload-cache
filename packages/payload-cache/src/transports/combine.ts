@@ -22,7 +22,7 @@ export function combineTransports(...transports: Transport[]): Transport {
 	if (transports.length === 0) {
 		throw new Error('[payload-cache] combineTransports needs at least one transport')
 	}
-	const allAfterCommit = transports.every((t) => t.afterCommit)
+	const allAfterCommit = transports.every((t) => t.afterCommit === true)
 	return {
 		afterCommit: allAfterCommit,
 		name: transports.map((t) => t.name).join('+'),
@@ -31,7 +31,7 @@ export function combineTransports(...transports: Transport[]): Transport {
 				const results = await Promise.all(transports.map(async (t) => safeSend(t, batch, ctx)))
 				return results.find((r) => !r.ok) ?? { ok: true }
 			}
-			const deferred = transports.filter((t) => t.afterCommit)
+			const deferred = transports.filter((t) => t.afterCommit === true)
 			if (deferred.length > 0) {
 				void track(
 					(async () => {
@@ -39,16 +39,15 @@ export function combineTransports(...transports: Transport[]): Transport {
 						for (const t of deferred) {
 							const r = await safeSend(t, batch, ctx)
 							if (!r.ok) {
-								ctx.log.error(
-									`${t.name} failed: ${String((r as { error?: unknown }).error ?? r.reason)}`,
-								)
+								const cause: unknown = r.error ?? r.reason
+								ctx.log.error(`${t.name} failed: ${String(cause)}`)
 							}
 						}
 					})(),
 				)
 			}
 			const inline = await Promise.all(
-				transports.filter((t) => !t.afterCommit).map(async (t) => safeSend(t, batch, ctx)),
+				transports.filter((t) => t.afterCommit !== true).map(async (t) => safeSend(t, batch, ctx)),
 			)
 			return inline.find((r) => !r.ok) ?? { ok: true }
 		},

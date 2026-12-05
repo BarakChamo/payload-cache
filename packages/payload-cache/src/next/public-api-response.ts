@@ -1,0 +1,178 @@
+import type { SanitizedConfig } from 'payload'
+
+import { isProduction } from '../core/env.js'
+import { infoOnce } from '../core/logger.js'
+import type { ResolvedReadOptions } from '../core/options.js'
+import { SHARED_OPTIONS_KEY } from '../core/options.js'
+import type { HttpScope } from '../plugin/http-scope.js'
+import type { CacheRuntime } from '../plugin/runtime.js'
+
+/** @description Response header saying whether, and why not, the response may be cached. */
+export const PUBLIC_API_CACHE_HEADER = 'X-Payload-Cache'
+
+/** @description Vercel accepts at most this many cache tags per response. */
+const MAX_RESPONSE_TAGS = 128
+
+/** @description What the plugin shares with the route through `config.custom`. */
+export interface Shared {
+	coarseTags?: (config: SanitizedConfig, tags: ReadonlySet<string>) => string[]
+	readOptions?: (kind: 'collection' | 'global', slug: string) => null | ResolvedReadOptions
+	runtime?: () => CacheRuntime
+}
+
+const isOptionalFunction = (value: unknown): boolean =>
+	value === undefined || typeof value === 'function'
+
+function isShared(value: unknown): value is Shared {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		(!('coarseTags' in value) || isOptionalFunction(value.coarseTags)) &&
+		(!('readOptions' in value) || isOptionalFunction(value.readOptions)) &&
+		(!('runtime' in value) || isOptionalFunction(value.runtime))
+	)
+}
+
+/** @description The plugin's shared hooks, or none when the plugin is not installed. */
+export function sharedFrom(config: SanitizedConfig): Shared {
+	const value: unknown = config.custom[SHARED_OPTIONS_KEY]
+	return isShared(value) ? value : {}
+}
+
+/** @description A string that is set and not empty. */
+export const hasText = (value: string | undefined): value is string =>
+	value !== undefined && value !== ''
+
+export function refuse(status: number, message: string): Response {
+	return Response.json(
+		{ errors: [{ message }] },
+		{
+			headers: {
+				'Cache-Control': 'private, no-store',
+				[PUBLIC_API_CACHE_HEADER]: `skipped; status ${status}`,
+			},
+			status,
+		},
+	)
+}
+
+/** @description Say once, in development, why the route did not cache precisely (or at all). */
+async function notice(
+	config: SanitizedConfig,
+	payloadInstanceCacheKey: string | undefined,
+	shared: Shared,
+	key: string,
+	message: string,
+): Promise<void> {
+	if (isProduction() || !shared.runtime) {
+		return
+	}
+	try {
+		const { getPayload } = await import('payload')
+		const payload = await getPayload({
+			config,
+			...(hasText(payloadInstanceCacheKey) ? { key: payloadInstanceCacheKey } : {}),
+		})
+		infoOnce(shared.runtime().log(payload), `public-api:${key}`, `public API: ${message}`)
+	} catch {
+		// Logging must never fail a response.
+	}
+}
+
+/** @description Why a response may not be cached, or undefined when it may. */
+function skipReason(
+	response: Response,
+	scope: HttpScope,
+	uncacheable: string | undefined,
+): string | undefined {
+	if (response.status !== 200) {
+		return `status ${response.status}`
+	}
+	if (uncacheable !== undefined) {
+		return uncacheable
+	}
+	if (!scope.cacheable) {
+		return scope.reasons[0] ?? 'not cacheable'
+	}
+	if (scope.http === null || scope.tags.size === 0) {
+		return 'no tagged read'
+	}
+	return undefined
+}
+
+export interface FinishInput {
+	body: BodyInit | null
+	config: SanitizedConfig
+	label: string
+	payloadInstanceCacheKey: string | undefined
+	response: Response
+	scope: HttpScope
+	shared: Shared
+	uncacheable?: string
+}
+
+/** @description The response to send: Payload's, with cache headers when it may be cached. */
+export async function finish({
+	body,
+	config,
+	label,
+	payloadInstanceCacheKey,
+	response,
+	scope,
+	shared,
+	uncacheable,
+}: FinishInput): Promise<Response> {
+	const out = new Headers(response.headers)
+	let reason = skipReason(response, scope, uncacheable)
+
+	let tags = [...scope.tags]
+	let collapsed = false
+	if (!hasText(reason) && tags.length > MAX_RESPONSE_TAGS) {
+		// Too many tags for the CDN: fall back to collection tags, which every write purges.
+		tags = shared.coarseTags?.(config, scope.tags) ?? tags
+		collapsed = true
+		if (tags.length > MAX_RESPONSE_TAGS) {
+			reason = `${tags.length} cache tags even after collapsing (the CDN accepts ${MAX_RESPONSE_TAGS})`
+		}
+	}
+
+	if (!hasText(reason) && scope.http) {
+		out.set(
+			scope.http.headers.cacheControl,
+			`max-age=${scope.http.maxAge}, stale-while-revalidate=${scope.http.staleWhileRevalidate}`,
+		)
+		out.set(scope.http.headers.tags, tags.join(','))
+		// Browsers revalidate every time; the CDN holds the copy.
+		out.set('Cache-Control', 'public, max-age=0, must-revalidate')
+		out.set(
+			PUBLIC_API_CACHE_HEADER,
+			collapsed ? 'cacheable; collapsed to collection tags' : 'cacheable',
+		)
+		if (collapsed) {
+			await notice(
+				config,
+				payloadInstanceCacheKey,
+				shared,
+				`collapsed:${label}`,
+				`${label} responses carry more than ${MAX_RESPONSE_TAGS} cache tags, so they are tagged per collection: any write to those collections purges them. Lower depth or limit for precise purges.`,
+			)
+		}
+	} else {
+		out.set('Cache-Control', 'private, no-store')
+		out.set(PUBLIC_API_CACHE_HEADER, `skipped; ${reason ?? 'not cacheable'}`)
+		if (hasText(reason) && response.status === 200) {
+			await notice(
+				config,
+				payloadInstanceCacheKey,
+				shared,
+				`skipped:${label}:${reason}`,
+				`a ${label} response was not cached: ${reason}.`,
+			)
+		}
+	}
+	return new Response(body, {
+		headers: out,
+		status: response.status,
+		statusText: response.statusText,
+	})
+}

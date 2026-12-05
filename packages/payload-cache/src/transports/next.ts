@@ -1,10 +1,8 @@
 import { DEFAULT_RACE_WINDOW_MS } from '../core/race.js'
 import type { InvalidationProfile, Transport, TransportResult } from '../core/types.js'
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 interface NextCache {
-	revalidateTag: (tag: string, profile?: InvalidationProfile) => void
+	revalidateTag: (tag: string, profile: InvalidationProfile) => void
 	updateTag?: (tag: string) => void
 }
 
@@ -15,7 +13,7 @@ async function loadNextCache(): Promise<NextCache | null> {
 		return nextCache
 	}
 	try {
-		nextCache = (await import('next/cache.js')) as unknown as NextCache
+		nextCache = await import('next/cache.js')
 	} catch {
 		nextCache = null
 	}
@@ -23,6 +21,7 @@ async function loadNextCache(): Promise<NextCache | null> {
 }
 
 /** @description Test hook: replace the `next/cache` module used by the Next.js transport. */
+// oxlint-disable-next-line eslint/no-underscore-dangle -- test hook; the name marks it internal and test/unit/transports.test.ts imports it
 export function __setNextCacheModule(mod: NextCache | null | undefined): void {
 	nextCache = mod
 }
@@ -38,7 +37,7 @@ async function loadNextServer(): Promise<NextServer | null> {
 		return nextServer
 	}
 	try {
-		nextServer = (await import('next/server.js')) as unknown as NextServer
+		nextServer = await import('next/server.js')
 	} catch {
 		nextServer = null
 	}
@@ -46,11 +45,10 @@ async function loadNextServer(): Promise<NextServer | null> {
 }
 
 /** @description Test hook: replace the `next/server` module (for `after`). */
+// oxlint-disable-next-line eslint/no-underscore-dangle -- test hook; the name marks it internal and test/unit/transports.test.ts imports it
 export function __setNextServerModule(mod: NextServer | null | undefined): void {
 	nextServer = mod
 }
-
-export { DEFAULT_RACE_WINDOW_MS }
 
 /**
  * @description Run `task` once more, `delayMs` after the current request finishes, inside Next.js's `after()`
@@ -60,7 +58,7 @@ export { DEFAULT_RACE_WINDOW_MS }
 export async function repeatAfter(
 	delayMs: number,
 	task: () => void,
-	log?: { warn(msg: string): void },
+	log?: { warn: (msg: string) => void },
 ): Promise<boolean> {
 	if (!(delayMs > 0)) {
 		return false
@@ -71,7 +69,9 @@ export async function repeatAfter(
 	}
 	try {
 		mod.after(async () => {
-			await new Promise((resolve) => setTimeout(resolve, delayMs))
+			await new Promise((resolve) => {
+				setTimeout(resolve, delayMs)
+			})
 			try {
 				task()
 			} catch (error) {
@@ -90,14 +90,14 @@ export async function repeatAfter(
  * outside any request (scripts, timers), during render, or inside a cache scope.
  */
 const NO_SCOPE_PATTERNS = [
-	/static generation store missing/i,
-	/outside a request/i,
-	/during render/i,
-	/inside a ["']?use cache["']?/i,
-	/unstable_cache/i,
-	/workStore/i,
-	/cannot be called/i,
-	/not available in this context/i,
+	/static generation store missing/iu,
+	/outside a request/iu,
+	/during render/iu,
+	/inside a ["']?use cache["']?/iu,
+	/unstable_cache/iu,
+	/workStore/iu,
+	/cannot be called/iu,
+	/not available in this context/iu,
 ]
 
 export function isNoRequestScopeError(error: unknown): boolean {
@@ -135,19 +135,26 @@ export function nextTransport(options: NextTransportOptions = {}): Transport {
 			if (!mod || typeof mod.revalidateTag !== 'function') {
 				return { ok: false, reason: 'unavailable' }
 			}
-			const soft = batch.immediate ? [] : batch.soft
-			const hard = batch.immediate ? [...new Set([...batch.hard, ...batch.soft])] : batch.hard
+			const immediate = batch.immediate === true
+			const soft = immediate ? [] : batch.soft
+			const hard = immediate ? [...new Set([...batch.hard, ...batch.soft])] : batch.hard
+			const tryUpdateTag = (tag: string): boolean => {
+				if (!immediate || !useUpdateTag || typeof mod.updateTag !== 'function') {
+					return false
+				}
+				try {
+					mod.updateTag(tag)
+					return true
+				} catch {
+					// Not in a Server Action: fall through to an immediate expiry.
+					return false
+				}
+			}
 			try {
 				for (const tag of hard) {
-					if (batch.immediate && useUpdateTag && typeof mod.updateTag === 'function') {
-						try {
-							mod.updateTag(tag)
-							continue
-						} catch {
-							// Not in a Server Action: fall through to an immediate expiry.
-						}
+					if (!tryUpdateTag(tag)) {
+						mod.revalidateTag(tag, ctx.profiles.hard)
 					}
-					mod.revalidateTag(tag, ctx.profiles.hard)
 				}
 				for (const tag of soft) {
 					mod.revalidateTag(tag, ctx.profiles.soft)

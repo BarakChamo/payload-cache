@@ -42,6 +42,27 @@ export interface VercelTransportOptions {
 	raceWindowMs?: number
 }
 
+async function sleep(ms: number): Promise<void> {
+	await new Promise((resolve) => {
+		setTimeout(resolve, ms)
+	})
+}
+
+const isSet = (value: string | undefined): value is string => value !== undefined && value !== ''
+
+/** @description How long to wait before retrying a 429 or 5xx response. */
+function retryWait(res: Response, attempt: number): number {
+	const retryAfter = Number(res.headers.get('retry-after'))
+	if (Number.isFinite(retryAfter) && retryAfter > 0) {
+		return retryAfter * 1000
+	}
+	const reset = Number(res.headers.get('x-ratelimit-reset'))
+	if (res.status === 429 && Number.isFinite(reset) && reset > 0) {
+		return reset * 1000 - Date.now()
+	}
+	return 2 ** attempt * 500
+}
+
 function chunk<T>(list: T[], size: number): T[][] {
 	const out: T[][] = []
 	for (let i = 0; i < list.length; i += size) {
@@ -64,21 +85,22 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 	const projectId = options.projectId ?? readEnv('VERCEL_PROJECT_ID')
 	const teamId = options.teamId ?? readEnv('VERCEL_TEAM_ID')
 	const doFetch = options.fetch ?? globalThis.fetch
-	const apiUrl = (options.apiUrl ?? 'https://api.vercel.com').replace(/\/$/, '')
+	const apiUrl = (options.apiUrl ?? 'https://api.vercel.com').replace(/\/$/u, '')
 	const retries = options.retries ?? 4
 	const maxRetryWaitMs = options.maxRetryWaitMs ?? 5000
 	const raceWindowMs = options.raceWindowMs ?? DEFAULT_RACE_WINDOW_MS
 
 	const call = async (
+		auth: { projectId: string; token: string },
 		endpoint: string,
 		tags: string[],
 		extra: Record<string, unknown>,
 	): Promise<void> => {
-		const qs = new URLSearchParams({ projectIdOrName: projectId! })
-		if (teamId) {
+		const qs = new URLSearchParams({ projectIdOrName: auth.projectId })
+		if (isSet(teamId)) {
 			qs.set('teamId', teamId)
 		}
-		if (options.teamSlug) {
+		if (isSet(options.teamSlug)) {
 			qs.set('slug', options.teamSlug)
 		}
 		const body = JSON.stringify({
@@ -87,11 +109,11 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 			...extra,
 		})
 		let lastError: unknown
-		for (let attempt = 0; attempt <= retries; attempt++) {
+		for (let attempt = 0; attempt <= retries; attempt += 1) {
 			try {
 				const res = await doFetch(`${apiUrl}/v1/edge-cache/${endpoint}?${qs}`, {
 					body,
-					headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+					headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' },
 					method: 'POST',
 				})
 				if (res.ok) {
@@ -102,14 +124,7 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 				if (res.status !== 429 && res.status < 500) {
 					throw lastError
 				}
-				const retryAfter = Number(res.headers.get('retry-after'))
-				const reset = Number(res.headers.get('x-ratelimit-reset'))
-				const wait =
-					Number.isFinite(retryAfter) && retryAfter > 0
-						? retryAfter * 1000
-						: res.status === 429 && Number.isFinite(reset) && reset > 0
-							? reset * 1000 - Date.now()
-							: 2 ** attempt * 500
+				const wait = retryWait(res, attempt)
 				if (wait > maxRetryWaitMs || attempt === retries) {
 					if (res.status === 429) {
 						lastError = new Error(
@@ -119,13 +134,13 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 					}
 					throw lastError
 				}
-				await new Promise((r) => setTimeout(r, Math.max(0, wait)))
+				await sleep(Math.max(0, wait))
 			} catch (error) {
 				if (error === lastError) {
 					throw error
 				}
 				lastError = error
-				await new Promise((r) => setTimeout(r, 2 ** attempt * 500))
+				await sleep(2 ** attempt * 500)
 			}
 		}
 		throw lastError
@@ -135,7 +150,7 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 		afterCommit: true,
 		name: 'vercel',
 		async send(batch: InvalidationBatch, ctx): Promise<TransportResult> {
-			if (!token || !projectId) {
+			if (!isSet(token) || !isSet(projectId)) {
 				return {
 					error: new Error(
 						'vercelTransport needs `token` and `projectId` (or VERCEL_TOKEN / VERCEL_PROJECT_ID)',
@@ -144,14 +159,16 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 					reason: 'unavailable',
 				}
 			}
-			const soft = batch.immediate ? [] : batch.soft
-			const hard = batch.immediate ? [...new Set([...batch.hard, ...batch.soft])] : batch.hard
+			const auth = { projectId, token }
+			const immediate = batch.immediate === true
+			const soft = immediate ? [] : batch.soft
+			const hard = immediate ? [...new Set([...batch.hard, ...batch.soft])] : batch.hard
 			const purge = async () => {
 				for (const tags of chunk(hard, VERCEL_TAGS_PER_CALL)) {
-					await call('dangerously-delete-by-tags', tags, { revalidationDeadlineSeconds: 0 })
+					await call(auth, 'dangerously-delete-by-tags', tags, { revalidationDeadlineSeconds: 0 })
 				}
 				for (const tags of chunk(soft, VERCEL_TAGS_PER_CALL)) {
-					await call('invalidate-by-tags', tags, {})
+					await call(auth, 'invalidate-by-tags', tags, {})
 				}
 			}
 			try {
@@ -162,15 +179,15 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 			if (raceWindowMs > 0) {
 				// In the background, kept alive with waitUntil on Vercel and awaited by waitForInvalidations().
 				void track(
-					new Promise((r) => setTimeout(r, raceWindowMs))
+					sleep(raceWindowMs)
 						.then(purge)
 						.then(() => {
-							ctx?.log?.debug?.(
+							ctx.log.debug(
 								`repeated Vercel purge of ${soft.length} soft + ${hard.length} hard tags after ${raceWindowMs} ms`,
 							)
 						})
-						.catch((error) => {
-							ctx?.log?.warn(`repeat Vercel purge failed: ${String(error)}`)
+						.catch((error: unknown) => {
+							ctx.log.warn(`repeat Vercel purge failed: ${String(error)}`)
 						}),
 				)
 			}

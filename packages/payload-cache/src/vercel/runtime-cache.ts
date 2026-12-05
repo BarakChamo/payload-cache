@@ -24,12 +24,14 @@ export function vercelRuntimeStore(options: VercelRuntimeStoreOptions = {}): Cac
 	const get = async () => (cache ??= getCache({ namespace: options.namespace ?? 'payload-cache' }))
 	return {
 		async get(key) {
-			const value = await (await get()).get(key)
+			const store = await get()
+			const value = await store.get(key)
 			return value ?? undefined
 		},
 		name: 'vercel-runtime-cache',
 		async set(key, value, { tags }) {
-			await (await get()).set(key, value, { name: '', tags, ttl: options.ttl ?? 86_400 })
+			const store = await get()
+			await store.set(key, value, { name: '', tags, ttl: options.ttl ?? 86_400 })
 		},
 	}
 }

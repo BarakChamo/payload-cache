@@ -9,7 +9,7 @@ export interface MemoryTransport extends Transport {
 	readonly hard: Set<string>
 	/** @description All tags (soft and hard). */
 	readonly all: Set<string>
-	clear(): void
+	clear: () => void
 }
 
 /** @description Records batches instead of sending them. For tests and for debugging tag decisions. */
