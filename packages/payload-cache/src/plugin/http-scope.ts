@@ -49,7 +49,7 @@ export function recordHttpRead(
 	scope: HttpScope,
 	read: { http: ResolvedReadOptions['http']; reason?: string; tags: string[] },
 ): void {
-	if (read.reason || !read.http) {
+	if ((read.reason !== undefined && read.reason !== '') || !read.http) {
 		scope.cacheable = false
 		scope.reasons.push(read.reason ?? 'read of a collection or global without `read.http`')
 		return

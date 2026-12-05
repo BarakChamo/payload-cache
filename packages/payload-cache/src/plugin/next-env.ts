@@ -6,12 +6,11 @@
  * the loaders resolve to null and the read hooks do nothing. Tests replace the loaders with
  * `setNextEnvForTests`.
  */
+import { field, hasMethod } from './guards.js'
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
-export interface NextCacheApi {
+interface NextCacheApi {
 	cacheTag?: (...tags: string[]) => void
-	unstable_cache?: <T extends (...args: any[]) => Promise<any>>(
+	unstable_cache?: <T extends (...args: unknown[]) => Promise<unknown>>(
 		fn: T,
 		keyParts?: string[],
 		options?: { revalidate?: false | number; tags?: string[] },
@@ -19,7 +18,7 @@ export interface NextCacheApi {
 }
 
 /** @description What kind of Next.js work the current code runs in. */
-export type WorkContext =
+type WorkContext =
 	/**
 	 * @description Inside `"use cache"` / `"use cache: remote"` / `"use cache: private"`: `cacheTag`
 	 * works.
@@ -49,46 +48,62 @@ export interface NextEnv {
 	work: () => Promise<WorkInfo>
 }
 
-let cacheModule: Promise<NextCacheApi | null> | undefined
+/** @description One of Next.js's internal AsyncLocalStorage instances. */
 interface Storage {
-	getStore(): any
+	getStore: () => unknown
 }
-let storages: Promise<{ work: null | Storage; workUnit: null | Storage }> | undefined
+
+interface Storages {
+	work: null | Storage
+	workUnit: null | Storage
+}
+
+let cacheModule: Promise<NextCacheApi | null> | undefined
+let storages: Promise<Storages> | undefined
+let current: NextEnv | undefined
 
 async function loadCache(): Promise<NextCacheApi | null> {
 	cacheModule ??= import('next/cache.js').then(
-		(m) => m as NextCacheApi,
+		(m): NextCacheApi => m,
 		() => null,
 	)
 	return cacheModule
 }
 
-async function loadStorages(): Promise<{ work: null | Storage; workUnit: null | Storage }> {
+/**
+ * @description The storage a Next.js internal module exports as `name`, directly or on its default
+ * export.
+ */
+function storageIn(module: unknown, name: string): null | Storage {
+	const found = field(module, name) ?? field(field(module, 'default'), name) ?? null
+	return hasMethod(found, 'getStore') ? found : null
+}
+
+async function loadStorages(): Promise<Storages> {
 	// Internal Next.js modules, but process-wide singletons (stored on globalThis), so they see the
 	// Same stores as the app. If a Next.js release moves them, the import fails and every read is
 	// Treated as being outside Next.js: nothing is cached, the safe direction.
 	storages ??= Promise.all([
 		import('next/dist/server/app-render/work-unit-async-storage.external.js').then(
-			(m: any) =>
-				(m.workUnitAsyncStorage ?? m.default?.workUnitAsyncStorage ?? null) as null | Storage,
+			(m: unknown) => storageIn(m, 'workUnitAsyncStorage'),
 			() => null,
 		),
 		import('next/dist/server/app-render/work-async-storage.external.js').then(
-			(m: any) => (m.workAsyncStorage ?? m.default?.workAsyncStorage ?? null) as null | Storage,
+			(m: unknown) => storageIn(m, 'workAsyncStorage'),
 			() => null,
 		),
 	]).then(([workUnit, work]) => ({ work, workUnit }))
 	return storages
 }
 
-function kindOf(store: any): WorkContext {
-	switch (store.type) {
+function kindOf(store: unknown): WorkContext {
+	switch (field(store, 'type')) {
 		case 'cache':
 		case 'private-cache': {
 			return 'cache-scope'
 		}
 		case 'request': {
-			return store.phase === 'render' ? 'render' : 'action'
+			return field(store, 'phase') === 'render' ? 'render' : 'action'
 		}
 		case 'prerender':
 		case 'prerender-client':
@@ -104,24 +119,24 @@ function kindOf(store: any): WorkContext {
 	}
 }
 
-async function work(): Promise<WorkInfo> {
+async function currentWork(): Promise<WorkInfo> {
 	const { work, workUnit } = await loadStorages()
 	const store = workUnit?.getStore()
-	if (!store) {
+	const inside = Boolean(store)
+	if (!inside) {
 		return { kind: 'none' }
 	}
-	const route = work?.getStore()?.route
+	const route = field(work?.getStore(), 'route')
 	return typeof route === 'string' ? { kind: kindOf(store), route } : { kind: kindOf(store) }
 }
 
-const defaultEnv: NextEnv = { loadCache, work }
-let current: NextEnv = defaultEnv
+const defaultEnv: NextEnv = { loadCache, work: currentWork }
 
 export function nextEnv(): NextEnv {
-	return current
+	return current ?? defaultEnv
 }
 
 /** @description Replace the Next.js adapter (tests only). Pass nothing to restore the real one. */
 export function setNextEnvForTests(env?: Partial<NextEnv>): void {
-	current = env ? { ...defaultEnv, ...env } : defaultEnv
+	current = env ? { ...defaultEnv, ...env } : undefined
 }
