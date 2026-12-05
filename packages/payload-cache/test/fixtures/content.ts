@@ -1,5 +1,7 @@
 import type { Payload } from 'payload'
 
+import { isRecord } from '../../src/core/guards.js'
+
 /** @description Returns the value, or throws when it is missing (for indexes known to be in range). */
 export function defined<T>(value: T | undefined, what = 'value'): T {
 	if (value === undefined) {
@@ -142,10 +144,6 @@ function postContent(i: number, slug: string, related: Id | undefined, media: Id
 				]
 			: []),
 	)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null
 }
 
 /**

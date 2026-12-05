@@ -21,7 +21,7 @@ import { payloadCache } from '../../src/plugin/index.js'
  * arrays, named groups and tabs, trash, globals with and without drafts.
  */
 
-export const CalloutBlock: Block = {
+const CalloutBlock: Block = {
 	fields: [
 		{ name: 'text', type: 'text' },
 		{ name: 'relatedPost', relationTo: 'posts', type: 'relationship' },
@@ -169,7 +169,7 @@ function parseDbKind(value: string | undefined): DbKind {
 
 export const dbKind: DbKind = parseDbKind(process.env.PC_DB)
 
-export async function dbAdapter(kind: DbKind, name: string): Promise<Config['db']> {
+async function dbAdapter(kind: DbKind, name: string): Promise<Config['db']> {
 	if (kind === 'postgres') {
 		const { postgresAdapter } = await import('@payloadcms/db-postgres')
 		return postgresAdapter({

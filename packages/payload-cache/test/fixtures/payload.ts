@@ -68,6 +68,7 @@ async function readPackageJson(file: string): Promise<PackageJson | undefined> {
 	}
 }
 
+/** @description Major version of the Payload under test (3 or 4), to keep their databases apart. */
 async function findPayloadMajor(): Promise<string> {
 	let dir = path.dirname(createRequire(import.meta.url).resolve('payload'))
 	for (;;) {
@@ -83,10 +84,6 @@ async function findPayloadMajor(): Promise<string> {
 	}
 }
 
-/** @description Major version of the Payload under test (3 or 4), to keep their databases apart. */
-// oxlint-disable-next-line node/no-top-level-await -- an exported constant that needs an async file read; vitest supports it and nothing require()s the tests
-export const payloadMajor: string = await findPayloadMajor()
-
 const RESET_ORDER = ['pages', 'posts', 'categories', 'authors', 'media', 'users']
 const BASE = new Set(RESET_ORDER)
 
@@ -99,7 +96,7 @@ export async function startPayload(
 ): Promise<TestPayload> {
 	const transport = memoryTransport()
 	const config = await makeConfig({
-		name: `${name}_v${payloadMajor}_${dbKind}`,
+		name: `${name}_v${await findPayloadMajor()}_${dbKind}`,
 		transport,
 		...options,
 	})

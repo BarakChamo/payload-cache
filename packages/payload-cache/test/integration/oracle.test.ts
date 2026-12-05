@@ -16,6 +16,7 @@ import type { Where } from 'payload'
 import { stringify } from 'qs-esm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { isRecord } from '../../src/core/guards.js'
 import { createPublicApiRoute } from '../../src/next/public-api.js'
 import type { NextCacheModule } from '../../src/next/reader-types.js'
 import { createCache } from '../../src/next/reader.js'
@@ -42,9 +43,6 @@ let data: Seeded
 let collector: (string | symbol)[] | null = null
 const mode: { current: NextMode } = { current: 'none' }
 let route: ReturnType<typeof createPublicApiRoute>
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-	typeof value === 'object' && value !== null
 
 const push = (tags: string[]) => {
 	if (!collector) {
