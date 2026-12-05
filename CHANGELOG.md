@@ -13,6 +13,10 @@ a minor version adds features or changes behavior, and a patch version only fixe
   - `createPublicApiRoute({ config })` takes the sanitized config or a promise of it.
   - `getTags()` takes the sanitized config or `{ config }`.
   - `purgeCache()` takes `Payload` and an optional `PayloadRequest`.
+  - Custom transports: `TransportContext.payload` is `unknown` (narrow it before use) and
+    `TransportContext.req` is `PayloadRequest | undefined`.
+  - `admin.access` receives `{ req: PayloadRequest }`.
+  - `extraTags` callbacks receive `{ doc, previousDoc }` as `JsonObject | undefined`.
 - `createRevalidateRoute` answers a signed body that isn't an object with 400 instead of throwing.
 
 ### Development
