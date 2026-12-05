@@ -1,9 +1,14 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * @description End-to-end behaviour of the plugin inside a real Payload instance: request context flags,
  * custom tags, the purge endpoint, transaction ordering and every fallback path.
  */
-import type { CollectionConfig } from 'payload'
+import type {
+	CollectionAfterChangeHook,
+	CollectionConfig,
+	Payload,
+	PayloadHandler,
+	PayloadRequest,
+} from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { InvalidationBatch, Transport } from '../../src/core/types.js'
@@ -15,6 +20,17 @@ import { nextTransport } from '../../src/transports/next.js'
 import type { TestPayload } from '../fixtures/payload.js'
 import { startPayload } from '../fixtures/payload.js'
 
+const failWhenFlagged: CollectionAfterChangeHook = ({
+	doc,
+}: {
+	doc: { fail?: boolean | null }
+}) => {
+	if (doc.fail === true) {
+		throw new Error('hook failure')
+	}
+	return doc
+}
+
 const Notes: CollectionConfig = {
 	access: { read: () => true },
 	custom: { cache: { dependsOn: ['site-config'] } },
@@ -23,14 +39,7 @@ const Notes: CollectionConfig = {
 		{ name: 'fail', type: 'checkbox' },
 	],
 	hooks: {
-		afterChange: [
-			({ doc }) => {
-				if (doc.fail) {
-					throw new Error('hook failure')
-				}
-				return doc
-			},
-		],
+		afterChange: [failWhenFlagged],
 	},
 	slug: 'notes',
 }
@@ -54,7 +63,7 @@ describe('request context', () => {
 	let t: TestPayload
 	beforeAll(async () => {
 		t = await start('ctx', {
-			collections: { notes: { extraTags: ({ doc }: any) => [`note-${doc.title}`] } },
+			collections: { notes: { extraTags: ({ doc }) => [`note-${String(doc?.title)}`] } },
 		})
 	})
 
@@ -99,11 +108,15 @@ describe('request context', () => {
 		const cms = createCache(
 			{ payload: t.payload },
 			{
-				loadNextCache: async () => ({ cacheTag: (...tags: string[]) => void tagged.push(...tags) }),
+				loadNextCache: async () => ({
+					cacheTag: (...tags: string[]) => {
+						tagged.push(...tags)
+					},
+				}),
 				loadNextHeaders: async () => null,
 			},
 		)
-		await cms.find({ collection: 'notes' as any })
+		await cms.find({ collection: 'notes' })
 		expect(tagged).toContain('pc:x:site-config')
 	})
 
@@ -131,7 +144,7 @@ describe('request context', () => {
 		})
 		expect(res.docs).toHaveLength(2)
 		expect(t.transport.batches).toHaveLength(1)
-		expect(t.transport.batches[0]!.events).toHaveLength(2)
+		expect(t.transport.batches.at(0)?.events).toHaveLength(2)
 	})
 })
 
@@ -161,86 +174,153 @@ describe('collection options', () => {
 	})
 })
 
-describe('purge endpoint and purgeCache()', () => {
-	let t: TestPayload
-	let handler: (req: any) => Promise<Response>
-	const req = (body: unknown, { headers, ...over }: Record<string, any> = {}) => ({
+/** @description The pieces of a Payload request that the plugin's endpoints read. */
+interface FakeRequest {
+	headers: Headers
+	json: () => Promise<unknown>
+	payload: Payload
+	user: null | { collection: string; id?: number }
+}
+
+/**
+ * @description Builds the hand-made request the endpoint tests send. It is a partial
+ * `PayloadRequest`; this is the one place it is converted to the full type.
+ */
+function buildRequest(
+	payload: Payload,
+	body: unknown,
+	{ headers, user }: { headers?: Record<string, string>; user?: FakeRequest['user'] } = {},
+): PayloadRequest {
+	const partial: FakeRequest = {
 		headers: new Headers({ host: 'cms.test', ...headers }),
 		json: async () => body,
-		payload: t.payload,
-		user: { collection: 'users', id: 1 },
-		...over,
-	})
+		payload,
+		user: user === undefined ? { collection: 'users', id: 1 } : user,
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the endpoints read only these four members; a full PayloadRequest cannot be built outside a server
+	return partial as unknown as PayloadRequest
+}
+
+function endpointHandler(payload: Payload, path: string): PayloadHandler {
+	const found = payload.config.endpoints.find((e) => e.path === path)
+	if (!found) {
+		throw new Error(`endpoint ${path} is not registered`)
+	}
+	return found.handler
+}
+
+async function statusOf(run: PayloadHandler, request: PayloadRequest) {
+	const res = await run(request)
+	return res.status
+}
+
+describe('purge endpoint and purgeCache()', () => {
+	let t: TestPayload
+	let handler: PayloadHandler
+	const req = (body: unknown, over: Parameters<typeof buildRequest>[2] = {}) =>
+		buildRequest(t.payload, body, over)
 
 	beforeAll(async () => {
 		t = await start('purge')
-		handler = (t.payload.config.endpoints as any[]).find(
-			(e) => e.path === '/payload-cache/purge',
-		).handler
+		handler = endpointHandler(t.payload, '/payload-cache/purge')
 	})
 
 	it('requires an admin user', async () => {
-		expect((await handler(req({ all: true }, { user: null }))).status).toBe(403)
-		expect((await handler(req({ all: true }, { user: { collection: 'customers' } }))).status).toBe(
-			403,
-		)
+		await expect(statusOf(handler, req({ all: true }, { user: null }))).resolves.toBe(403)
+		await expect(
+			statusOf(handler, req({ all: true }, { user: { collection: 'customers' } })),
+		).resolves.toBe(403)
 		expect(t.transport.batches).toHaveLength(0)
 	})
 
 	it('rejects cross-origin requests and bad bodies', async () => {
-		expect(
-			(await handler(req({ all: true }, { headers: { origin: 'https://evil.test' } }))).status,
-		).toBe(403)
-		expect((await handler(req({ nope: 1 }))).status).toBe(400)
+		await expect(
+			statusOf(handler, req({ all: true }, { headers: { origin: 'https://evil.test' } })),
+		).resolves.toBe(403)
+		await expect(statusOf(handler, req({ nope: 1 }))).resolves.toBe(400)
 	})
 
 	it('purges each scope', async () => {
-		const cases: [unknown, string[], boolean][] = [
-			[{ all: true }, ['pc:all'], false],
-			[{ collection: 'posts' }, ['pc:p:posts'], false],
-			[{ collection: 'posts', id: 7 }, ['pc:d:posts:7'], false],
-			[{ global: 'header', hard: true }, ['pc:g:header'], true],
-			[{ tags: ['pc:x:menu', 'foreign:tag'] }, ['pc:x:menu'], false],
+		const cases: [unknown, string[], 'hard' | 'soft'][] = [
+			[{ all: true }, ['pc:all'], 'soft'],
+			[{ collection: 'posts' }, ['pc:p:posts'], 'soft'],
+			[{ collection: 'posts', id: 7 }, ['pc:d:posts:7'], 'soft'],
+			[{ global: 'header', hard: true }, ['pc:g:header'], 'hard'],
+			[{ tags: ['pc:x:menu', 'foreign:tag'] }, ['pc:x:menu'], 'soft'],
 		]
-		for (const [body, tags, hard] of cases) {
+		for (const [body, tags, profile] of cases) {
 			t.transport.clear()
 			const res = await handler(req(body, { headers: { origin: 'https://cms.test' } }))
-			await expect(res.json()).resolves.toMatchObject({ hard, ok: true, tags })
-			expect(hard ? t.transport.hard : t.transport.soft).toEqual(new Set(tags))
+			await expect(res.json()).resolves.toMatchObject({
+				hard: profile === 'hard',
+				ok: true,
+				tags,
+			})
+			expect(t.transport[profile]).toStrictEqual(new Set(tags))
 		}
 	})
 
 	it('purgeCache() from server code', async () => {
 		t.transport.clear()
-		await expect(purgeCache(t.payload, { collection: 'authors' }, { hard: true })).resolves.toEqual(
-			['pc:p:authors'],
-		)
+		await expect(
+			purgeCache(t.payload, { collection: 'authors' }, { hard: true }),
+		).resolves.toStrictEqual(['pc:p:authors'])
 		expect(t.transport.hard.has('pc:p:authors')).toBe(true)
 	})
 
 	it('status endpoint', async () => {
-		const status = (t.payload.config.endpoints as any[]).find(
-			(e) => e.path === '/payload-cache/status',
-		).handler
+		const status = endpointHandler(t.payload, '/payload-cache/status')
 		const res = await status(req(undefined))
 		await expect(res.json()).resolves.toMatchObject({ prefix: 'pc', transport: 'memory' })
-		expect((await status(req(undefined, { user: null }))).status).toBe(403)
+		await expect(statusOf(status, req(undefined, { user: null }))).resolves.toBe(403)
 	})
 })
 
+/**
+ * @description An after-commit transport that records whether the batch was sent inside a
+ * transaction.
+ */
+function transactionProbe() {
+	const seen: { inTransaction: boolean }[] = []
+	const transport: Transport = {
+		afterCommit: true,
+		name: 'remote',
+		send: async (_b, ctx) => {
+			const id: unknown = ctx.req?.transactionID
+			// A leftover Promise means no transaction was ever started (SQLite).
+			seen.push({ inTransaction: Boolean(id) && !(id instanceof Promise) })
+			return { ok: true }
+		},
+	}
+	return { seen, transport }
+}
+
+/** @description A transport that refuses with `no-request-scope` until `enterRequest()` is called. */
+function flakyTransport() {
+	const sent: InvalidationBatch[] = []
+	let inRequest = false
+	const transport: Transport = {
+		name: 'flaky',
+		send: async (batch) => {
+			if (!inRequest) {
+				return { ok: false, reason: 'no-request-scope' }
+			}
+			sent.push(batch)
+			return { ok: true }
+		},
+	}
+	return {
+		enterRequest: () => {
+			inRequest = true
+		},
+		sent,
+		transport,
+	}
+}
+
 describe('transports and fallbacks', () => {
 	it('after-commit transports send only once the transaction has committed', async () => {
-		const seen: { inTransaction: boolean }[] = []
-		const remote: Transport = {
-			afterCommit: true,
-			name: 'remote',
-			send: async (_b, ctx) => {
-				const id = ctx.req?.transactionID
-				// A leftover Promise means no transaction was ever started (SQLite).
-				seen.push({ inTransaction: Boolean(id) && !(id instanceof Promise) })
-				return { ok: true }
-			},
-		}
+		const { seen, transport: remote } = transactionProbe()
 		const t = await start('aftercommit', { transport: remote })
 		await t.payload.create({
 			overrideAccess: true,
@@ -248,7 +328,7 @@ describe('transports and fallbacks', () => {
 			data: { title: 'committed' },
 		})
 		await waitForInvalidations()
-		expect(seen).toEqual([{ inTransaction: false }])
+		expect(seen).toStrictEqual([{ inTransaction: false }])
 	})
 
 	it('the real next/cache outside a request falls back', async () => {
@@ -265,29 +345,18 @@ describe('transports and fallbacks', () => {
 	})
 
 	it("fallback 'job' queues a job that later invalidates", async () => {
-		const sent: InvalidationBatch[] = []
-		let inRequest = false
-		const transport: Transport = {
-			name: 'flaky',
-			send: async (batch) => {
-				if (!inRequest) {
-					return { ok: false, reason: 'no-request-scope' }
-				}
-				sent.push(batch)
-				return { ok: true }
-			},
-		}
+		const { enterRequest, sent, transport } = flakyTransport()
 		const t = await start('jobfallback', { fallback: 'job', transport })
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'queued' } })
 		const jobs = await t.payload.find({
-			collection: 'payload-jobs' as any,
+			collection: 'payload-jobs',
 			overrideAccess: true,
 			where: { taskSlug: { equals: JOB_TASK_SLUG } },
 		})
 		expect(jobs.docs).toHaveLength(1)
-		inRequest = true
+		enterRequest()
 		await t.payload.jobs.run({ overrideAccess: true })
 		expect(sent).toHaveLength(1)
-		expect(sent[0]!.soft).toContain('pc:m:notes')
+		expect(sent.at(0)?.soft).toContain('pc:m:notes')
 	})
 })
