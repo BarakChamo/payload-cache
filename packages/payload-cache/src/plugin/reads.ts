@@ -112,9 +112,12 @@ export class ReadCaching {
 			!req ||
 			isOwnRead(req) ||
 			(args.currentDepth ?? 0) > 0
-		)
+		) {
 			return args
-		if (currentHttpScope() || !this.readOptions('collection', collection.slug)?.tag) return args
+		}
+		if (currentHttpScope() || !this.readOptions('collection', collection.slug)?.tag) {
+			return args
+		}
 		await this.tagInScope(req, {
 			draft: args.draft === true,
 			kind: 'collection',
@@ -128,10 +131,12 @@ export class ReadCaching {
 	}
 
 	collectionAfterOperation = async ({ args, collection, operation, req, result }: any) => {
-		if (!READ_OPERATIONS.has(operation) || !req || (args?.currentDepth ?? 0) > 0) return result
+		if (!READ_OPERATIONS.has(operation) || !req || (args?.currentDepth ?? 0) > 0) {
+			return result
+		}
 		if (isOwnRead(req)) {
 			// A read.localApi cache miss: the hook sees the resolved overrideAccess (its default differs
-			// between Payload versions), the wrapper only the caller's arguments.
+			// Between Payload versions), the wrapper only the caller's arguments.
 			if (req.context?.[READ_CONTEXT_KEY] === 'local-api') {
 				await this.warnSkippedAccess(
 					this.runtime.log(req.payload),
@@ -153,7 +158,7 @@ export class ReadCaching {
 					? { collection: slug, kind: 'count', trash: args.trash, where: args.where }
 					: operation === 'findDistinct'
 						? // Distinct values of a field: depends on that field in every matching document (a field
-							// tag, like sorting by it) and on documents joining or leaving (membership).
+							// Tag, like sorting by it) and on documents joining or leaving (membership).
 							{
 								collection: slug,
 								kind: 'find',
@@ -182,19 +187,26 @@ export class ReadCaching {
 	}
 
 	globalBeforeOperation = ({ args, global, operation, req }: any) => {
-		if (operation !== 'read' || !req) return args
+		if (operation !== 'read' || !req) {
+			return args
+		}
 		let drafts = this.globalDrafts.get(req)
 		if (!drafts) {
 			drafts = new Set()
 			this.globalDrafts.set(req, drafts)
 		}
-		if (args?.draft === true) drafts.add(global.slug)
-		else drafts.delete(global.slug)
+		if (args?.draft === true) {
+			drafts.add(global.slug)
+		} else {
+			drafts.delete(global.slug)
+		}
 		return args
 	}
 
 	globalAfterRead = async ({ doc, global, overrideAccess, req }: any) => {
-		if (!req) return doc
+		if (!req) {
+			return doc
+		}
 		if (isOwnRead(req)) {
 			if (req.context?.[READ_CONTEXT_KEY] === 'local-api') {
 				await this.warnSkippedAccess(
@@ -230,9 +242,9 @@ export class ReadCaching {
 				? `draft read of ${name}`
 				: event.req.user
 					? `read of ${name} with a user`
-					: !opts?.http
-						? `${name} has no read.http`
-						: undefined
+					: opts?.http
+						? undefined
+						: `${name} has no read.http`
 			const tags = reason ? [] : this.tagsFor(event).tags
 			recordHttpRead(
 				scope,
@@ -240,10 +252,14 @@ export class ReadCaching {
 			)
 			return
 		}
-		if (!opts?.tag) return
+		if (!opts?.tag) {
+			return
+		}
 		const work = await nextEnv().work()
-		// localApi caches render reads itself; only plain `tag` leaves them uncached.
-		if (work.kind === 'render' && !opts.localApi) this.noticeUncached(event, work.route)
+		// LocalApi caches render reads itself; only plain `tag` leaves them uncached.
+		if (work.kind === 'render' && !opts.localApi) {
+			this.noticeUncached(event, work.route)
+		}
 		await this.tagInScope(event.req, event, work)
 	}
 
@@ -254,14 +270,18 @@ export class ReadCaching {
 	 */
 	private noticeUncached(event: ReadEvent, route: string | undefined): void {
 		const payload = event.req.payload
-		if (!route || isAdminRoute(route, payload.config?.routes?.admin ?? '/admin')) return
+		if (!route || isAdminRoute(route, payload.config?.routes?.admin ?? '/admin')) {
+			return
+		}
 		const log = this.runtime.log(payload)
 		const message =
 			`${describe(event.op)} on ${route} ran outside "use cache", so it is not cached and the page renders on every request. ` +
 			`Move it into a "use cache" function or component to cache the page (see docs/caching-pages.md).`
-		if (process.env.NODE_ENV !== 'production')
+		if (process.env.NODE_ENV === 'production') {
+			log.debug(message)
+		} else {
 			infoOnce(log, `uncached:${route}:${event.slug}`, message)
-		else log.debug(message)
+		}
 	}
 
 	/**
@@ -270,11 +290,17 @@ export class ReadCaching {
 	 */
 	private async tagInScope(req: any, event: ReadEvent, known?: WorkInfo): Promise<void> {
 		const work = known ?? (await nextEnv().work())
-		if (work.kind !== 'cache-scope') return
+		if (work.kind !== 'cache-scope') {
+			return
+		}
 		const next = await nextEnv().loadCache()
-		if (!next?.cacheTag) return
+		if (!next?.cacheTag) {
+			return
+		}
 		const log = this.runtime.log(req.payload)
-		if (event.result !== null) this.warnUnsafe(log, event)
+		if (event.result !== null) {
+			this.warnUnsafe(log, event)
+		}
 		await this.warnSkippedAccess(
 			log,
 			req.payload,
@@ -345,14 +371,18 @@ export class ReadCaching {
 		what: string,
 		req?: any,
 	): Promise<void> {
-		if (overrideAccess === false) return
+		if (overrideAccess === false) {
+			return
+		}
 		const key = `${kind}:${slug}`
 		let readable = this.anonymousReadable.get(key)
 		if (!readable) {
 			readable = anonymousCanRead(payload, kind, slug, req)
 			this.anonymousReadable.set(key, readable)
 		}
-		if (await readable) return
+		if (await readable) {
+			return
+		}
 		warnOnce(
 			log,
 			`auto-access:${key}`,
@@ -366,14 +396,18 @@ export class ReadCaching {
 
 	/** @description Wrap the instance's Local API read methods. Idempotent. */
 	patchLocalApi(payload: any): void {
-		if (payload[PATCHED]) return
+		if (payload[PATCHED]) {
+			return
+		}
 		payload[PATCHED] = true
 		const adminRoute: string = payload.config?.routes?.admin ?? '/admin'
 		for (const method of ['find', 'findByID', 'count', 'findGlobal'] as const) {
 			const original = payload[method]
-			if (typeof original !== 'function') continue
+			if (typeof original !== 'function') {
+				continue
+			}
 			const bound = original.bind(payload)
-			payload[method] = (args: any) =>
+			payload[method] = async (args: any) =>
 				this.cachedLocalRead({ adminRoute, args, method, original: bound, payload })
 		}
 	}
@@ -393,13 +427,21 @@ export class ReadCaching {
 	}): Promise<any> {
 		const kind: Kind = method === 'findGlobal' ? 'global' : 'collection'
 		const slug: unknown = kind === 'global' ? args?.slug : args?.collection
-		if (typeof slug !== 'string' || !this.localApiEligible(args)) return original(args)
+		if (typeof slug !== 'string' || !this.localApiEligible(args)) {
+			return original(args)
+		}
 		const opts = this.readOptions(kind, slug)
-		if (!opts?.localApi) return original(args)
+		if (!opts?.localApi) {
+			return original(args)
+		}
 		const work = await nextEnv().work()
-		if (work.kind !== 'render' || isAdminRoute(work.route, adminRoute)) return original(args)
+		if (work.kind !== 'render' || isAdminRoute(work.route, adminRoute)) {
+			return original(args)
+		}
 		const next = await nextEnv().loadCache()
-		if (!next?.unstable_cache) return original(args)
+		if (!next?.unstable_cache) {
+			return original(args)
+		}
 
 		const op: ReadOperation =
 			method === 'findGlobal'
@@ -418,8 +460,8 @@ export class ReadCaching {
 		const ctx = this.tagContext(payload, args.locale)
 		const tags = preReadTags(ctx, op, args.depth ?? payload.config.defaultDepth ?? 2)
 		const key = [this.runtime.tagger.base, 'local-api', method, stableStringify(args)]
-		const run = () =>
-			original({ ...args, context: { ...(args.context ?? {}), [READ_CONTEXT_KEY]: 'local-api' } })
+		const run = async () =>
+			original({ ...args, context: { ...args.context, [READ_CONTEXT_KEY]: 'local-api' } })
 		this.runtime
 			.log(payload)
 			.debug(`cached ${describe(op)} [local-api] ${tags.length} tags`, { tags })
@@ -431,8 +473,12 @@ export class ReadCaching {
 	 * cached.
 	 */
 	private localApiEligible(args: any): boolean {
-		if (!args || typeof args !== 'object') return false
-		if (args.req || args.user || args.draft === true || args.showHiddenFields === true) return false
+		if (!args || typeof args !== 'object') {
+			return false
+		}
+		if (args.req || args.user || args.draft === true || args.showHiddenFields === true) {
+			return false
+		}
 		return !args.context?.[READ_CONTEXT_KEY]
 	}
 }
@@ -455,7 +501,9 @@ async function anonymousCanRead(
 			? payload.collections?.[slug]?.config
 			: (payload.config?.globals ?? []).find((g: any) => g.slug === slug)
 	const read = config?.access?.read
-	if (typeof read !== 'function') return false
+	if (typeof read !== 'function') {
+		return false
+	}
 	try {
 		const anonymous = { ...(req ?? { context: {}, payload, payloadAPI: 'local' }), user: null }
 		return (await read({ req: anonymous })) === true
@@ -469,8 +517,10 @@ function isOwnRead(req: any): boolean {
 }
 
 function isAdminRoute(route: string | undefined, adminRoute: string): boolean {
-	if (!route) return false
-	const path = route.replace(/\/\([^/]+\)/g, '') // drop route groups: /(payload)/admin/... -> /admin/...
+	if (!route) {
+		return false
+	}
+	const path = route.replaceAll(/\/\([^/]+\)/g, '') // Drop route groups: /(payload)/admin/... -> /admin/...
 	return path === adminRoute || path.startsWith(`${adminRoute}/`)
 }
 

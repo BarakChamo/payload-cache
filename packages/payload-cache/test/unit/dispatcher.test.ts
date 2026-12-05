@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { InvalidationBatch, InvalidationReport, Transport } from '../../src/core/types.js'
 import {
@@ -19,7 +19,7 @@ const failing = (reason: 'error' | 'no-request-scope' = 'no-request-scope'): Tra
 })
 
 describe('Dispatcher', () => {
-	test('ignores empty batches', async () => {
+	it('ignores empty batches', async () => {
 		const t = memoryTransport()
 		await new Dispatcher({ fallback: 'log', log: log(), profiles, transport: t }).dispatch(
 			{ ...batch, soft: [] },
@@ -28,7 +28,7 @@ describe('Dispatcher', () => {
 		expect(t.batches).toHaveLength(0)
 	})
 
-	test('reports successes to onInvalidate', async () => {
+	it('reports successes to onInvalidate', async () => {
 		const reports: InvalidationReport[] = []
 		await new Dispatcher({
 			fallback: 'log',
@@ -40,7 +40,7 @@ describe('Dispatcher', () => {
 		expect(reports[0]).toMatchObject({ result: { ok: true }, transport: 'memory' })
 	})
 
-	test("fallback 'log' warns with the tags", async () => {
+	it("fallback 'log' warns with the tags", async () => {
 		const l = log()
 		await new Dispatcher({ fallback: 'log', log: l, profiles, transport: failing() }).dispatch(
 			batch,
@@ -52,7 +52,7 @@ describe('Dispatcher', () => {
 		)
 	})
 
-	test('fallback transport runs after the transaction commits', async () => {
+	it('fallback transport runs after the transaction commits', async () => {
 		const remote = { ...memoryTransport(), afterCommit: true }
 		const req: any = { transactionID: 'tx' }
 		await new Dispatcher({ fallback: remote, log: log(), profiles, transport: failing() }).dispatch(
@@ -61,13 +61,13 @@ describe('Dispatcher', () => {
 			req,
 		)
 		await new Promise((r) => setTimeout(r, 30))
-		expect(remote.batches).toHaveLength(0) // still waiting for commit
-		delete req.transactionID // what commitTransaction does
+		expect(remote.batches).toHaveLength(0) // Still waiting for commit
+		delete req.transactionID // What commitTransaction does
 		await waitForInvalidations()
 		expect(remote.batches).toHaveLength(1)
 	})
 
-	test('afterCommit primary transports never block the write', async () => {
+	it('afterCommit primary transports never block the write', async () => {
 		const remote = { ...memoryTransport(), afterCommit: true }
 		const req: any = { transactionID: Promise.resolve(1) }
 		const start = Date.now()
@@ -82,7 +82,7 @@ describe('Dispatcher', () => {
 		expect(remote.batches).toHaveLength(1)
 	})
 
-	test("fallback 'job' queues the batch inside the write's request", async () => {
+	it("fallback 'job' queues the batch inside the write's request", async () => {
 		const queue = vi.fn(async () => ({}))
 		const req = { id: 'req' }
 		await new Dispatcher({ fallback: 'job', log: log(), profiles, transport: failing() }).dispatch(
@@ -95,7 +95,7 @@ describe('Dispatcher', () => {
 		)
 	})
 
-	test('a failing fallback is logged, never thrown', async () => {
+	it('a failing fallback is logged, never thrown', async () => {
 		const l = log()
 		await new Dispatcher({
 			fallback: failing('error'),
@@ -106,7 +106,7 @@ describe('Dispatcher', () => {
 		expect(l.error).toHaveBeenCalled()
 	})
 
-	test('a throwing transport counts as a failure', async () => {
+	it('a throwing transport counts as a failure', async () => {
 		const l = log()
 		const throwing: Transport = {
 			name: 'boom',
@@ -121,7 +121,7 @@ describe('Dispatcher', () => {
 		expect(l.warn).toHaveBeenCalled()
 	})
 
-	test('onInvalidate errors are contained', async () => {
+	it('onInvalidate errors are contained', async () => {
 		const l = log()
 		await new Dispatcher({
 			fallback: 'log',
@@ -135,17 +135,17 @@ describe('Dispatcher', () => {
 		expect(l.error).toHaveBeenCalledWith(expect.stringContaining('onInvalidate'))
 	})
 
-	test('afterTransaction: a transaction Promise that resolves to nothing means no transaction', async () => {
+	it('afterTransaction: a transaction Promise that resolves to nothing means no transaction', async () => {
 		const start = Date.now()
-		await afterTransaction({ transactionID: Promise.resolve(null) }, 5_000)
+		await afterTransaction({ transactionID: Promise.resolve(null) }, 5000)
 		expect(Date.now() - start).toBeLessThan(100)
 	})
 
-	test('afterTransaction: waits for a real transaction id to be removed, with a timeout', async () => {
+	it('afterTransaction: waits for a real transaction id to be removed, with a timeout', async () => {
 		const req: any = { transactionID: 'tx' }
 		setTimeout(() => delete req.transactionID, 40)
 		const start = Date.now()
-		await afterTransaction(req, 5_000)
+		await afterTransaction(req, 5000)
 		expect(Date.now() - start).toBeGreaterThanOrEqual(35)
 		const stuck = Date.now()
 		await afterTransaction({ transactionID: 'never' }, 60)

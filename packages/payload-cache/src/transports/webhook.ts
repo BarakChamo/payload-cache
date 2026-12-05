@@ -35,9 +35,13 @@ export async function signWebhook(
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false
+	if (a.length !== b.length) {
+		return false
+	}
 	let diff = 0
-	for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+	for (let i = 0; i < a.length; i++) {
+		diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+	}
 	return diff === 0
 }
 
@@ -51,7 +55,9 @@ export async function verifyWebhook(
 	header: null | string | undefined,
 	toleranceSeconds = 300,
 ): Promise<boolean> {
-	if (!header) return false
+	if (!header) {
+		return false
+	}
 	const parts = Object.fromEntries(
 		header.split(',').map((p) => {
 			const i = p.indexOf('=')
@@ -59,8 +65,12 @@ export async function verifyWebhook(
 		}),
 	)
 	const t = Number(parts.t)
-	if (!Number.isFinite(t) || !parts.v1) return false
-	if (Math.abs(Math.floor(Date.now() / 1000) - t) > toleranceSeconds) return false
+	if (!Number.isFinite(t) || !parts.v1) {
+		return false
+	}
+	if (Math.abs(Math.floor(Date.now() / 1000) - t) > toleranceSeconds) {
+		return false
+	}
 	return timingSafeEqual(await hmac(secret, `${t}.${body}`), parts.v1)
 }
 
@@ -83,7 +93,9 @@ export interface WebhookTransportOptions {
  * Runs after the database transaction commits.
  */
 export function webhookTransport(options: WebhookTransportOptions): Transport {
-	if (!options.url) throw new Error('[payload-cache] webhookTransport: `url` is required')
+	if (!options.url) {
+		throw new Error('[payload-cache] webhookTransport: `url` is required')
+	}
 	if (!options.secret || options.secret.length < 32) {
 		throw new Error('[payload-cache] webhookTransport: `secret` must be at least 32 characters')
 	}
@@ -103,7 +115,9 @@ export function webhookTransport(options: WebhookTransportOptions): Transport {
 			let lastError: unknown
 			for (let attempt = 0; attempt <= retries; attempt++) {
 				const controller = new AbortController()
-				const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 10_000)
+				const timer = setTimeout(() => {
+					controller.abort()
+				}, options.timeoutMs ?? 10_000)
 				try {
 					const res = await fetch(options.url, {
 						body,
@@ -115,11 +129,15 @@ export function webhookTransport(options: WebhookTransportOptions): Transport {
 						method: 'POST',
 						signal: controller.signal,
 					})
-					if (res.ok) return { ok: true }
+					if (res.ok) {
+						return { ok: true }
+					}
 					lastError = new Error(
 						`webhook responded ${res.status}: ${(await res.text()).slice(0, 200)}`,
 					)
-					if (res.status < 500 && res.status !== 429) break
+					if (res.status < 500 && res.status !== 429) {
+						break
+					}
 				} catch (error) {
 					lastError = error
 				} finally {

@@ -14,7 +14,7 @@
 import { isDeepStrictEqual } from 'node:util'
 
 import { stringify } from 'qs-esm'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createPublicApiRoute } from '../../src/next/public-api.js'
 import { createCache } from '../../src/next/reader.js'
@@ -40,7 +40,9 @@ let nextMode = 'none' as 'cache-scope' | 'none' | 'render'
 let route: ReturnType<typeof createPublicApiRoute>
 
 const push = (tags: string[]) => {
-	if (!collector) throw new Error('tags attached outside a read')
+	if (!collector) {
+		throw new Error('tags attached outside a read')
+	}
 	collector.push(...tags)
 }
 
@@ -49,7 +51,11 @@ const cms = () =>
 	createCache(
 		{ payload: t.payload },
 		{
-			loadNextCache: async () => ({ cacheTag: (...tags: string[]) => push(tags) }),
+			loadNextCache: async () => ({
+				cacheTag: (...tags: string[]) => {
+					push(tags)
+				},
+			}),
 			loadNextHeaders: async () => ({ draftMode: async () => ({ isEnabled: false }) }),
 		},
 	)
@@ -89,7 +95,9 @@ const cmsStore = () =>
 			store: {
 				get: async (k: string) => {
 					const hit = storeEntries.get(k)
-					if (hit) push(hit.t) // a hit is still a read that depends on these tags
+					if (hit) {
+						push(hit.t)
+					} // A hit is still a read that depends on these tags
 					return hit
 				},
 				name: 'oracle-store',
@@ -133,7 +141,7 @@ const localApi = (): Cms => {
 			p
 				.find({ ...args, limit: 1, overrideAccess: false, pagination: false })
 				.then((r: any) => r.docs[0] ?? null),
-	} as Cms
+	}
 }
 
 /** @description Not cached: e.g. a 404 from the public route. Such reads can never be served stale. */
@@ -151,22 +159,25 @@ const http = (): Cms => {
 		})
 		const body = res.status === 200 ? await res.json() : null
 		const tags = res.headers.get('Cache-Tag')
-		if (tags) push(tags.split(','))
-		else collector?.push(UNCACHED as any)
+		if (tags) {
+			push(tags.split(','))
+		} else {
+			collector?.push(UNCACHED as any)
+		}
 		return body
 	}
 	const q = ({ collection: _c, id: _i, slug: _s, ...rest }: any) => rest
 	return {
-		count: (args: any) => call(`${args.collection}/count`, q(args)),
-		find: (args: any) => call(args.collection, q(args)),
-		findByID: (args: any) => call(`${args.collection}/${args.id}`, q(args)),
-		findGlobal: (args: any) => call(`globals/${args.slug}`, q(args)),
-		findOne: (args: any) =>
+		count: async (args: any) => call(`${args.collection}/count`, q(args)),
+		find: async (args: any) => call(args.collection, q(args)),
+		findByID: async (args: any) => call(`${args.collection}/${args.id}`, q(args)),
+		findGlobal: async (args: any) => call(`globals/${args.slug}`, q(args)),
+		findOne: async (args: any) =>
 			call(args.collection, { ...q(args), limit: 1 }).then((r: any) => r?.docs?.[0] ?? null),
-	} as Cms
+	}
 }
 
-const READERS: Array<{ make: () => Cms; mode: typeof nextMode; name: string }> = [
+const READERS: { make: () => Cms; mode: typeof nextMode; name: string }[] = [
 	{ make: cms, mode: 'cache-scope', name: 'cms' },
 	{ make: cmsUnstable, mode: 'none', name: 'cms unstable_cache' },
 	{ make: cmsStore, mode: 'none', name: 'cms store' },
@@ -184,70 +195,71 @@ function buildQueries(): Query[] {
 	const q: Query[] = []
 	const add = (name: string, run: Query['run']) => q.push({ name, run })
 	for (const locale of LOCALES) {
-		add(`posts list ${locale}`, (c) => c.find({ collection: 'posts', depth: 1, locale }))
-		add(`posts featured ${locale}`, (c) =>
+		add(`posts list ${locale}`, async (c) => c.find({ collection: 'posts', depth: 1, locale }))
+		add(`posts featured ${locale}`, async (c) =>
 			c.find({ collection: 'posts', depth: 0, locale, where: { featured: { equals: true } } }),
 		)
-		add(`posts title like ${locale}`, (c) =>
+		add(`posts title like ${locale}`, async (c) =>
 			c.find({ collection: 'posts', depth: 0, locale, where: { title: { like: 'Titre' } } }),
 		)
-		add(`posts page2 by views ${locale}`, (c) =>
+		add(`posts page2 by views ${locale}`, async (c) =>
 			c.find({ collection: 'posts', depth: 0, limit: 2, locale, page: 2, sort: 'views' }),
 		)
 		for (const slug of [...data.slugs, 'ghost', 'renamed-0']) {
-			add(`post ${slug} ${locale} d2`, (c) =>
+			add(`post ${slug} ${locale} d2`, async (c) =>
 				c.findOne({ collection: 'posts', depth: 2, locale, where: { slug: { equals: slug } } }),
 			)
 		}
-		add(`header ${locale}`, (c) => c.findGlobal({ depth: 2, locale, slug: 'header' }))
-		add(`categories ${locale}`, (c) =>
+		add(`header ${locale}`, async (c) => c.findGlobal({ depth: 2, locale, slug: 'header' }))
+		add(`categories ${locale}`, async (c) =>
 			c.find({ collection: 'categories', depth: 0, locale, sort: 'slug' }),
 		)
 	}
-	add('posts all-locales', (c) => c.find({ collection: 'posts', depth: 0, locale: 'all' }))
+	add('posts all-locales', async (c) => c.find({ collection: 'posts', depth: 0, locale: 'all' }))
 	for (const id of data.posts) {
-		add(`post byID ${id} d0`, (c) =>
+		add(`post byID ${id} d0`, async (c) =>
 			c.findByID({ collection: 'posts', depth: 0, id, locale: 'en' }),
 		)
 	}
 	for (const id of data.authors) {
-		add(`author ${id} d1 (join)`, (c) => c.findByID({ collection: 'authors', depth: 1, id }))
+		add(`author ${id} d1 (join)`, async (c) => c.findByID({ collection: 'authors', depth: 1, id }))
 	}
-	for (const id of data.pages)
-		add(`page ${id} d2`, (c) => c.findByID({ collection: 'pages', depth: 2, id }))
-	add('pages list d1', (c) => c.find({ collection: 'pages', depth: 1, sort: 'slug' }))
-	add('posts by author.slug=ada', (c) =>
+	for (const id of data.pages) {
+		add(`page ${id} d2`, async (c) => c.findByID({ collection: 'pages', depth: 2, id }))
+	}
+	add('pages list d1', async (c) => c.find({ collection: 'pages', depth: 1, sort: 'slug' }))
+	add('posts by author.slug=ada', async (c) =>
 		c.find({ collection: 'posts', depth: 0, where: { 'author.slug': { equals: 'ada' } } }),
 	)
-	add('posts by author[0]', (c) =>
+	add('posts by author[0]', async (c) =>
 		c.find({ collection: 'posts', depth: 0, where: { author: { equals: data.authors[0] } } }),
 	)
-	add('posts in category[0]', (c) =>
+	add('posts in category[0]', async (c) =>
 		c.find({ collection: 'posts', depth: 0, where: { categories: { in: [data.categories[0]] } } }),
 	)
-	add('posts tag even', (c) =>
+	add('posts tag even', async (c) =>
 		c.find({ collection: 'posts', depth: 0, where: { 'tags.tag': { equals: 'even' } } }),
 	)
-	add('posts hero heading', (c) =>
+	add('posts hero heading', async (c) =>
 		c.find({ collection: 'posts', depth: 0, where: { 'layout.heading': { like: 'Hero' } } }),
 	)
-	add('posts views>5', (c) =>
+	add('posts views>5', async (c) =>
 		c.find({ collection: 'posts', depth: 0, where: { views: { greater_than: 5 } } }),
 	)
-	add('posts featured or views>9', (c) =>
+	add('posts featured or views>9', async (c) =>
 		c.find({
 			collection: 'posts',
 			depth: 0,
 			where: { or: [{ featured: { equals: true } }, { views: { greater_than: 9 } }] },
 		}),
 	)
-	add('posts count featured', (c) =>
+	add('posts count featured', async (c) =>
 		c.count({ collection: 'posts', where: { featured: { equals: true } } }),
 	)
-	add('posts count all', (c) => c.count({ collection: 'posts' }))
-	add('settings d1', (c) => c.findGlobal({ depth: 1, slug: 'settings' }))
-	add('media list', (c) => c.find({ collection: 'media', depth: 0 }))
-	add('authors list d0', (c) => c.find({ collection: 'authors', depth: 0, sort: 'name' }))
+	add('posts count all', async (c) => c.count({ collection: 'posts' }))
+	add('settings d1', async (c) => c.findGlobal({ depth: 1, slug: 'settings' }))
+	add('media list', async (c) => c.find({ collection: 'media', depth: 0 }))
+	add('authors list d0', async (c) => c.find({ collection: 'authors', depth: 0, sort: 'name' }))
 	return q
 }
 
@@ -267,8 +279,9 @@ async function runAll(queries: Query[]) {
 			const cached = !collector.includes(UNCACHED as any)
 			const tags = new Set(collector.filter((x) => typeof x === 'string'))
 			collector = null
-			if (cached && tags.size === 0)
+			if (cached && tags.size === 0) {
 				throw new Error(`[${reader.name}] read "${query.name}" attached no tags`)
+			}
 			out.set(`[${reader.name}] ${query.name}`, {
 				cached,
 				result: JSON.parse(JSON.stringify(result ?? null)),
@@ -280,10 +293,14 @@ async function runAll(queries: Query[]) {
 }
 
 function firstDiff(a: any, b: any, path = ''): string {
-	if (isDeepStrictEqual(a, b)) return ''
+	if (isDeepStrictEqual(a, b)) {
+		return ''
+	}
 	if (a && b && typeof a === 'object' && typeof b === 'object') {
 		for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-			if (!isDeepStrictEqual(a[k], b[k])) return firstDiff(a[k], b[k], `${path}.${k}`)
+			if (!isDeepStrictEqual(a[k], b[k])) {
+				return firstDiff(a[k], b[k], `${path}.${k}`)
+			}
 		}
 	}
 	return `${path}: ${JSON.stringify(a)?.slice(0, 80)} vs ${JSON.stringify(b)?.slice(0, 80)}`
@@ -303,7 +320,9 @@ function compareReaders(
 		const truth = out.get(`[cms] ${query.name}`)!.result
 		for (const reader of READERS) {
 			const got = out.get(`[${reader.name}] ${query.name}`)!
-			if (reader.name === 'read.http' && !got.cached) continue // a 404 body, not a document
+			if (reader.name === 'read.http' && !got.cached) {
+				continue
+			} // A 404 body, not a document
 			if (!isDeepStrictEqual(got.result, truth)) {
 				failures.push(
 					`${at}: [${reader.name}] "${query.name}" returned something else than a fresh read: ${firstDiff(got.result, truth)}`,
@@ -313,14 +332,17 @@ function compareReaders(
 	}
 }
 
-type Write = { name: string; run: (r: ReturnType<typeof rng>) => Promise<string | void> }
+interface Write {
+	name: string
+	run: (r: ReturnType<typeof rng>) => Promise<string | void>
+}
 
 function buildWrites(): Write[] {
 	const { payload } = t
 	const live = () => data.posts
 	const pickPost = (r: ReturnType<typeof rng>) => r.pick(live())
 	let slugCounter = 0
-	const upd = (
+	const upd = async (
 		collection: string,
 		id: any,
 		d: Record<string, unknown>,
@@ -373,7 +395,9 @@ function buildWrites(): Write[] {
 					trash: true,
 					where: { slug: { equals: slug } },
 				} as any)
-				if (clash.docs.length) return 'skipped (slug taken)'
+				if (clash.docs.length > 0) {
+					return 'skipped (slug taken)'
+				}
 				await upd('posts', id, { slug })
 				return `${id} -> ${slug}`
 			},
@@ -489,7 +513,7 @@ function buildWrites(): Write[] {
 						views: r.int(0, 20),
 					},
 					locale: 'en',
-				} as any)
+				})
 				data.posts.push(doc.id)
 				return `${doc.id} ${published ? 'published' : 'draft'}`
 			},
@@ -505,13 +529,15 @@ function buildWrites(): Write[] {
 					trash: true,
 					where: { slug: { equals: 'ghost' } },
 				} as any)
-				if (clash.docs.length) return 'skipped'
+				if (clash.docs.length > 0) {
+					return 'skipped'
+				}
 				const doc = await payload.create({
 					overrideAccess: true,
 					collection: 'posts',
 					data: { _status: 'published', slug: 'ghost', title: 'Boo' },
 					locale: 'en',
-				} as any)
+				})
 				data.posts.push(doc.id)
 				return String(doc.id)
 			},
@@ -519,9 +545,11 @@ function buildWrites(): Write[] {
 		{
 			name: 'delete post',
 			run: async (r) => {
-				if (live().length < 4) return 'skipped'
+				if (live().length < 4) {
+					return 'skipped'
+				}
 				const id = pickPost(r)
-				await payload.delete({ overrideAccess: true, collection: 'posts', id, trash: true } as any)
+				await payload.delete({ overrideAccess: true, collection: 'posts', id, trash: true })
 				data.posts = data.posts.filter((p) => p !== id)
 				return String(id)
 			},
@@ -556,7 +584,7 @@ function buildWrites(): Write[] {
 				const id = r.pick(data.authors)
 				await upd('authors', id, {
 					slug: r.pick(['ada', 'grace', 'linus', `x${r.int(0, 99)}`]),
-				}).catch(() => undefined)
+				}).catch(() => {})
 				return String(id)
 			},
 		},
@@ -618,13 +646,13 @@ function buildWrites(): Write[] {
 					depth: 0,
 					locale: l,
 					slug: 'header',
-				} as any)
+				})
 				await payload.updateGlobal({
 					overrideAccess: true,
 					data: { nav: header.nav.map((row: any) => ({ ...row, label: `L${r.int(0, 99)}` })) },
 					locale: l,
 					slug: 'header',
-				} as any)
+				})
 				return l
 			},
 		},
@@ -635,12 +663,12 @@ function buildWrites(): Write[] {
 					overrideAccess: true,
 					depth: 0,
 					slug: 'header',
-				} as any)
+				})
 				await payload.updateGlobal({
 					overrideAccess: true,
 					data: { nav: header.nav.map((row: any) => ({ ...row, page: r.pick(data.pages) })) },
 					slug: 'header',
-				} as any)
+				})
 			},
 		},
 		{
@@ -650,7 +678,7 @@ function buildWrites(): Write[] {
 					overrideAccess: true,
 					data: { _status: 'published', featuredPost: pickPost(r), siteName: `S${r.int(0, 9)}` },
 					slug: 'settings',
-				} as any)
+				})
 			},
 		},
 		{
@@ -661,7 +689,7 @@ function buildWrites(): Write[] {
 					data: { siteName: `D${r.int(0, 9)}` },
 					draft: true,
 					slug: 'settings',
-				} as any)
+				})
 			},
 		},
 		{
@@ -672,7 +700,7 @@ function buildWrites(): Write[] {
 					collection: 'posts',
 					data: { views: r.int(0, 30) },
 					where: { featured: { equals: true } },
-				} as any)
+				})
 			},
 		},
 		{
@@ -683,13 +711,13 @@ function buildWrites(): Write[] {
 					collection: 'posts',
 					data: { _status: r.pick(['draft', 'published']) },
 					where: { id: { in: r.sample(live(), 2) } },
-				} as any)
+				})
 			},
 		},
 	]
 }
 
-const VARIANTS: Array<{ name: string; iterations: number; options: Record<string, unknown> }> = [
+const VARIANTS: { name: string; iterations: number; options: Record<string, unknown> }[] = [
 	{ iterations: ITERATIONS, name: 'default', options: {} },
 	// A custom prefix and namespace, and locale-neutral tags.
 	{
@@ -706,7 +734,9 @@ describe.each(VARIANTS)(
 			setNextEnvForTests({
 				loadCache: async () => ({
 					cacheTag: (...tags: string[]) => {
-						if (nextMode !== 'cache-scope') throw new Error('cacheTag outside scope')
+						if (nextMode !== 'cache-scope') {
+							throw new Error('cacheTag outside scope')
+						}
 						push(tags)
 					},
 					unstable_cache: ((fn: () => Promise<unknown>, _key: string[], o: { tags: string[] }) =>
@@ -734,7 +764,7 @@ describe.each(VARIANTS)(
 			await t?.destroy()
 		})
 
-		test(`random writes never leave a changed read un-invalidated (${iterations} writes, ${READERS.length} read paths)`, async () => {
+		it(`random writes never leave a changed read un-invalidated (${iterations} writes, ${READERS.length} read paths)`, async () => {
 			const r = rng(SEED * 7919)
 			const writes = buildWrites()
 			const failures: string[] = []
@@ -767,8 +797,9 @@ describe.each(VARIANTS)(
 				const written = t.transport.all
 				stats.tagsPerWrite.push(written.size)
 				// The store expires entries by tag, as a real one would on the transport's invalidation.
-				for (const [k, e] of storeEntries)
+				for (const [k, e] of storeEntries) {
 					if (e.t.some((tag) => written.has(tag))) storeEntries.delete(k)
+				}
 
 				queries = buildQueries()
 				const after = await runAll(queries)
@@ -776,7 +807,9 @@ describe.each(VARIANTS)(
 				const w = perWrite.get(write.name) ?? { changed: 0, invalidatedUnchanged: 0, unchanged: 0 }
 				for (const [key, a] of after) {
 					const b = before.get(key)
-					if (!b || !b.cached) continue // never cached: cannot be served stale
+					if (!b || !b.cached) {
+						continue
+					} // Never cached: cannot be served stale
 					stats.reads++
 					const changed = !isDeepStrictEqual(a.result, b.result)
 					const invalidated = [...b.tags].some((tag) => written.has(tag))

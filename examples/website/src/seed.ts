@@ -31,7 +31,7 @@ await payload.create({
 	context: ctx,
 })
 
-const author = (name: string, slug: string, bio: string) =>
+const author = async (name: string, slug: string, bio: string) =>
 	payload.create({
 		collection: 'authors',
 		data: { name, slug, bio },
@@ -42,7 +42,7 @@ const alice = await author('Alice Adams', 'alice', 'Writes about caching.')
 const bob = await author('Bob Brown', 'bob', 'Writes about databases.')
 const carol = await author('Carol Chen', 'carol', 'Has not published anything yet.')
 
-const category = (title: string, slug: string) =>
+const category = async (title: string, slug: string) =>
 	payload.create({
 		collection: 'categories',
 		data: { title, slug },

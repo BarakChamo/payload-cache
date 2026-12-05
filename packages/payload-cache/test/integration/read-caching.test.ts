@@ -8,7 +8,7 @@
  * - `read.localApi` (experimental): page-render reads go through `unstable_cache`; reads with `req`,
  *   in server actions or in the admin are never cached.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTagger } from '../../src/core/tags.js'
 import { createPublicApiRoute } from '../../src/next/public-api.js'
@@ -24,21 +24,25 @@ const tg = createTagger()
 
 let work: WorkInfo = { kind: 'none' }
 let tagged: string[] = []
-const unstableCalls: Array<{ key: string[]; tags: string[] }> = []
+const unstableCalls: { key: string[]; tags: string[] }[] = []
 const unstableStore = new Map<string, unknown>()
 
 function fakeNext() {
 	setNextEnvForTests({
 		loadCache: async () => ({
 			cacheTag: (...tags: string[]) => {
-				if (work.kind !== 'cache-scope') throw new Error('cacheTag outside scope')
+				if (work.kind !== 'cache-scope') {
+					throw new Error('cacheTag outside scope')
+				}
 				tagged.push(...tags)
 			},
 			unstable_cache: ((fn: () => Promise<any>, key: string[], o: { tags: string[] }) =>
 				async () => {
 					unstableCalls.push({ key, tags: o.tags })
 					const k = key.join('|')
-					if (!unstableStore.has(k)) unstableStore.set(k, await fn())
+					if (!unstableStore.has(k)) {
+						unstableStore.set(k, await fn())
+					}
 					return unstableStore.get(k)
 				}) as any,
 		}),
@@ -62,7 +66,9 @@ beforeEach(() => {
 	unstableStore.clear()
 })
 
-afterAll(() => setNextEnvForTests())
+afterAll(() => {
+	setNextEnvForTests()
+})
 
 describe('read caching off by default', () => {
 	let t: TestPayload
@@ -72,9 +78,10 @@ describe('read caching off by default', () => {
 		await t.reset()
 		await seedPost(t.payload, 'hello')
 	})
+
 	afterAll(async () => t?.destroy())
 
-	test('Given no read options, when payload.find runs in a cache scope, then nothing is tagged', async () => {
+	it('Given no read options, when payload.find runs in a cache scope, then nothing is tagged', async () => {
 		work = { kind: 'cache-scope' }
 		await t.payload.find({ collection: 'posts', overrideAccess: false })
 		expect(tagged).toEqual([])
@@ -85,7 +92,7 @@ describe('access control warning', () => {
 	let t: TestPayload
 	beforeAll(async () => {
 		fakeNext()
-		work = { kind: 'none' } // beforeEach has not run yet: don't inherit the last test's scope
+		work = { kind: 'none' } // BeforeEach has not run yet: don't inherit the last test's scope
 		t = await startPayload('reads_access', {
 			collections: { users: { read: { localApi: true } } },
 			read: { tag: true },
@@ -93,12 +100,13 @@ describe('access control warning', () => {
 		await t.reset()
 		await seedPost(t.payload, 'hello')
 	})
+
 	afterAll(async () => t?.destroy())
 
 	const accessWarnings = (spy: ReturnType<typeof vi.spyOn>) =>
 		spy.mock.calls.filter((c: any[]) => String(c[0]).includes('overrideAccess: true'))
 
-	test('Given a collection anonymous visitors may only partly read, when a cache scope reads it with overrideAccess: true, then a warning says so once', async () => {
+	it('Given a collection anonymous visitors may only partly read, when a cache scope reads it with overrideAccess: true, then a warning says so once', async () => {
 		const warn = vi.spyOn(t.payload.logger, 'warn')
 		work = { kind: 'cache-scope' }
 		// Explicit: Payload 3 defaults to overrideAccess: true, Payload 4 to false.
@@ -110,7 +118,7 @@ describe('access control warning', () => {
 		warn.mockRestore()
 	})
 
-	test('Given overrideAccess: false, or a collection anyone may read, when a cache scope reads it, then there is no warning', async () => {
+	it('Given overrideAccess: false, or a collection anyone may read, when a cache scope reads it, then there is no warning', async () => {
 		const warn = vi.spyOn(t.payload.logger, 'warn')
 		work = { kind: 'cache-scope' }
 		await t.payload.find({ collection: 'categories', overrideAccess: false })
@@ -120,7 +128,7 @@ describe('access control warning', () => {
 		warn.mockRestore()
 	})
 
-	test('Given read.localApi, when a page render caches a read with overrideAccess: true, then the same warning applies', async () => {
+	it('Given read.localApi, when a page render caches a read with overrideAccess: true, then the same warning applies', async () => {
 		const warn = vi.spyOn(t.payload.logger, 'warn')
 		work = { kind: 'render', route: '/(frontend)/page' }
 		await t.payload.find({ collection: 'users', overrideAccess: true })
@@ -141,9 +149,10 @@ describe('read.tag per collection', () => {
 		await t.reset()
 		postId = (await seedPost(t.payload, 'hello')).id
 	})
+
 	afterAll(async () => t?.destroy())
 
-	test('Given posts opted in, when a post is read in a cache scope, then its document and query tags are attached', async () => {
+	it('Given posts opted in, when a post is read in a cache scope, then its document and query tags are attached', async () => {
 		work = { kind: 'cache-scope' }
 		await t.payload.find({
 			collection: 'posts',
@@ -154,20 +163,20 @@ describe('read.tag per collection', () => {
 		expect(tagged).toContain(tg.doc('posts', postId, 'en'))
 	})
 
-	test('Given a collection that is not opted in, when it is read in a cache scope, then nothing is tagged', async () => {
+	it('Given a collection that is not opted in, when it is read in a cache scope, then nothing is tagged', async () => {
 		work = { kind: 'cache-scope' }
 		await t.payload.find({ collection: 'categories', overrideAccess: false })
 		expect(tagged).toEqual([])
 	})
 
-	test('Given a read outside a cache scope, when it runs, then nothing is tagged and the result is unchanged', async () => {
+	it('Given a read outside a cache scope, when it runs, then nothing is tagged and the result is unchanged', async () => {
 		work = { kind: 'render' }
 		const res = await t.payload.find({ collection: 'posts', overrideAccess: false })
 		expect(tagged).toEqual([])
 		expect(res.docs.map((d: any) => d.slug)).toEqual(['hello'])
 	})
 
-	test('Given a page render outside "use cache", when posts are read, then a notice says so once per route and collection', async () => {
+	it('Given a page render outside "use cache", when posts are read, then a notice says so once per route and collection', async () => {
 		const info = vi.spyOn(t.payload.logger, 'info')
 		work = { kind: 'render', route: '/(frontend)/posts/[slug]/page' }
 		await t.payload.find({ collection: 'posts', overrideAccess: false })
@@ -178,7 +187,7 @@ describe('read.tag per collection', () => {
 		info.mockRestore()
 	})
 
-	test('Given a server action or an admin render, when posts are read, then there is no notice', async () => {
+	it('Given a server action or an admin render, when posts are read, then there is no notice', async () => {
 		const info = vi.spyOn(t.payload.logger, 'info')
 		work = { kind: 'action', route: '/(frontend)/api/like/route' }
 		await t.payload.find({ collection: 'posts', overrideAccess: false })
@@ -190,9 +199,9 @@ describe('read.tag per collection', () => {
 		info.mockRestore()
 	})
 
-	test('Given a missing document, when findByID runs in a cache scope, then the document tag is attached anyway', async () => {
+	it('Given a missing document, when findByID runs in a cache scope, then the document tag is attached anyway', async () => {
 		work = { kind: 'cache-scope' }
-		const missing = dbKind === 'mongo' ? '0123456789abcdef01234567' : 999999
+		const missing = dbKind === 'mongo' ? '0123456789abcdef01234567' : 999_999
 		const doc = await t.payload.findByID({
 			collection: 'posts',
 			disableErrors: true,
@@ -203,7 +212,7 @@ describe('read.tag per collection', () => {
 		expect(tagged).toContain(tg.doc('posts', missing, 'en'))
 	})
 
-	test('Given a global without read options, when it is read in a cache scope, then nothing is tagged', async () => {
+	it('Given a global without read options, when it is read in a cache scope, then nothing is tagged', async () => {
 		work = { kind: 'cache-scope' }
 		await t.payload.findGlobal({ slug: 'header' })
 		expect(tagged).toEqual([])
@@ -213,7 +222,7 @@ describe('read.tag per collection', () => {
 describe('read.http: createPublicApiRoute', () => {
 	let t: TestPayload
 	let GET: ReturnType<typeof createPublicApiRoute>
-	const call = (path: string, init?: RequestInit) =>
+	const call = async (path: string, init?: RequestInit) =>
 		GET(new Request(`http://localhost/public-api/${path}`, init), {
 			params: { slug: path.split('?')[0]!.split('/') },
 		})
@@ -229,9 +238,10 @@ describe('read.http: createPublicApiRoute', () => {
 		await seedPost(t.payload, 'secret', 'draft')
 		GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
 	})
+
 	afterAll(async () => t?.destroy())
 
-	test('Given an opted-in collection, when it is listed anonymously, then the response carries CDN cache headers and tags', async () => {
+	it('Given an opted-in collection, when it is listed anonymously, then the response carries CDN cache headers and tags', async () => {
 		const res = await call('posts?where[slug][equals]=hello&depth=0')
 		expect(res.status).toBe(200)
 		const body = await res.json()
@@ -243,7 +253,7 @@ describe('read.http: createPublicApiRoute', () => {
 		expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
 	})
 
-	test('Given credentials on the request, when the route answers, then they are ignored and drafts stay hidden', async () => {
+	it('Given credentials on the request, when the route answers, then they are ignored and drafts stay hidden', async () => {
 		const res = await call('posts?depth=0', {
 			headers: { Authorization: 'users API-Key nope', Cookie: 'payload-token=nope' },
 		})
@@ -251,14 +261,14 @@ describe('read.http: createPublicApiRoute', () => {
 		expect(body.docs.map((d: any) => d.slug)).toEqual(['hello'])
 	})
 
-	test('Given draft=true, when the route answers, then it is refused and not cacheable', async () => {
+	it('Given draft=true, when the route answers, then it is refused and not cacheable', async () => {
 		const res = await call('posts?draft=true&depth=0')
 		expect(res.status).toBe(400)
 		expect(res.headers.get('CDN-Cache-Control')).toBeNull()
 		expect(res.headers.get('Cache-Control')).toBe('private, no-store')
 	})
 
-	test('Given query parameters beyond the limits, when the route answers, then it refuses them with 400 before reading', async () => {
+	it('Given query parameters beyond the limits, when the route answers, then it refuses them with 400 before reading', async () => {
 		for (const query of [
 			'nocache=123',
 			'depth=3',
@@ -280,7 +290,7 @@ describe('read.http: createPublicApiRoute', () => {
 		}
 	})
 
-	test('Given custom limits and parameters, when the route answers, then they apply', async () => {
+	it('Given custom limits and parameters, when the route answers, then they apply', async () => {
 		const custom = createPublicApiRoute({
 			config: t.payload.config,
 			maxDepth: 3,
@@ -288,7 +298,7 @@ describe('read.http: createPublicApiRoute', () => {
 			params: ['depth', 'limit', 'trash'],
 			payloadInstanceCacheKey: t.key,
 		})
-		const get = (q: string) =>
+		const get = async (q: string) =>
 			custom(new Request(`http://localhost/public-api/posts?${q}`), { params: { slug: ['posts'] } })
 		expect((await get('depth=3')).status).toBe(200)
 		expect((await get('limit=6')).status).toBe(400)
@@ -296,22 +306,22 @@ describe('read.http: createPublicApiRoute', () => {
 		expect((await get('sort=title')).status).toBe(400)
 	})
 
-	test('Given a collection without read.http, when it is requested, then the route answers 404', async () => {
+	it('Given a collection without read.http, when it is requested, then the route answers 404', async () => {
 		expect((await call('categories')).status).toBe(404)
 	})
 
-	test('Given a non-read endpoint under an opted-in collection, when it is requested, then the route answers 404', async () => {
+	it('Given a non-read endpoint under an opted-in collection, when it is requested, then the route answers 404', async () => {
 		expect((await call('posts/versions')).status).toBe(404)
 		expect((await call('posts/me')).status).toBe(404)
 	})
 
-	test('Given an opted-in global, when it is read, then it is cacheable with its global tag', async () => {
+	it('Given an opted-in global, when it is read, then it is cacheable with its global tag', async () => {
 		const res = await call('globals/header')
 		expect(res.status).toBe(200)
 		expect(res.headers.get('Cache-Tag')?.split(',')).toContain(tg.global('header', 'en'))
 	})
 
-	test('Given a missing document, when it is requested, then the 404 is not cacheable', async () => {
+	it('Given a missing document, when it is requested, then the 404 is not cacheable', async () => {
 		const res = await call(dbKind === 'mongo' ? 'posts/0123456789abcdef01234567' : 'posts/999999')
 		expect(res.status).toBe(404)
 		expect(res.headers.get('CDN-Cache-Control')).toBeNull()
@@ -320,7 +330,7 @@ describe('read.http: createPublicApiRoute', () => {
 })
 
 describe('read.http: responses with too many tags', () => {
-	test('Given a REST list of many documents, when the route answers, then the read itself collapses to collection tags and stays cacheable', async () => {
+	it('Given a REST list of many documents, when the route answers, then the read itself collapses to collection tags and stays cacheable', async () => {
 		fakeNext()
 		work = { kind: 'none' }
 		const t = await startPayload('reads_http_many', { read: { http: true } })
@@ -388,7 +398,7 @@ describe('read.http: GraphQL over GET', () => {
 	let t: TestPayload
 	let GET: ReturnType<typeof createPublicApiRoute>
 	let authorId: number | string
-	const gql = (query: string, extra = '') =>
+	const gql = async (query: string, extra = '') =>
 		GET(
 			new Request(`http://localhost/public-api/graphql?query=${encodeURIComponent(query)}${extra}`),
 			{ params: { slug: ['graphql'] } },
@@ -420,9 +430,10 @@ describe('read.http: GraphQL over GET', () => {
 			payloadInstanceCacheKey: t.key,
 		})
 	})
+
 	afterAll(async () => t?.destroy())
 
-	test('Given a query of opted-in collections, when it is sent over GET, then the response is cacheable and an edit to a related document purges it', async () => {
+	it('Given a query of opted-in collections, when it is sent over GET, then the response is cacheable and an edit to a related document purges it', async () => {
 		const res = await gql(
 			'{ Posts(where: { slug: { equals: "hello" } }) { docs { title author { name } } } }',
 		)
@@ -443,18 +454,18 @@ describe('read.http: GraphQL over GET', () => {
 		expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
 	})
 
-	test('Given anonymous access rules, when posts are queried, then drafts stay hidden', async () => {
+	it('Given anonymous access rules, when posts are queried, then drafts stay hidden', async () => {
 		const body = await (await gql('{ Posts { docs { slug } } }')).json()
 		expect(body.data.Posts.docs.map((d: any) => d.slug)).toEqual(['hello'])
 	})
 
-	test('Given an opted-in global, when it is queried, then it is cacheable with its global tag', async () => {
+	it('Given an opted-in global, when it is queried, then it is cacheable with its global tag', async () => {
 		const res = await gql('{ Setting { siteName } }')
 		expect(res.status).toBe(200)
 		expect(res.headers.get('Cache-Tag')?.split(',')).toContain(tg.global('settings'))
 	})
 
-	test('Given a query that also reads a collection without read.http, when it is sent, then the response is not cached and says why', async () => {
+	it('Given a query that also reads a collection without read.http, when it is sent, then the response is not cached and says why', async () => {
 		const res = await gql('{ Categories { docs { title } } }')
 		expect(res.status).toBe(200)
 		expect(res.headers.get('Cache-Tag')).toBeNull()
@@ -464,7 +475,7 @@ describe('read.http: GraphQL over GET', () => {
 		)
 	})
 
-	test('Given a mutation over GET, when it is sent, then it is refused and nothing is written', async () => {
+	it('Given a mutation over GET, when it is sent, then it is refused and nothing is written', async () => {
 		const res = await gql(
 			'mutation { createAuthor(data: { name: "Mallory", slug: "mallory" }) { id } }',
 		)
@@ -478,14 +489,14 @@ describe('read.http: GraphQL over GET', () => {
 		expect(found.totalDocs).toBe(0)
 	})
 
-	test('Given an invalid query or extra parameters, when they are sent, then the response is not cacheable', async () => {
+	it('Given an invalid query or extra parameters, when they are sent, then the response is not cacheable', async () => {
 		const invalid = await gql('{ Posts { docs { nope } } }')
 		expect(invalid.headers.get('Cache-Control')).toBe('private, no-store')
 		expect((await gql('{ Posts { docs { slug } } }', '&nocache=1')).status).toBe(400)
 		expect((await gql('{ Posts { docs { slug } } }', '&variables=notjson')).status).toBe(400)
 	})
 
-	test('Given a route without the graphql option, when /graphql is requested, then it answers 404', async () => {
+	it('Given a route without the graphql option, when /graphql is requested, then it answers 404', async () => {
 		const plain = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
 		const res = await plain(
 			new Request('http://localhost/public-api/graphql?query=%7B__typename%7D'),
@@ -503,9 +514,10 @@ describe('read.localApi (experimental)', () => {
 		await t.reset()
 		await seedPost(t.payload, 'hello')
 	})
+
 	afterAll(async () => t?.destroy())
 
-	test('Given a page render, when posts are read twice, then the second read is served by unstable_cache with collection tags', async () => {
+	it('Given a page render, when posts are read twice, then the second read is served by unstable_cache with collection tags', async () => {
 		work = { kind: 'render', route: '/(frontend)/page' }
 		const a = await t.payload.find({ collection: 'posts', depth: 0 })
 		const b = await t.payload.find({ collection: 'posts', depth: 0 })
@@ -515,32 +527,32 @@ describe('read.localApi (experimental)', () => {
 		expect(unstableCalls[0]!.tags).toContain(tg.collection('posts'))
 	})
 
-	test('Given a read with req, when it runs during a render, then it bypasses the cache', async () => {
+	it('Given a read with req, when it runs during a render, then it bypasses the cache', async () => {
 		work = { kind: 'render', route: '/(frontend)/page' }
 		// A partial req, as hooks pass along; Payload completes it.
 		await t.payload.find({ collection: 'posts', depth: 0, req: { context: {} } as any })
 		expect(unstableCalls).toHaveLength(0)
 	})
 
-	test('Given a server action or route handler, when posts are read, then they bypass the cache', async () => {
+	it('Given a server action or route handler, when posts are read, then they bypass the cache', async () => {
 		work = { kind: 'action', route: '/(frontend)/api/thing/route' }
 		await t.payload.find({ collection: 'posts', depth: 0 })
 		expect(unstableCalls).toHaveLength(0)
 	})
 
-	test('Given an admin page render, when posts are read, then they bypass the cache', async () => {
+	it('Given an admin page render, when posts are read, then they bypass the cache', async () => {
 		work = { kind: 'render', route: '/(payload)/admin/[[...segments]]/page' }
 		await t.payload.find({ collection: 'posts', depth: 0 })
 		expect(unstableCalls).toHaveLength(0)
 	})
 
-	test('Given a collection without localApi, when it is read during a render, then it bypasses the cache', async () => {
+	it('Given a collection without localApi, when it is read during a render, then it bypasses the cache', async () => {
 		work = { kind: 'render', route: '/(frontend)/page' }
 		await t.payload.find({ collection: 'categories', depth: 0 })
 		expect(unstableCalls).toHaveLength(0)
 	})
 
-	test('Given a cache scope, when posts are read, then they are tagged instead of wrapped', async () => {
+	it('Given a cache scope, when posts are read, then they are tagged instead of wrapped', async () => {
 		work = { kind: 'cache-scope' }
 		await t.payload.find({ collection: 'posts', depth: 0 })
 		expect(unstableCalls).toHaveLength(0)
@@ -551,7 +563,7 @@ describe('read.localApi (experimental)', () => {
 describe('configuration combinations', () => {
 	const posts = { collection: 'posts', overrideAccess: false } as const
 
-	test('Given read.tag plugin-wide with one collection opted out, when each is read in a cache scope, then only the opted-in ones are tagged', async () => {
+	it('Given read.tag plugin-wide with one collection opted out, when each is read in a cache scope, then only the opted-in ones are tagged', async () => {
 		fakeNext()
 		const t = await startPayload('reads_cfg_global', {
 			collections: { categories: { read: { tag: false } } },
@@ -575,7 +587,7 @@ describe('configuration combinations', () => {
 				collection: 'posts',
 				field: 'slug',
 				overrideAccess: false,
-			} as any)
+			})
 			expect(tagged).toEqual(
 				expect.arrayContaining([tg.all(), tg.membership('posts'), tg.field('posts', 'slug')]),
 			)
@@ -596,7 +608,7 @@ describe('configuration combinations', () => {
 		}
 	})
 
-	test('Given a custom prefix and namespace, when reads are tagged and served over HTTP, then every tag uses them', async () => {
+	it('Given a custom prefix and namespace, when reads are tagged and served over HTTP, then every tag uses them', async () => {
 		fakeNext()
 		const t = await startPayload('reads_cfg_ns', {
 			namespace: 'site',
@@ -625,7 +637,7 @@ describe('configuration combinations', () => {
 		}
 	})
 
-	test('Given a locale on the public route, when a localized collection is read, then its tags are scoped to that locale', async () => {
+	it('Given a locale on the public route, when a localized collection is read, then its tags are scoped to that locale', async () => {
 		fakeNext()
 		const t = await startPayload('reads_cfg_locale', { read: { http: true } })
 		try {
@@ -650,7 +662,7 @@ describe('configuration combinations', () => {
 		}
 	})
 
-	test('Given the plugin disabled, when read options are set, then nothing is tagged and the public route caches nothing', async () => {
+	it('Given the plugin disabled, when read options are set, then nothing is tagged and the public route caches nothing', async () => {
 		fakeNext()
 		const t = await startPayload('reads_cfg_off', {
 			enabled: false,
@@ -677,7 +689,7 @@ describe('configuration combinations', () => {
 		}
 	})
 
-	test('Given all three modes on one collection, when it is read each way, then each mode applies in its own context', async () => {
+	it('Given all three modes on one collection, when it is read each way, then each mode applies in its own context', async () => {
 		fakeNext()
 		const t = await startPayload('reads_cfg_all', {
 			collections: { posts: { read: { http: true, localApi: true, tag: true } } },

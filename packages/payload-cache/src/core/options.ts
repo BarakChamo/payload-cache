@@ -193,7 +193,7 @@ export function isTrackedByDefault(slug: string): boolean {
 }
 
 export function envFlag(name: string): boolean {
-	const v = typeof process !== 'undefined' ? process.env?.[name] : undefined
+	const v = typeof process === 'undefined' ? undefined : process.env?.[name]
 	return v === '1' || v === 'true'
 }
 
@@ -244,8 +244,8 @@ export function resolveReadOptions(
 							(env.onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'),
 						tags: httpOpts.headers?.tags ?? (env.onVercel ? 'Vercel-Cache-Tag' : 'Cache-Tag'),
 					},
-					maxAge: httpOpts.maxAge ?? 86400,
-					staleWhileRevalidate: httpOpts.staleWhileRevalidate ?? 604800,
+					maxAge: httpOpts.maxAge ?? 86_400,
+					staleWhileRevalidate: httpOpts.staleWhileRevalidate ?? 604_800,
 				}
 			: null,
 		localApi: localApi

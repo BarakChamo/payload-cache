@@ -26,10 +26,12 @@ const inflight = new Set<Promise<unknown>>()
  * Useful at the end of scripts and in tests.
  */
 export async function waitForInvalidations(): Promise<void> {
-	while (inflight.size) await Promise.allSettled([...inflight])
+	while (inflight.size > 0) {
+		await Promise.allSettled([...inflight])
+	}
 }
 
-export function track<T>(p: Promise<T>): Promise<T> {
+export async function track<T>(p: Promise<T>): Promise<T> {
 	inflight.add(p)
 	void p.finally(() => inflight.delete(p))
 	// On Vercel, keep the function alive until background work finishes. This is what
@@ -43,22 +45,33 @@ export function track<T>(p: Promise<T>): Promise<T> {
 	return p
 }
 
-const sleep = (ms: number) => new Promise<undefined>((r) => setTimeout(() => r(undefined), ms))
+const sleep = async (ms: number) =>
+	new Promise<undefined>((r) =>
+		setTimeout(() => {
+			r(undefined)
+		}, ms),
+	)
 
 /** @description Wait until Payload has committed (or rolled back) the transaction on `req`. */
 export async function afterTransaction(req: any, timeoutMs = 30_000): Promise<void> {
-	if (!req) return
+	if (!req) {
+		return
+	}
 	const deadline = Date.now() + timeoutMs
 	// `commitTransaction` / `killTransaction` delete `req.transactionID` when they finish.
 	// `initTransaction` first stores a Promise. When the adapter starts no transaction (SQLite by
-	// default) that Promise resolves to nothing and stays on the request, so look at what it holds.
+	// Default) that Promise resolves to nothing and stays on the request, so look at what it holds.
 	while (req.transactionID !== undefined && req.transactionID !== null && Date.now() < deadline) {
 		const id = req.transactionID
 		if (id instanceof Promise) {
-			const resolved = await Promise.race([id.catch(() => undefined), sleep(deadline - Date.now())])
+			const resolved = await Promise.race([id.catch(() => {}), sleep(deadline - Date.now())])
 			// No transaction was started (or starting one failed): nothing to wait for.
-			if (!resolved && req.transactionID === id) return
-			if (req.transactionID === id) await sleep(5)
+			if (!resolved && req.transactionID === id) {
+				return
+			}
+			if (req.transactionID === id) {
+				await sleep(5)
+			}
 			continue
 		}
 		await sleep(5)
@@ -73,7 +86,9 @@ export class Dispatcher {
 	}
 
 	async dispatch(batch: InvalidationBatch, payload: any, req?: any): Promise<void> {
-		if (batch.soft.length === 0 && batch.hard.length === 0) return
+		if (batch.soft.length === 0 && batch.hard.length === 0) {
+			return
+		}
 		const { transport } = this.options
 		const ctx = { log: this.options.log, payload, profiles: this.options.profiles, req }
 
@@ -159,14 +174,18 @@ export class Dispatcher {
 
 		const fb = fallback
 		const runFallback = async () => {
-			if (fb.afterCommit) await afterTransaction(req)
+			if (fb.afterCommit) {
+				await afterTransaction(req)
+			}
 			let fbResult: TransportResult
 			try {
 				fbResult = await fb.send(batch, { log, payload, profiles: this.options.profiles, req })
 			} catch (error) {
 				fbResult = { error, ok: false, reason: 'error' }
 			}
-			if (!fbResult.ok) {
+			if (fbResult.ok) {
+				log.debug(`invalidated via fallback ${fb.name} because ${why}`)
+			} else {
 				log.error(
 					`fallback ${fb.name} failed too: ${String((fbResult as { error?: unknown }).error ?? fbResult.reason)}`,
 					{
@@ -174,17 +193,20 @@ export class Dispatcher {
 						soft: batch.soft,
 					},
 				)
-			} else {
-				log.debug(`invalidated via fallback ${fb.name} because ${why}`)
 			}
 			await this.report({ batch, fallback: fb.name, result: fbResult, transport: transportName })
 		}
-		if (fb.afterCommit) void track(runFallback())
-		else await runFallback()
+		if (fb.afterCommit) {
+			void track(runFallback())
+		} else {
+			await runFallback()
+		}
 	}
 
 	private async report(report: InvalidationReport): Promise<void> {
-		if (!this.options.onInvalidate) return
+		if (!this.options.onInvalidate) {
+			return
+		}
 		try {
 			await this.options.onInvalidate(report)
 		} catch (error) {

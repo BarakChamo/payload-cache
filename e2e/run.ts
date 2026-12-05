@@ -22,16 +22,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { Api, log, Results, run, startServer, type Server } from './lib.ts'
-import { hammer, type Q5Report } from './q5.ts'
+import { Api, log, Results, run, startServer } from './lib.ts'
+import type { Server } from './lib.ts'
+import { hammer } from './q5.ts'
+import type { Q5Report } from './q5.ts'
 import { runScenarios } from './scenarios.ts'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
+const here = import.meta.dirname
 const root = path.resolve(here, '..')
 const workRoot = path.join(here, '.work')
 const resultsDir = path.join(workRoot, 'results')
 // The example copies live outside the repository, so the workspace's lockfile and node_modules
-// can't leak into their install or into Next.js's choice of project root.
+// Can't leak into their install or into Next.js's choice of project root.
 const appsRoot = process.env.E2E_APPS_DIR ?? path.join(os.tmpdir(), 'payload-cache-e2e')
 
 const PAYLOAD_VERSIONS: Record<string, string> = { '3': '3.94.2', '4': '4.0.0-beta.12' }
@@ -63,7 +65,7 @@ function args() {
 	const a = process.argv.slice(2)
 	const val = (name: string, dflt: string) => {
 		const i = a.indexOf(`--${name}`)
-		return i >= 0 && a[i + 1] ? a[i + 1]! : dflt
+		return i !== -1 && a[i + 1] ? a[i + 1]! : dflt
 	}
 	return {
 		combo: {
@@ -93,7 +95,9 @@ function tarball(): string {
 		.filter((f) => /^payload-cache-.*\.tgz$/.test(f))
 		.sort()
 		.pop()
-	if (!file) throw new Error('no tarball in .packs; run without --no-pack')
+	if (!file) {
+		throw new Error('no tarball in .packs; run without --no-pack')
+	}
 	return path.join(dir, file)
 }
 
@@ -129,14 +133,16 @@ function prepare(combo: Combo, tgz: string): string {
 	)
 
 	// A fresh build every run: `.next/cache` keeps unstable_cache and ISR entries across builds,
-	// and they would describe the previous run's database (MongoDB IDs change on every seed).
+	// And they would describe the previous run's database (MongoDB IDs change on every seed).
 	fs.rmSync(path.join(dir, '.next'), { force: true, recursive: true })
 
 	const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
 	const version = PAYLOAD_VERSIONS[combo.payload]!
 	for (const deps of [pkg.dependencies, pkg.devDependencies]) {
 		for (const name of Object.keys(deps ?? {})) {
-			if (name === 'payload' || name.startsWith('@payloadcms/')) deps[name] = version
+			if (name === 'payload' || name.startsWith('@payloadcms/')) {
+				deps[name] = version
+			}
 		}
 	}
 	pkg.dependencies['payload-cache'] = `file:${tgz}`
@@ -156,8 +162,8 @@ function prepare(combo: Combo, tgz: string): string {
 			)
 	fs.writeFileSync(cfgPath, cfg)
 
-	// npm reuses a cached tarball whose integrity is pinned in package-lock.json, so drop the
-	// library's lock entry (and installed copy) to make it read the freshly packed file.
+	// Npm reuses a cached tarball whose integrity is pinned in package-lock.json, so drop the
+	// Library's lock entry (and installed copy) to make it read the freshly packed file.
 	fs.rmSync(path.join(dir, 'node_modules/payload-cache'), { force: true, recursive: true })
 	const lockPath = path.join(dir, 'package-lock.json')
 	if (fs.existsSync(lockPath)) {
@@ -171,8 +177,9 @@ function prepare(combo: Combo, tgz: string): string {
 
 	// Make sure the installed copy is exactly the tarball we just packed, and not a symlink.
 	const installed = path.join(dir, 'node_modules/payload-cache')
-	if (fs.lstatSync(installed).isSymbolicLink())
+	if (fs.lstatSync(installed).isSymbolicLink()) {
 		throw new Error('node_modules/payload-cache is a symlink')
+	}
 	const unpacked = fs.mkdtempSync(path.join(appsRoot, 'tgz-'))
 	try {
 		run('tar', ['-xzf', tgz, '-C', unpacked], { cwd: root })
@@ -182,6 +189,7 @@ function prepare(combo: Combo, tgz: string): string {
 	} catch (error) {
 		throw new Error(
 			`node_modules/payload-cache does not match the packed tarball: ${String(error).slice(0, 500)}`,
+			{ cause: error },
 		)
 	} finally {
 		fs.rmSync(unpacked, { force: true, recursive: true })
@@ -191,10 +199,12 @@ function prepare(combo: Combo, tgz: string): string {
 
 function databaseURI(combo: Combo, dir: string): string {
 	if (combo.db === 'sqlite') {
-		for (const f of fs.readdirSync(dir)) if (f.startsWith('e2e.db')) fs.rmSync(path.join(dir, f))
+		for (const f of fs.readdirSync(dir)) {
+			if (f.startsWith('e2e.db')) fs.rmSync(path.join(dir, f))
+		}
 		return 'file:./e2e.db'
 	}
-	const name = `pc_e2e_${combo.example.replace(/-/g, '_')}_v${combo.payload}`
+	const name = `pc_e2e_${combo.example.replaceAll('-', '_')}_v${combo.payload}`
 	if (combo.db === 'mongo') {
 		run(
 			'docker',
@@ -313,22 +323,28 @@ async function runCombo(combo: Combo, tgz: string, o: ReturnType<typeof args>): 
 				return a
 			}
 			// 1. No artificial delays.
-			q5.push(await hammer(server.base, api, R, { ...base, label: 'plain', pattern: 'single' }))
-			q5.push(await hammer(server.base, api, R, { ...base, label: 'plain', pattern: 'burst' }))
+			q5.push(
+				await hammer(server.base, api, R, { ...base, label: 'plain', pattern: 'single' }),
+				await hammer(server.base, api, R, { ...base, label: 'plain', pattern: 'burst' }),
+			)
 			// 2. Q5 as posed: 300 ms between payload-cache's revalidateTag call (afterChange) and the
-			//    transaction commit. Reads during that window must not re-cache the old data.
+			//    Transaction commit. Reads during that window must not re-cache the old data.
 			let a = await restart({ E2E_WRITE_DELAY_MS: '300' })
-			q5.push(await hammer(server.base, a, R, { ...base, label: 'precommit', pattern: 'single' }))
-			q5.push(await hammer(server.base, a, R, { ...base, label: 'precommit', pattern: 'burst' }))
+			q5.push(
+				await hammer(server.base, a, R, { ...base, label: 'precommit', pattern: 'single' }),
+				await hammer(server.base, a, R, { ...base, label: 'precommit', pattern: 'burst' }),
+			)
 			// 3. Slow re-renders (40 ms per anonymous post read) that overlap the next write.
 			a = await restart({ E2E_READ_DELAY_MS: '40' })
-			q5.push(await hammer(server.base, a, R, { ...base, label: 'slowread', pattern: 'single' }))
-			q5.push(await hammer(server.base, a, R, { ...base, label: 'slowread', pattern: 'burst' }))
+			q5.push(
+				await hammer(server.base, a, R, { ...base, label: 'slowread', pattern: 'single' }),
+				await hammer(server.base, a, R, { ...base, label: 'slowread', pattern: 'burst' }),
+			)
 			if (o.q5Control > 0) {
 				const control = { ...base, expectStuck: true, iterations: o.q5Control }
 				// 4. Controls with payload-cache's repeat invalidation turned off (raceWindowMs: 0):
-				//    the pre-commit delay alone (does calling revalidateTag before COMMIT re-cache old
-				//    data?), then the slow-read burst (renders in flight across a write).
+				//    The pre-commit delay alone (does calling revalidateTag before COMMIT re-cache old
+				//    Data?), then the slow-read burst (renders in flight across a write).
 				a = await restart({ E2E_RACE_WINDOW_MS: '0', E2E_WRITE_DELAY_MS: '300' })
 				q5.push(
 					await hammer(server.base, a, R, {
@@ -381,8 +397,9 @@ async function main() {
 		console.log(
 			`${r.ok ? 'PASS' : 'FAIL'}  ${r.label}: ${r.passed} passed, ${r.failed} failed | build ${Math.round((t['build ms'] ?? 0) / 1000)}s, scenarios ${Math.round((t['scenarios ms'] ?? 0) / 1000)}s${q ? ` | q5 ${q}` : ''}${r.error ? ` | error: ${r.error.split('\n')[0]}` : ''}`,
 		)
-		for (const c of r.checks.filter((x) => !x.ok))
+		for (const c of r.checks.filter((x) => !x.ok)) {
 			console.log(`      FAIL [${c.scenario}] ${c.name}: ${c.detail ?? ''}`)
+		}
 	}
 	process.exit(reports.every((r) => r.ok) ? 0 : 1)
 }

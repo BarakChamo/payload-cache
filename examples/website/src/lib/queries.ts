@@ -3,8 +3,8 @@ import { cacheLife } from 'next/cache'
 import { cms } from './cms'
 
 // Each function below is its own cache entry, keyed by its arguments and tagged by `cms`.
-// payload-cache invalidates them on every relevant write, so the time-based profile is only a
-// safety net: 'max' keeps entries for as long as Next.js allows.
+// Payload-cache invalidates them on every relevant write, so the time-based profile is only a
+// Safety net: 'max' keeps entries for as long as Next.js allows.
 
 export async function getLatestPosts(limit = 10) {
 	'use cache'
@@ -22,7 +22,7 @@ export async function getLatestPosts(limit = 10) {
 export async function getPostBySlug(slug: string) {
 	'use cache'
 	cacheLife('max')
-	// depth: 2 populates the author and categories; their edits invalidate this entry too.
+	// Depth: 2 populates the author and categories; their edits invalidate this entry too.
 	return cms.findOne({ collection: 'posts', depth: 2, where: { slug: { equals: slug } } })
 }
 

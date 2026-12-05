@@ -176,7 +176,7 @@ export async function dbAdapter(kind: DbKind, name: string): Promise<Config['db'
 					max: 4,
 				},
 				push: true,
-				schemaName: name.replace(/[^a-z0-9_]/gi, '_').toLowerCase(),
+				schemaName: name.replaceAll(/[^a-z0-9_]/gi, '_').toLowerCase(),
 			})
 		}
 		case 'mongo': {
@@ -184,7 +184,7 @@ export async function dbAdapter(kind: DbKind, name: string): Promise<Config['db'
 			return mongooseAdapter({
 				url:
 					process.env.PC_MONGO_URL ??
-					`mongodb://localhost:27029/${name.replace(/[^a-z0-9_]/gi, '_')}?replicaSet=rs0&directConnection=true`,
+					`mongodb://localhost:27029/${name.replaceAll(/[^a-z0-9_]/gi, '_')}?replicaSet=rs0&directConnection=true`,
 			})
 		}
 		default: {

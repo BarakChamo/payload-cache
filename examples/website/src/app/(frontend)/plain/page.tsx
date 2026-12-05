@@ -6,9 +6,9 @@ import { getPayload } from 'payload'
 import { RenderedAt } from '@/components/RenderedAt'
 
 // The home page again, with plain Local API calls (find, count, findGlobal) instead of `cms`.
-// payload.config.ts opts posts and the header in with `read: { tag: true }`, so each read below
-// is tagged by the plugin: publishing, unpublishing or editing a listed post, and editing the
-// header, refresh this page; edits to unlisted fields do not.
+// Payload.config.ts opts posts and the header in with `read: { tag: true }`, so each read below
+// Is tagged by the plugin: publishing, unpublishing or editing a listed post, and editing the
+// Header, refresh this page; edits to unlisted fields do not.
 
 export default async function PlainHome() {
 	'use cache'

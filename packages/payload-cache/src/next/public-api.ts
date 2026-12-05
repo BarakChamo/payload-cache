@@ -70,7 +70,9 @@ export interface PublicApiRouteOptions {
 	graphql?: (config: any) => (request: Request) => Promise<Response>
 }
 
-type RouteContext = { params: Promise<{ slug?: string[] }> | { slug?: string[] } }
+interface RouteContext {
+	params: Promise<{ slug?: string[] }> | { slug?: string[] }
+}
 
 interface Shared {
 	coarseTags?: (config: any, tags: ReadonlySet<string>) => string[]
@@ -137,7 +139,9 @@ export function createPublicApiRoute(
 
 		if (options.graphql && segments.length === 1 && segments[0] === 'graphql') {
 			const invalid = checkGraphqlQuery(url.searchParams)
-			if (invalid) return refuse(400, invalid)
+			if (invalid) {
+				return refuse(400, invalid)
+			}
 			const graphql = options.graphql(config)
 			const { response, scope } = await runHttpScope(async (scope) => ({
 				response: await graphql(anonymous),
@@ -158,10 +162,13 @@ export function createPublicApiRoute(
 		}
 
 		const target = resolveTarget(config, segments)
-		if (!target || !shared.readOptions?.(target.kind, target.slug)?.http)
+		if (!target || !shared.readOptions?.(target.kind, target.slug)?.http) {
 			return refuse(404, 'Not Found')
+		}
 		const invalid = checkRestQuery(url.searchParams, { allowed, maxDepth, maxLimit })
-		if (invalid) return refuse(400, invalid)
+		if (invalid) {
+			return refuse(400, invalid)
+		}
 
 		const { handleEndpoints } = await import('payload')
 		const path = `${config.routes?.api ?? '/api'}/${segments.map((s) => encodeURIComponent(s)).join('/')}`
@@ -191,7 +198,9 @@ export function createPublicApiRoute(
 /** @description The request without credentials, as a GET. */
 function anonymousRequest(request: Request): Request {
 	const headers = new Headers(request.headers)
-	for (const name of STRIPPED_HEADERS) headers.delete(name)
+	for (const name of STRIPPED_HEADERS) {
+		headers.delete(name)
+	}
 	return new Request(request.url, { headers, method: 'GET' })
 }
 
@@ -216,14 +225,14 @@ async function finish({
 }): Promise<Response> {
 	const out = new Headers(response.headers)
 	let reason: string | undefined =
-		response.status !== 200
-			? `status ${response.status}`
-			: (uncacheable ??
+		response.status === 200
+			? (uncacheable ??
 				(!scope.cacheable
 					? (scope.reasons[0] ?? 'not cacheable')
 					: scope.http === null || scope.tags.size === 0
 						? 'no tagged read'
 						: undefined))
+			: `status ${response.status}`
 
 	let tags = [...scope.tags]
 	let collapsed = false
@@ -231,8 +240,9 @@ async function finish({
 		// Too many tags for the CDN: fall back to collection tags, which every write purges.
 		tags = shared.coarseTags?.(config, scope.tags) ?? tags
 		collapsed = true
-		if (tags.length > MAX_RESPONSE_TAGS)
+		if (tags.length > MAX_RESPONSE_TAGS) {
 			reason = `${tags.length} cache tags even after collapsing (the CDN accepts ${MAX_RESPONSE_TAGS})`
+		}
 	}
 
 	if (!reason && scope.http) {
@@ -247,7 +257,7 @@ async function finish({
 			PUBLIC_API_CACHE_HEADER,
 			collapsed ? 'cacheable; collapsed to collection tags' : 'cacheable',
 		)
-		if (collapsed)
+		if (collapsed) {
 			await notice(
 				config,
 				options,
@@ -255,6 +265,7 @@ async function finish({
 				`collapsed:${label}`,
 				`${label} responses carry more than ${MAX_RESPONSE_TAGS} cache tags, so they are tagged per collection: any write to those collections purges them. Lower depth or limit for precise purges.`,
 			)
+		}
 	} else {
 		out.set('Cache-Control', 'private, no-store')
 		out.set(PUBLIC_API_CACHE_HEADER, `skipped; ${reason ?? 'not cacheable'}`)
@@ -283,13 +294,15 @@ async function notice(
 	key: string,
 	message: string,
 ): Promise<void> {
-	if (process.env.NODE_ENV === 'production' || !shared.runtime) return
+	if (process.env.NODE_ENV === 'production' || !shared.runtime) {
+		return
+	}
 	try {
 		const { getPayload } = await import('payload')
 		const payload = await getPayload({
 			config,
 			...(options.payloadInstanceCacheKey ? { key: options.payloadInstanceCacheKey } : {}),
-		} as any)
+		})
 		infoOnce(shared.runtime().log(payload), `public-api:${key}`, `public API: ${message}`)
 	} catch {
 		// Logging must never fail a response.
@@ -315,8 +328,9 @@ function checkRestQuery(
 ): null | string {
 	for (const key of new Set(params.keys())) {
 		const name = key.split('[')[0]!
-		if (!limits.allowed.has(name))
+		if (!limits.allowed.has(name)) {
 			return `Unsupported query parameter "${name}". Allowed: ${[...limits.allowed].join(', ')}`
+		}
 	}
 	const depth = params.get('depth')
 	if (
@@ -332,17 +346,21 @@ function checkRestQuery(
 	) {
 		return `limit must be between 1 and ${limits.maxLimit}`
 	}
-	if (params.get('pagination') === 'false')
+	if (params.get('pagination') === 'false') {
 		return `pagination=false is not supported; page through results with limit (at most ${limits.maxLimit}) and page`
+	}
 	return null
 }
 
 function checkGraphqlQuery(params: URLSearchParams): null | string {
 	for (const key of new Set(params.keys())) {
-		if (!GRAPHQL_PARAMS.has(key))
+		if (!GRAPHQL_PARAMS.has(key)) {
 			return `Unsupported query parameter "${key}". Allowed: query, variables, operationName`
+		}
 	}
-	if (!params.get('query')) return 'Missing the query parameter'
+	if (!params.get('query')) {
+		return 'Missing the query parameter'
+	}
 	const variables = params.get('variables')
 	if (variables !== null) {
 		try {
@@ -372,12 +390,18 @@ function resolveTarget(
 	segments: string[],
 ): null | { kind: 'collection' | 'global'; slug: string } {
 	const [first, second, ...rest] = segments
-	if (!first || rest.length > 0) return null
+	if (!first || rest.length > 0) {
+		return null
+	}
 	if (first === 'globals') {
 		const found = (config?.globals ?? []).some((g: any) => g.slug === second)
 		return found && second ? { kind: 'global', slug: second } : null
 	}
-	if (!(config?.collections ?? []).some((c: any) => c.slug === first)) return null
-	if (second !== undefined && second !== 'count' && RESERVED.has(second)) return null
+	if (!(config?.collections ?? []).some((c: any) => c.slug === first)) {
+		return null
+	}
+	if (second !== undefined && second !== 'count' && RESERVED.has(second)) {
+		return null
+	}
 	return { kind: 'collection', slug: first }
 }

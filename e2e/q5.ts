@@ -7,7 +7,8 @@
  * must show the new title within a bound; a page that never does is "stuck". Stuck pages are
  * re-checked after a pause to tell a slow refresh from a permanently stale entry.
  */
-import { type Api, get, log, poll, type Results, sleep, text } from './lib.ts'
+import { get, log, poll, sleep, text } from './lib.ts'
+import type { Api, Results } from './lib.ts'
 
 export interface Q5Options {
 	/**
@@ -33,19 +34,21 @@ export interface Q5Report {
 	iterations: number
 	concurrency: number
 	requests: number
-	stuck: Array<{
+	stuck: {
 		iteration: number
 		path: string
 		shown: null | string
 		expected: string
 		afterPause: null | string
-	}>
+	}[]
 	freshMs: { p50: number; p95: number; max: number }
 	writeMs: { p50: number; max: number }
 }
 
 const pct = (xs: number[], p: number) => {
-	if (!xs.length) return 0
+	if (xs.length === 0) {
+		return 0
+	}
 	const s = [...xs].sort((a, b) => a - b)
 	return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]!
 }
@@ -80,7 +83,9 @@ export async function hammer(
 	const writeGapMs = api.writeGapMs
 	api.writeGapMs = 0
 	for (let i = 1; i <= opts.iterations; i++) {
-		if (i > 1 && opts.pauseMs) await sleep(opts.pauseMs)
+		if (i > 1 && opts.pauseMs) {
+			await sleep(opts.pauseMs)
+		}
 		const title = `Q5 ${opts.label} #${i} ${Date.now()}`
 		let stop = false
 		const readers = Array.from({ length: opts.concurrency }, async (_, n) => {
@@ -90,7 +95,7 @@ export async function hammer(
 					await get(base, path)
 					report.requests++
 				} catch {
-					// ignore transient errors under load
+					// Ignore transient errors under load
 				}
 			}
 		})
@@ -108,7 +113,7 @@ export async function hammer(
 
 		for (const path of paths) {
 			const r = await poll(
-				() => get(base, path),
+				async () => get(base, path),
 				(p) => shows(p.html, title, path),
 				{ intervalMs: 100, timeoutMs: opts.freshTimeoutMs ?? 8000 },
 			)
@@ -120,7 +125,7 @@ export async function hammer(
 			// Give it a long pause and more requests: a slow refresh recovers, a poisoned entry does not.
 			await sleep(5000)
 			const again = await poll(
-				() => get(base, path),
+				async () => get(base, path),
 				(p) => shows(p.html, title, path),
 				{ intervalMs: 250, timeoutMs: 5000 },
 			)
@@ -157,10 +162,11 @@ export async function hammer(
 		JSON.stringify(permanent.slice(0, 5)),
 		{ ms: report.freshMs.max },
 	)
-	if (report.stuck.length > permanent.length)
+	if (report.stuck.length > permanent.length) {
 		R.notes.push(
 			`[${R.scenario}] ${report.stuck.length - permanent.length} slow refreshes recovered after a pause`,
 		)
+	}
 	log(
 		`q5 ${opts.label}/${opts.pattern}: ${report.requests} requests, fresh p50 ${report.freshMs.p50} ms p95 ${report.freshMs.p95} ms max ${report.freshMs.max} ms, write p50 ${report.writeMs.p50} ms, stuck ${report.stuck.length} (permanent ${permanent.length})`,
 	)

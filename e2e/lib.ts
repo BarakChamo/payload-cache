@@ -1,9 +1,10 @@
 /* Shared helpers for the e2e harness: processes, HTTP, markers, polling, result recording. */
-import { spawn, type ChildProcess, execFileSync } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 
-export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+export const sleep = async (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 export function log(...args: unknown[]) {
 	const t = new Date().toISOString().slice(11, 23)
@@ -26,12 +27,17 @@ export function run(
 			maxBuffer: 256 * 1024 * 1024,
 			stdio: ['ignore', 'pipe', 'pipe'],
 		})
-		if (opts.logFile) fs.appendFileSync(opts.logFile, `$ ${cmd} ${args.join(' ')}\n${out}\n`)
+		if (opts.logFile) {
+			fs.appendFileSync(opts.logFile, `$ ${cmd} ${args.join(' ')}\n${out}\n`)
+		}
 		return { ms: Date.now() - started, out }
 	} catch (error: any) {
 		const out = `${error.stdout ?? ''}\n${error.stderr ?? ''}`
 		if (opts.logFile) fs.appendFileSync(opts.logFile, `$ ${cmd} ${args.join(' ')}\n${out}\n`)
-		throw new Error(`${cmd} ${args.join(' ')} failed (exit ${error.status}):\n${out.slice(-4000)}`)
+		throw new Error(
+			`${cmd} ${args.join(' ')} failed (exit ${error.status}):\n${out.slice(-4000)}`,
+			{ cause: error },
+		)
 	}
 }
 
@@ -42,7 +48,9 @@ export async function freePort(): Promise<number> {
 		srv.on('error', reject)
 		srv.listen(0, '127.0.0.1', () => {
 			const { port } = srv.address() as net.AddressInfo
-			srv.close(() => resolve(port))
+			srv.close(() => {
+				resolve(port)
+			})
 		})
 	})
 }
@@ -70,15 +78,20 @@ export async function startServer(
 	const base = `http://localhost:${port}`
 	const deadline = Date.now() + 60_000
 	for (;;) {
-		if (proc.exitCode !== null)
+		if (proc.exitCode !== null) {
 			throw new Error(`next start exited (${proc.exitCode}); see ${logFile}`)
+		}
 		try {
 			const res = await fetch(`${base}/api/users/me`, { signal: AbortSignal.timeout(5000) })
-			if (res.status < 500) break
+			if (res.status < 500) {
+				break
+			}
 		} catch {
-			// not up yet
+			// Not up yet
 		}
-		if (Date.now() > deadline) throw new Error(`next start did not become ready; see ${logFile}`)
+		if (Date.now() > deadline) {
+			throw new Error(`next start did not become ready; see ${logFile}`)
+		}
 		await sleep(250)
 	}
 	return {
@@ -86,18 +99,22 @@ export async function startServer(
 		logFile,
 		proc,
 		async stop() {
-			if (proc.exitCode !== null) return
+			if (proc.exitCode !== null) {
+				return
+			}
 			try {
 				process.kill(-proc.pid!, 'SIGTERM')
 			} catch {
-				// already gone
+				// Already gone
 			}
-			for (let i = 0; i < 40 && proc.exitCode === null; i++) await sleep(100)
+			for (let i = 0; i < 40 && proc.exitCode === null; i++) {
+				await sleep(100)
+			}
 			if (proc.exitCode === null) {
 				try {
 					process.kill(-proc.pid!, 'SIGKILL')
 				} catch {
-					// gone
+					// Gone
 				}
 			}
 		},
@@ -126,7 +143,9 @@ const MARKER = /data-rendered-at="(\d+)" data-marker="([\w-]+)"/g
 
 export function parseMarkers(html: string): Record<string, number> {
 	const out: Record<string, number> = {}
-	for (const m of html.matchAll(MARKER)) if (!(m[2]! in out)) out[m[2]!] = Number(m[1])
+	for (const m of html.matchAll(MARKER)) {
+		if (!(m[2]! in out)) out[m[2]!] = Number(m[1])
+	}
 	return out
 }
 
@@ -141,7 +160,9 @@ export async function get(
 			return await getOnce(base, path, init)
 		} catch (error) {
 			const transient = error instanceof TypeError || (error as Error)?.name === 'TimeoutError'
-			if (attempt >= 3 || !transient) throw error
+			if (attempt >= 3 || !transient) {
+				throw error
+			}
 			await new Promise((r) => setTimeout(r, 250 * attempt))
 		}
 	}
@@ -174,21 +195,23 @@ async function getOnce(
 
 const unescape = (s: string) =>
 	s
-		.replace(/&amp;/g, '&')
-		.replace(/&quot;/g, '"')
-		.replace(/&#x27;/g, "'")
-		.replace(/&lt;/g, '<')
-		.replace(/&gt;/g, '>')
+		.replaceAll('&amp;', '&')
+		.replaceAll('&quot;', '"')
+		.replaceAll('&#x27;', "'")
+		.replaceAll('&lt;', '<')
+		.replaceAll('&gt;', '>')
 
 export const text = (html: string, testid: string): null | string => {
-	const m = html.match(new RegExp(`data-testid="${testid}"[^>]*>([^<]*)<`))
+	const m = new RegExp(`data-testid="${testid}"[^>]*>([^<]*)<`).exec(html)
 	return m ? unescape(m[1]!) : null
 }
 
 /** @description Slugs listed in the first post list on the page. */
 export const listedSlugs = (html: string): string[] => {
 	const start = html.indexOf('data-testid="post-list"')
-	if (start < 0) return []
+	if (start === -1) {
+		return []
+	}
 	const end = html.indexOf('</ul>', start)
 	return [...html.slice(start, end).matchAll(/data-slug="([^"]+)"/g)].map((m) => m[1]!)
 }
@@ -224,10 +247,12 @@ export class Api {
 	async req(method: string, path: string, body?: unknown): Promise<any> {
 		if (method !== 'GET' && this.writeGapMs > 0) {
 			const wait = this.lastWriteAt + this.writeGapMs - Date.now()
-			if (wait > 0) await sleep(wait)
+			if (wait > 0) {
+				await sleep(wait)
+			}
 		}
 		const started = Date.now()
-		const send = () =>
+		const send = async () =>
 			fetch(this.base + path, {
 				body: body === undefined ? undefined : JSON.stringify(body),
 				headers: {
@@ -246,16 +271,20 @@ export class Api {
 			if (
 				!(error instanceof TypeError) ||
 				!['ECONNRESET', 'UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED'].includes(code ?? '')
-			)
+			) {
 				throw error
+			}
 			await sleep(500)
 			res = await send()
 		}
 		const json: any = await res.json().catch(() => ({}))
 		this.lastMs = Date.now() - started
-		if (method !== 'GET') this.lastWriteAt = Date.now()
-		if (!res.ok)
+		if (method !== 'GET') {
+			this.lastWriteAt = Date.now()
+		}
+		if (!res.ok) {
 			throw new Error(`${method} ${path} -> ${res.status}: ${JSON.stringify(json).slice(0, 500)}`)
+		}
 		return json
 	}
 
@@ -297,10 +326,12 @@ export async function poll<T>(
 	for (;;) {
 		attempts++
 		const value = await fetcher()
-		if (check(value))
+		if (check(value)) {
 			return { attempts, firstOk: attempts === 1, last: value, ms: Date.now() - started, ok: true }
-		if (Date.now() - started > timeout)
+		}
+		if (Date.now() - started > timeout) {
 			return { attempts, firstOk: false, last: value, ms: Date.now() - started, ok: false }
+		}
 		await sleep(opts.intervalMs ?? 150)
 	}
 }
@@ -327,7 +358,7 @@ export class Results {
 		extra: { ms?: number; attempts?: number } = {},
 	) {
 		this.checks.push({ detail, name, ok, scenario: this.scenario, ...extra })
-		const timing = extra.ms !== undefined ? ` (${extra.attempts ?? '?'} req, ${extra.ms} ms)` : ''
+		const timing = extra.ms === undefined ? '' : ` (${extra.attempts ?? '?'} req, ${extra.ms} ms)`
 		log(
 			`${ok ? 'PASS' : 'FAIL'} [${this.scenario}] ${name}${timing}${!ok && detail ? ` -- ${detail}` : ''}`,
 		)
@@ -345,8 +376,8 @@ export class Results {
 	/** @description Fresh on the very first request (hard / immediate invalidation). */
 	immediately<T>(name: string, r: PollResult<T>, detail?: (last: T) => string) {
 		// E2E_IMMEDIATE_GRACE_MS (remote runs): Vercel can serve the previous version to a request
-		// or two right after a purge, even with { expire: 0 } or dangerously-delete. Within the grace
-		// window this passes, and is recorded as a note.
+		// Or two right after a purge, even with { expire: 0 } or dangerously-delete. Within the grace
+		// Window this passes, and is recorded as a note.
 		const grace = Number(process.env.E2E_IMMEDIATE_GRACE_MS ?? 0)
 		if (!r.firstOk && r.ok && r.ms <= grace) {
 			this.notes.push(

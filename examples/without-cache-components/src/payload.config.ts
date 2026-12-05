@@ -13,7 +13,7 @@ import { Posts } from './collections/Posts'
 import { Users } from './collections/Users'
 import { Header } from './globals/Header'
 
-const dirname = path.dirname(fileURLToPath(import.meta.url))
+const dirname = import.meta.dirname
 // DATABASE_URL is what the Neon and Supabase integrations on Vercel set.
 const databaseURI = process.env.DATABASE_URI || process.env.DATABASE_URL || 'file:./payload.db'
 
@@ -41,7 +41,7 @@ export default buildConfig({
 		// Tracks every write and invalidates exactly the cache tags whose content changed.
 		// The defaults fit an app where Payload runs inside Next.js: invalidations go through
 		// `revalidateTag` in the same process; edits are served stale-while-revalidate ('max'),
-		// take-downs (unpublish, delete, trash) expire immediately.
+		// Take-downs (unpublish, delete, trash) expire immediately.
 		payloadCache({
 			// Writes outside a request (seed scripts, migrations) cannot call revalidateTag. 'log'
 			// (the default) just reports them; use webhookTransport(...) or 'job' in production.

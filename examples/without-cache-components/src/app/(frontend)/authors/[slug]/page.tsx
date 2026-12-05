@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import { RenderedAt } from '@/components/RenderedAt'
 import { getAuthorBySlug, getPostsByAuthor, getPublishedSlugs } from '@/lib/queries'
 
-export const revalidate = 86400
+export const revalidate = 86_400
 
 export async function generateStaticParams() {
 	const slugs = await getPublishedSlugs('authors')
@@ -13,7 +13,9 @@ export async function generateStaticParams() {
 
 async function AuthorView({ slug }: { slug: string }) {
 	const author = await getAuthorBySlug(slug)
-	if (!author) return null
+	if (!author) {
+		return null
+	}
 	const posts = await getPostsByAuthor(author.id)
 	return (
 		<section data-testid="author">
@@ -34,6 +36,8 @@ async function AuthorView({ slug }: { slug: string }) {
 
 export default async function AuthorPage({ params }: PageProps<'/authors/[slug]'>) {
 	const { slug } = await params
-	if (!(await getAuthorBySlug(slug))) notFound()
+	if (!(await getAuthorBySlug(slug))) {
+		notFound()
+	}
 	return <AuthorView slug={slug} />
 }

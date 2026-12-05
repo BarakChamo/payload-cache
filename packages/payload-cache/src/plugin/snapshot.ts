@@ -7,12 +7,14 @@
  * state on transactional databases.
  */
 export function childRequest(req: any): any {
-	if (!req) return undefined
+	if (!req) {
+		return undefined
+	}
 	return {
 		...req,
-		context: { ...(req.context ?? {}) },
+		context: { ...req.context },
 		payloadDataLoader: undefined,
-		query: { ...(req.query ?? {}) },
+		query: { ...req.query },
 	}
 }
 

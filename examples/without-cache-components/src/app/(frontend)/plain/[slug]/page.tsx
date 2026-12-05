@@ -5,11 +5,11 @@ import { getPayload } from 'payload'
 import { RenderedAt } from '@/components/RenderedAt'
 
 // The same post page as /posts/[slug], written with the plain Local API instead of `cms` and
-// without any cache directive. payload.config.ts opts posts in with the experimental
+// Without any cache directive. payload.config.ts opts posts in with the experimental
 // `read: { localApi: true }`: while a page renders, payload-cache serves these reads through
 // `unstable_cache` with collection-level tags, so edits refresh this ISR page.
 
-export const revalidate = 86400
+export const revalidate = 86_400
 
 export async function generateStaticParams() {
 	const payload = await getPayload({ config })
@@ -34,7 +34,9 @@ export default async function PlainPostPage({ params }: PageProps<'/plain/[slug]
 		where: { slug: { equals: slug } },
 	})
 	const post = docs[0]
-	if (!post) notFound()
+	if (!post) {
+		notFound()
+	}
 	const author = typeof post.author === 'object' ? post.author : null
 	return (
 		<article data-testid="plain-post">

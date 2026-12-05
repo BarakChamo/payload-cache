@@ -1,21 +1,21 @@
 // Copies the repository README, CHANGELOG and LICENSE into the package before packing, rewriting
-// relative links to absolute GitHub URLs so they work on npmjs.com.
+// Relative links to absolute GitHub URLs so they work on npmjs.com.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const pkgDir = path.resolve(import.meta.dirname, '..')
 const root = path.resolve(pkgDir, '../..')
 const base = 'https://github.com/BarakChamo/payload-cache/blob/main/'
 
 const absolute = (markdown) =>
 	markdown
-		.replace(
+		.replaceAll(
 			/\]\((?!https?:|#|mailto:)([^)]+)\)/g,
 			(_, link) => `](${base}${link.replace(/^\.\//, '')})`,
 		)
 		// HTML attributes too (the centered header uses <a href> and <img src>).
-		.replace(
+		.replaceAll(
 			/(href|src)="(?!https?:|#|mailto:)([^"]+)"/g,
 			(_, attr, link) => `${attr}="${base}${link.replace(/^\.\//, '')}"`,
 		)

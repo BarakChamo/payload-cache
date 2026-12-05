@@ -12,7 +12,7 @@ import { likePost } from './actions'
 // With cacheComponents, generateStaticParams must return at least one entry.
 export async function generateStaticParams() {
 	const slugs = await getPublishedSlugs('posts')
-	return slugs.length ? slugs.map((slug) => ({ slug })) : [{ slug: '__none__' }]
+	return slugs.length > 0 ? slugs.map((slug) => ({ slug })) : [{ slug: '__none__' }]
 }
 
 export async function generateMetadata({ params }: PageProps<'/posts/[slug]'>): Promise<Metadata> {
@@ -24,7 +24,9 @@ async function PostView({ slug }: { slug: string }) {
 	'use cache'
 	cacheLife('max')
 	const post = await getPostBySlug(slug)
-	if (!post) return null
+	if (!post) {
+		return null
+	}
 	const author = typeof post.author === 'object' ? post.author : null
 	const categories = (post.categories ?? []).filter((c) => typeof c === 'object')
 	return (
@@ -39,7 +41,7 @@ async function PostView({ slug }: { slug: string }) {
 						</Link>
 					</>
 				) : null}
-				{categories.length ? <> in {categories.map((c) => c.title).join(', ')}</> : null}
+				{categories.length > 0 ? <> in {categories.map((c) => c.title).join(', ')}</> : null}
 			</p>
 			{post.content ? <p>{post.content}</p> : null}
 			<form action={likePost}>
@@ -58,6 +60,8 @@ export default async function PostPage({ params }: PageProps<'/posts/[slug]'>) {
 	// Awaited outside <Suspense> so each slug gets its own fully static (ISR) entry.
 	const { slug } = await params
 	const post = await getPostBySlug(slug)
-	if (!post) notFound()
+	if (!post) {
+		notFound()
+	}
 	return <PostView slug={slug} />
 }

@@ -4,7 +4,7 @@
  * custom tags, the purge endpoint, transaction ordering and every fallback path.
  */
 import type { CollectionConfig } from 'payload'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { InvalidationBatch, Transport } from '../../src/core/types.js'
 import { purgeCache } from '../../src/index.js'
@@ -25,7 +25,9 @@ const Notes: CollectionConfig = {
 	hooks: {
 		afterChange: [
 			({ doc }) => {
-				if (doc.fail) throw new Error('hook failure')
+				if (doc.fail) {
+					throw new Error('hook failure')
+				}
 				return doc
 			},
 		],
@@ -43,7 +45,9 @@ async function start(name: string, options: Parameters<typeof startPayload>[1] =
 
 afterAll(async () => {
 	await waitForInvalidations()
-	for (const t of started) await t.destroy()
+	for (const t of started) {
+		await t.destroy()
+	}
 })
 
 describe('request context', () => {
@@ -54,7 +58,7 @@ describe('request context', () => {
 		})
 	})
 
-	test('context.payloadCache.immediate marks the batch', async () => {
+	it('context.payloadCache.immediate marks the batch', async () => {
 		await t.payload.create({
 			overrideAccess: true,
 			collection: 'notes',
@@ -67,7 +71,7 @@ describe('request context', () => {
 		expect(t.transport.batches.at(-1)?.immediate).toBeUndefined()
 	})
 
-	test('context.payloadCache false or { skip } disables invalidation', async () => {
+	it('context.payloadCache false or { skip } disables invalidation', async () => {
 		t.transport.clear()
 		await t.payload.create({
 			overrideAccess: true,
@@ -84,19 +88,18 @@ describe('request context', () => {
 		expect(t.transport.batches).toHaveLength(0)
 	})
 
-	test('extraTags adds custom tags to writes', async () => {
+	it('extraTags adds custom tags to writes', async () => {
 		t.transport.clear()
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'hello' } })
 		expect(t.transport.all.has('pc:x:note-hello')).toBe(true)
 	})
 
-	test('custom.cache.dependsOn adds tags to reads', async () => {
+	it('custom.cache.dependsOn adds tags to reads', async () => {
 		const tagged: string[] = []
 		const cms = createCache(
 			{ payload: t.payload },
 			{
-				loadNextCache: async () =>
-					({ cacheTag: (...tags: string[]) => void tagged.push(...tags) }) as any,
+				loadNextCache: async () => ({ cacheTag: (...tags: string[]) => void tagged.push(...tags) }),
 				loadNextHeaders: async () => null,
 			},
 		)
@@ -104,7 +107,7 @@ describe('request context', () => {
 		expect(tagged).toContain('pc:x:site-config')
 	})
 
-	test('a write that fails in a later hook sends nothing', async () => {
+	it('a write that fails in a later hook sends nothing', async () => {
 		t.transport.clear()
 		await expect(
 			t.payload.create({
@@ -116,7 +119,7 @@ describe('request context', () => {
 		expect(t.transport.batches).toHaveLength(0)
 	})
 
-	test('bulk updates send one batch', async () => {
+	it('bulk updates send one batch', async () => {
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'bulk' } })
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'bulk' } })
 		t.transport.clear()
@@ -133,7 +136,7 @@ describe('request context', () => {
 })
 
 describe('collection options', () => {
-	test('immediate: true sends every tag of that collection with the hard profile', async () => {
+	it('immediate: true sends every tag of that collection with the hard profile', async () => {
 		const t = await start('immediatecol', {
 			collections: { notes: { extraTags: ['notes-feed'], immediate: true } },
 		})
@@ -142,7 +145,7 @@ describe('collection options', () => {
 		expect(t.transport.hard.has('pc:m:notes')).toBe(true)
 		expect(t.transport.hard.has('pc:x:notes-feed')).toBe(true)
 		t.transport.clear()
-		// other collections keep the soft profile
+		// Other collections keep the soft profile
 		await t.payload.create({
 			overrideAccess: true,
 			collection: 'authors',
@@ -151,7 +154,7 @@ describe('collection options', () => {
 		expect(t.transport.soft.has('pc:m:authors')).toBe(true)
 	})
 
-	test('collections: { slug: false } stops tracking it', async () => {
+	it('collections: { slug: false } stops tracking it', async () => {
 		const t = await start('untracked', { collections: { notes: false } })
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'quiet' } })
 		expect(t.transport.batches).toHaveLength(0)
@@ -162,7 +165,7 @@ describe('purge endpoint and purgeCache()', () => {
 	let t: TestPayload
 	let handler: (req: any) => Promise<Response>
 	const req = (body: unknown, { headers, ...over }: Record<string, any> = {}) => ({
-		headers: new Headers({ host: 'cms.test', ...(headers ?? {}) }),
+		headers: new Headers({ host: 'cms.test', ...headers }),
 		json: async () => body,
 		payload: t.payload,
 		user: { collection: 'users', id: 1 },
@@ -176,7 +179,7 @@ describe('purge endpoint and purgeCache()', () => {
 		).handler
 	})
 
-	test('requires an admin user', async () => {
+	it('requires an admin user', async () => {
 		expect((await handler(req({ all: true }, { user: null }))).status).toBe(403)
 		expect((await handler(req({ all: true }, { user: { collection: 'customers' } }))).status).toBe(
 			403,
@@ -184,15 +187,15 @@ describe('purge endpoint and purgeCache()', () => {
 		expect(t.transport.batches).toHaveLength(0)
 	})
 
-	test('rejects cross-origin requests and bad bodies', async () => {
+	it('rejects cross-origin requests and bad bodies', async () => {
 		expect(
 			(await handler(req({ all: true }, { headers: { origin: 'https://evil.test' } }))).status,
 		).toBe(403)
 		expect((await handler(req({ nope: 1 }))).status).toBe(400)
 	})
 
-	test('purges each scope', async () => {
-		const cases: Array<[unknown, string[], boolean]> = [
+	it('purges each scope', async () => {
+		const cases: [unknown, string[], boolean][] = [
 			[{ all: true }, ['pc:all'], false],
 			[{ collection: 'posts' }, ['pc:p:posts'], false],
 			[{ collection: 'posts', id: 7 }, ['pc:d:posts:7'], false],
@@ -202,37 +205,37 @@ describe('purge endpoint and purgeCache()', () => {
 		for (const [body, tags, hard] of cases) {
 			t.transport.clear()
 			const res = await handler(req(body, { headers: { origin: 'https://cms.test' } }))
-			expect(await res.json()).toMatchObject({ hard, ok: true, tags })
+			await expect(res.json()).resolves.toMatchObject({ hard, ok: true, tags })
 			expect(hard ? t.transport.hard : t.transport.soft).toEqual(new Set(tags))
 		}
 	})
 
-	test('purgeCache() from server code', async () => {
+	it('purgeCache() from server code', async () => {
 		t.transport.clear()
-		expect(await purgeCache(t.payload, { collection: 'authors' }, { hard: true })).toEqual([
-			'pc:p:authors',
-		])
+		await expect(purgeCache(t.payload, { collection: 'authors' }, { hard: true })).resolves.toEqual(
+			['pc:p:authors'],
+		)
 		expect(t.transport.hard.has('pc:p:authors')).toBe(true)
 	})
 
-	test('status endpoint', async () => {
+	it('status endpoint', async () => {
 		const status = (t.payload.config.endpoints as any[]).find(
 			(e) => e.path === '/payload-cache/status',
 		).handler
 		const res = await status(req(undefined))
-		expect(await res.json()).toMatchObject({ prefix: 'pc', transport: 'memory' })
+		await expect(res.json()).resolves.toMatchObject({ prefix: 'pc', transport: 'memory' })
 		expect((await status(req(undefined, { user: null }))).status).toBe(403)
 	})
 })
 
 describe('transports and fallbacks', () => {
-	test('after-commit transports send only once the transaction has committed', async () => {
-		const seen: Array<{ inTransaction: boolean }> = []
+	it('after-commit transports send only once the transaction has committed', async () => {
+		const seen: { inTransaction: boolean }[] = []
 		const remote: Transport = {
 			afterCommit: true,
 			name: 'remote',
 			send: async (_b, ctx) => {
-				const id = (ctx.req as any)?.transactionID
+				const id = ctx.req?.transactionID
 				// A leftover Promise means no transaction was ever started (SQLite).
 				seen.push({ inTransaction: Boolean(id) && !(id instanceof Promise) })
 				return { ok: true }
@@ -248,7 +251,7 @@ describe('transports and fallbacks', () => {
 		expect(seen).toEqual([{ inTransaction: false }])
 	})
 
-	test('the real next/cache outside a request falls back', async () => {
+	it('the real next/cache outside a request falls back', async () => {
 		const fallback = memoryTransport()
 		const t = await start('nextfallback', { fallback, transport: nextTransport() })
 		await t.payload.create({
@@ -261,13 +264,15 @@ describe('transports and fallbacks', () => {
 		expect(fallback.all.has('pc:m:notes')).toBe(true)
 	})
 
-	test("fallback 'job' queues a job that later invalidates", async () => {
+	it("fallback 'job' queues a job that later invalidates", async () => {
 		const sent: InvalidationBatch[] = []
 		let inRequest = false
 		const transport: Transport = {
 			name: 'flaky',
 			send: async (batch) => {
-				if (!inRequest) return { ok: false, reason: 'no-request-scope' }
+				if (!inRequest) {
+					return { ok: false, reason: 'no-request-scope' }
+				}
 				sent.push(batch)
 				return { ok: true }
 			},

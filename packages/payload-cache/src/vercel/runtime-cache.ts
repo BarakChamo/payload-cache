@@ -4,7 +4,7 @@ import type { Transport } from '../core/types.js'
 import type { CacheStore } from '../next/reader.js'
 
 // A separate entry point (`payload-cache/vercel/runtime-cache`) because it needs the optional
-// peer `@vercel/functions`: bundlers resolve imports at build time, so keeping these in
+// Peer `@vercel/functions`: bundlers resolve imports at build time, so keeping these in
 // `payload-cache/vercel` would break builds of apps that only use `vercelTransport`.
 
 export interface VercelRuntimeStoreOptions {
@@ -47,7 +47,9 @@ export function vercelRuntimeCacheTransport(options: { namespace?: string } = {}
 			try {
 				const cache = getCache({ namespace: options.namespace ?? 'payload-cache' })
 				const tags = [...new Set([...batch.soft, ...batch.hard])]
-				if (tags.length) await cache.expireTag(tags)
+				if (tags.length > 0) {
+					await cache.expireTag(tags)
+				}
 				return { ok: true }
 			} catch (error) {
 				return { error, ok: false, reason: 'error' }

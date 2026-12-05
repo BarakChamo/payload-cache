@@ -14,7 +14,7 @@ export default defineConfig({
 				test: {
 					environment: 'node',
 					// Several Payload instances share one process; Drizzle otherwise skips the
-					// dev-schema push for every instance after the first.
+					// Dev-schema push for every instance after the first.
 					env: { PAYLOAD_FORCE_DRIZZLE_PUSH: 'true' },
 					fileParallelism: false,
 					hookTimeout: 120_000,

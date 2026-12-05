@@ -3,7 +3,7 @@ import type { InvalidationProfile, Transport, TransportResult } from '../core/ty
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-type NextCache = {
+interface NextCache {
 	revalidateTag: (tag: string, profile?: InvalidationProfile) => void
 	updateTag?: (tag: string) => void
 }
@@ -11,7 +11,9 @@ type NextCache = {
 let nextCache: NextCache | null | undefined
 
 async function loadNextCache(): Promise<NextCache | null> {
-	if (nextCache !== undefined) return nextCache
+	if (nextCache !== undefined) {
+		return nextCache
+	}
 	try {
 		nextCache = (await import('next/cache.js')) as unknown as NextCache
 	} catch {
@@ -25,12 +27,16 @@ export function __setNextCacheModule(mod: NextCache | null | undefined): void {
 	nextCache = mod
 }
 
-type NextServer = { after?: (task: () => Promise<void> | void) => void }
+interface NextServer {
+	after?: (task: () => Promise<void> | void) => void
+}
 
 let nextServer: NextServer | null | undefined
 
 async function loadNextServer(): Promise<NextServer | null> {
-	if (nextServer !== undefined) return nextServer
+	if (nextServer !== undefined) {
+		return nextServer
+	}
 	try {
 		nextServer = (await import('next/server.js')) as unknown as NextServer
 	} catch {
@@ -56,9 +62,13 @@ export async function repeatAfter(
 	task: () => void,
 	log?: { warn(msg: string): void },
 ): Promise<boolean> {
-	if (!(delayMs > 0)) return false
+	if (!(delayMs > 0)) {
+		return false
+	}
 	const mod = await loadNextServer()
-	if (!mod?.after) return false
+	if (!mod?.after) {
+		return false
+	}
 	try {
 		mod.after(async () => {
 			await new Promise((resolve) => setTimeout(resolve, delayMs))
@@ -70,7 +80,7 @@ export async function repeatAfter(
 		})
 		return true
 	} catch {
-		// after() throws outside a request scope: the first invalidation already reported that.
+		// After() throws outside a request scope: the first invalidation already reported that.
 		return false
 	}
 }
@@ -139,7 +149,9 @@ export function nextTransport(options: NextTransportOptions = {}): Transport {
 					}
 					mod.revalidateTag(tag, ctx.profiles.hard)
 				}
-				for (const tag of soft) mod.revalidateTag(tag, ctx.profiles.soft)
+				for (const tag of soft) {
+					mod.revalidateTag(tag, ctx.profiles.soft)
+				}
 			} catch (error) {
 				return {
 					error,
@@ -150,8 +162,12 @@ export function nextTransport(options: NextTransportOptions = {}): Transport {
 			await repeatAfter(
 				raceWindowMs,
 				() => {
-					for (const tag of hard) mod.revalidateTag(tag, ctx.profiles.hard)
-					for (const tag of soft) mod.revalidateTag(tag, ctx.profiles.soft)
+					for (const tag of hard) {
+						mod.revalidateTag(tag, ctx.profiles.hard)
+					}
+					for (const tag of soft) {
+						mod.revalidateTag(tag, ctx.profiles.soft)
+					}
 				},
 				ctx.log,
 			)

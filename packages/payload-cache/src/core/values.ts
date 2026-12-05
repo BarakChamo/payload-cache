@@ -10,15 +10,21 @@ import { blocksOf } from './schema.js'
  * unpopulated relationship, Date vs ISO string) normalize to the same string.
  */
 export function normalizeValue(value: unknown): string {
-	if (value === null || value === undefined) return 'null'
-	if (value instanceof Date) return value.toISOString()
+	if (value === null || value === undefined) {
+		return 'null'
+	}
+	if (value instanceof Date) {
+		return value.toISOString()
+	}
 	switch (typeof value) {
-		case 'string':
+		case 'string': {
 			return value
+		}
 		case 'number':
 		case 'bigint':
-		case 'boolean':
+		case 'boolean': {
 			return String(value)
+		}
 		case 'object': {
 			const obj = value as Record<string, unknown>
 			if ('relationTo' in obj && 'value' in obj && typeof obj.relationTo === 'string') {
@@ -29,8 +35,9 @@ export function normalizeValue(value: unknown): string {
 			}
 			return stableStringify(obj)
 		}
-		default:
+		default: {
 			return String(value)
+		}
 	}
 }
 
@@ -42,9 +49,13 @@ export function isPlainObject(value: unknown): value is Record<string, any> {
 
 /** @description True when `value` looks like `{ [locale]: … }` for the configured locales. */
 export function isLocaleMap(value: unknown, index: SchemaIndex): value is Record<string, unknown> {
-	if (!index.locales || !isPlainObject(value)) return false
+	if (!index.locales || !isPlainObject(value)) {
+		return false
+	}
 	const keys = Object.keys(value)
-	if (keys.length === 0) return true
+	if (keys.length === 0) {
+		return true
+	}
 	return keys.every((k) => index.locales!.codes.includes(k))
 }
 
@@ -88,8 +99,12 @@ export function flattenDocument(
 		leaf.digest.push(stableStringify(raw))
 		if (indexable) {
 			if (Array.isArray(raw)) {
-				if (raw.length === 0) leaf.values.add('null')
-				for (const item of raw) leaf.values.add(normalizeValue(item))
+				if (raw.length === 0) {
+					leaf.values.add('null')
+				}
+				for (const item of raw) {
+					leaf.values.add(normalizeValue(item))
+				}
 			} else {
 				leaf.values.add(normalizeValue(raw))
 			}
@@ -104,12 +119,17 @@ export function flattenDocument(
 		inLocalized: boolean,
 	) => {
 		for (const field of fields) {
-			if (field.type === 'ui' || field.type === 'join' || field.virtual) continue
+			if (field.type === 'ui' || field.type === 'join' || field.virtual) {
+				continue
+			}
 			if (!field.name) {
 				if (field.type === 'tabs') {
 					for (const tab of field.tabs ?? []) {
-						if (tab.name) walk([{ ...tab, type: 'group' }], obj, prefix, locale, inLocalized)
-						else walk(tab.fields ?? [], obj, prefix, locale, inLocalized)
+						if (tab.name) {
+							walk([{ ...tab, type: 'group' }], obj, prefix, locale, inLocalized)
+						} else {
+							walk(tab.fields ?? [], obj, prefix, locale, inLocalized)
+						}
 					}
 				} else {
 					walk(field.flattenedFields ?? field.fields ?? [], obj, prefix, locale, inLocalized)
@@ -138,16 +158,20 @@ export function flattenDocument(
 		const children: AnyField[] = field.flattenedFields ?? field.fields ?? []
 		switch (field.type) {
 			case 'group':
-			case 'tab':
+			case 'tab': {
 				walk(children, isPlainObject(raw) ? raw : undefined, path, locale, inLocalized)
 				return
+			}
 			case 'array': {
 				const rows = Array.isArray(raw) ? raw : []
 				// Record the row count so adding/removing rows is detected even without child changes.
 				add(path, locale, rows.length)
-				for (const row of rows)
+				for (const row of rows) {
 					walk(children, isPlainObject(row) ? row : undefined, path, locale, inLocalized)
-				if (rows.length === 0) walk(children, undefined, path, locale, inLocalized)
+				}
+				if (rows.length === 0) {
+					walk(children, undefined, path, locale, inLocalized)
+				}
 				return
 			}
 			case 'blocks': {
@@ -155,20 +179,25 @@ export function flattenDocument(
 				add(path, locale, rows.length)
 				const types: string[] = []
 				for (const row of rows) {
-					if (!isPlainObject(row)) continue
+					if (!isPlainObject(row)) {
+						continue
+					}
 					types.push(String(row.blockType))
 					const block =
 						blocksOf(field, index).find((b) => b.slug === row.blockType) ??
 						index.blocks.get(row.blockType)
-					if (block)
+					if (block) {
 						walk(block.flattenedFields ?? block.fields ?? [], row, path, locale, inLocalized)
-					else add(`${path}.~unknown`, locale, row)
+					} else {
+						add(`${path}.~unknown`, locale, row)
+					}
 				}
 				add(`${path}.blockType`, locale, types)
 				return
 			}
-			default:
+			default: {
 				add(path, locale, raw ?? null)
+			}
 		}
 	}
 

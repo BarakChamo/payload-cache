@@ -3,7 +3,7 @@
  * @description Opt-in read caching options: resolution (plugin-wide `read` + per-entity `read`) and the hooks
  * the plugin installs. Nothing beyond write tracking may be installed unless a read option is set.
  */
-import { describe, expect, test } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { resolveReadOptions } from '../../src/core/options.js'
 import { payloadCache } from '../../src/plugin/index.js'
@@ -17,7 +17,7 @@ const base = () => ({
 })
 
 describe('resolveReadOptions', () => {
-	test('Given no options, when resolved, then every kind of read caching is off', () => {
+	it('Given no options, when resolved, then every kind of read caching is off', () => {
 		expect(resolveReadOptions(undefined, undefined)).toEqual({
 			http: null,
 			localApi: null,
@@ -25,21 +25,21 @@ describe('resolveReadOptions', () => {
 		})
 	})
 
-	test('Given a plugin-wide option, when an entity overrides it, then the entity wins per key', () => {
+	it('Given a plugin-wide option, when an entity overrides it, then the entity wins per key', () => {
 		const r = resolveReadOptions({ http: true, tag: true }, { tag: false })
 		expect(r.tag).toBe(false)
 		expect(r.http).not.toBeNull()
 	})
 
-	test('Given http: true, when resolved off Vercel, then generic CDN header names and defaults are used', () => {
+	it('Given http: true, when resolved off Vercel, then generic CDN header names and defaults are used', () => {
 		expect(resolveReadOptions({ http: true }, undefined, { onVercel: false }).http).toEqual({
 			headers: { cacheControl: 'CDN-Cache-Control', tags: 'Cache-Tag' },
-			maxAge: 86400,
-			staleWhileRevalidate: 604800,
+			maxAge: 86_400,
+			staleWhileRevalidate: 604_800,
 		})
 	})
 
-	test('Given http: true, when resolved on Vercel, then Vercel header names are used', () => {
+	it('Given http: true, when resolved on Vercel, then Vercel header names are used', () => {
 		expect(resolveReadOptions({ http: true }, undefined, { onVercel: true }).http?.headers).toEqual(
 			{
 				cacheControl: 'Vercel-CDN-Cache-Control',
@@ -48,7 +48,7 @@ describe('resolveReadOptions', () => {
 		)
 	})
 
-	test('Given localApi, when resolved, then tagging is implied and revalidate defaults to false', () => {
+	it('Given localApi, when resolved, then tagging is implied and revalidate defaults to false', () => {
 		expect(resolveReadOptions(undefined, { localApi: true })).toMatchObject({
 			localApi: { revalidate: false },
 			tag: true,
@@ -57,7 +57,7 @@ describe('resolveReadOptions', () => {
 })
 
 describe('installed hooks', () => {
-	test('Given no read options, when the plugin runs, then only write-tracking hooks are added', () => {
+	it('Given no read options, when the plugin runs, then only write-tracking hooks are added', () => {
 		const config: any = payloadCache()(base() as any)
 		expect(config.collections[0].hooks.afterOperation).toHaveLength(1)
 		expect(config.collections[0].hooks.beforeOperation).toHaveLength(1)
@@ -65,7 +65,7 @@ describe('installed hooks', () => {
 		expect(config.globals[0].hooks.beforeOperation).toBeUndefined()
 	})
 
-	test('Given one collection opted in, when the plugin runs, then read hooks are added (and do nothing for others)', () => {
+	it('Given one collection opted in, when the plugin runs, then read hooks are added (and do nothing for others)', () => {
 		const config: any = payloadCache({ collections: { posts: { read: { tag: true } } } })(
 			base() as any,
 		)
@@ -78,7 +78,7 @@ describe('installed hooks', () => {
 		expect(readOptions('global', 'header').tag).toBe(false)
 	})
 
-	test('Given an untracked collection, when its read options are asked for, then there are none', () => {
+	it('Given an untracked collection, when its read options are asked for, then there are none', () => {
 		const config: any = payloadCache({ collections: { categories: false }, read: { tag: true } })(
 			base() as any,
 		)

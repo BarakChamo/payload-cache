@@ -13,7 +13,7 @@ import { Posts } from './collections/Posts'
 import { Users } from './collections/Users'
 import { Header } from './globals/Header'
 
-const dirname = path.dirname(fileURLToPath(import.meta.url))
+const dirname = import.meta.dirname
 // DATABASE_URL is what the Neon and Supabase integrations on Vercel set.
 const databaseURI = process.env.DATABASE_URI || process.env.DATABASE_URL || 'file:./payload.db'
 
@@ -41,11 +41,11 @@ export default buildConfig({
 		// Tracks every write and invalidates exactly the cache tags whose content changed.
 		// The defaults fit an app where Payload runs inside Next.js: invalidations go through
 		// `revalidateTag` in the same process; edits are served stale-while-revalidate ('max'),
-		// take-downs (unpublish, delete, trash) expire immediately.
+		// Take-downs (unpublish, delete, trash) expire immediately.
 		payloadCache({
 			// Writes outside a request (seed scripts, migrations, jobs) cannot call revalidateTag.
 			// When the deployed site's URL and a shared secret are configured, they send their tags
-			// to its /api/payload-cache route instead; otherwise they are only logged.
+			// To its /api/payload-cache route instead; otherwise they are only logged.
 			fallback:
 				process.env.PAYLOAD_CACHE_WEBHOOK_URL && process.env.PAYLOAD_CACHE_SECRET
 					? webhookTransport({
@@ -58,7 +58,7 @@ export default buildConfig({
 			// - tag: plain `payload.find()` inside "use cache" is tagged too (see /plain/[slug]);
 			// - http: /public-api serves anonymous REST reads with CDN cache headers;
 			// - localApi (experimental): plain reads outside "use cache" are cached while a page
-			//   renders, with collection-level tags (see /plain-render). It implies tag.
+			//   Renders, with collection-level tags (see /plain-render). It implies tag.
 			collections: {
 				authors: { read: { http: true, tag: true } },
 				categories: { read: { http: true, tag: true } },

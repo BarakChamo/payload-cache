@@ -7,14 +7,16 @@ import { getAuthorBySlug, getPostsByAuthor, getPublishedSlugs } from '@/lib/quer
 
 export async function generateStaticParams() {
 	const slugs = await getPublishedSlugs('authors')
-	return slugs.length ? slugs.map((slug) => ({ slug })) : [{ slug: '__none__' }]
+	return slugs.length > 0 ? slugs.map((slug) => ({ slug })) : [{ slug: '__none__' }]
 }
 
 async function AuthorView({ slug }: { slug: string }) {
 	'use cache'
 	cacheLife('max')
 	const author = await getAuthorBySlug(slug)
-	if (!author) return null
+	if (!author) {
+		return null
+	}
 	const posts = await getPostsByAuthor(author.id)
 	return (
 		<section data-testid="author">
@@ -35,6 +37,8 @@ async function AuthorView({ slug }: { slug: string }) {
 
 export default async function AuthorPage({ params }: PageProps<'/authors/[slug]'>) {
 	const { slug } = await params
-	if (!(await getAuthorBySlug(slug))) notFound()
+	if (!(await getAuthorBySlug(slug))) {
+		notFound()
+	}
 	return <AuthorView slug={slug} />
 }

@@ -70,10 +70,11 @@ export async function purgeCache(
 	options: { hard?: boolean; req?: any } = {},
 ): Promise<string[]> {
 	const runtime = getRuntime(payload)
-	if (!runtime)
+	if (!runtime) {
 		throw new Error(
 			'[payload-cache] the payloadCache() plugin is not installed on this Payload config',
 		)
+	}
 	return runtime.purge(payload, options.req, scope, options.hard ?? false)
 }
 

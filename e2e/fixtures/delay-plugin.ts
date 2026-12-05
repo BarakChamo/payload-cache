@@ -8,18 +8,19 @@ import type { Plugin } from 'payload'
  *   has called revalidateTag and BEFORE Payload commits the transaction.
  * - E2E_READ_DELAY_MS: sleep in posts' afterRead for anonymous reads (slow cache fills).
  */
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = async (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const e2eDelay = (): Plugin => (config) => {
 	const write = Number(process.env.E2E_WRITE_DELAY_MS || 0)
 	const read = Number(process.env.E2E_READ_DELAY_MS || 0)
-	if (!write && !read) return config
+	if (!write && !read) {
+		return config
+	}
 	return {
 		...config,
 		collections: (config.collections ?? []).map((collection) =>
-			collection.slug !== 'posts'
-				? collection
-				: {
+			collection.slug === 'posts'
+				? {
 						...collection,
 						hooks: {
 							...collection.hooks,
@@ -39,7 +40,8 @@ export const e2eDelay = (): Plugin => (config) => {
 								},
 							],
 						},
-					},
+					}
+				: collection,
 		),
 	}
 }

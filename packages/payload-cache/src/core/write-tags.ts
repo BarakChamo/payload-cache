@@ -15,21 +15,33 @@ export function visibilityOf(
 	doc: null | Record<string, any> | undefined,
 	index: SchemaIndex,
 ): Visibility {
-	if (!doc) return NONE
-	if (entity.trash && doc.deletedAt) return NONE
-	if (!entity.drafts) return { all: true }
+	if (!doc) {
+		return NONE
+	}
+	if (entity.trash && doc.deletedAt) {
+		return NONE
+	}
+	if (!entity.drafts) {
+		return { all: true }
+	}
 	const status = doc._status
 	if (status === undefined || status === null) {
 		// Collections created before drafts were enabled have no status: Payload treats them as published.
 		return { all: true }
 	}
-	if (typeof status === 'string') return status === 'draft' ? NONE : { all: true }
+	if (typeof status === 'string') {
+		return status === 'draft' ? NONE : { all: true }
+	}
 	if (typeof status === 'object') {
 		const locales = new Set<string>()
 		for (const [locale, s] of Object.entries(status as Record<string, unknown>)) {
-			if (s === 'published') locales.add(locale)
+			if (s === 'published') {
+				locales.add(locale)
+			}
 		}
-		if (index.locales && index.locales.codes.every((c) => locales.has(c))) return { all: true }
+		if (index.locales && index.locales.codes.every((c) => locales.has(c))) {
+			return { all: true }
+		}
 		return { all: false, locales }
 	}
 	return { all: true }
@@ -38,12 +50,20 @@ export function visibilityOf(
 const isVisible = (v: Visibility) => v.all || v.locales.size > 0
 
 function visibilityEqual(a: Visibility, b: Visibility): boolean {
-	if (a.all !== b.all) return false
-	if (a.all) return true
+	if (a.all !== b.all) {
+		return false
+	}
+	if (a.all) {
+		return true
+	}
 	const al = (a as { locales: Set<string> }).locales
 	const bl = (b as { locales: Set<string> }).locales
-	if (al.size !== bl.size) return false
-	for (const l of al) if (!bl.has(l)) return false
+	if (al.size !== bl.size) {
+		return false
+	}
+	for (const l of al) {
+		if (!bl.has(l)) return false
+	}
 	return true
 }
 
@@ -120,7 +140,9 @@ export function computeWriteTags(ctx: WriteTagContext, input: WriteInput): Write
 	// Reads that hold only this document's ID change when it is deleted or its visibility changes
 	// (an unreadable reference becomes populated, or a deleted one disappears).
 	const existenceTags = () => {
-		if (entity.kind !== 'collection' || input.id === undefined) return
+		if (entity.kind !== 'collection' || input.id === undefined) {
+			return
+		}
 		soft.add(tagger.existence(entity.slug, input.id))
 		soft.add(tagger.existence(entity.slug))
 	}
@@ -154,25 +176,31 @@ export function computeWriteTags(ctx: WriteTagContext, input: WriteInput): Write
 		isVisible(va) && input.after ? flattenDocument(entity, input.after, index) : new Map()
 
 	// Changed leaves. On a visibility change every leaf of either side counts as changed.
-	const changed: Array<{ after?: Leaf; before?: Leaf }> = []
+	const changed: { after?: Leaf; before?: Leaf }[] = []
 	for (const key of new Set([...lb.keys(), ...la.keys()])) {
 		const b = lb.get(key)
 		const a = la.get(key)
-		if (visibilityChanged || leafDigest(b) !== leafDigest(a)) changed.push({ after: a, before: b })
+		if (visibilityChanged || leafDigest(b) !== leafDigest(a)) {
+			changed.push({ after: a, before: b })
+		}
 	}
 
-	if (!visibilityChanged && changed.length === 0) return { event: null, hard, soft }
+	if (!visibilityChanged && changed.length === 0) {
+		return { event: null, hard, soft }
+	}
 
 	const affectedDocLocales = new Set<string>()
 	let allLocales = visibilityChanged
 
 	// Readers tag localized paths with their locale and non-localized paths without one, so a
-	// localized leaf invalidates the plain tag (locale 'all' readers) plus every locale that can
-	// display its value through fallbacks; a non-localized leaf only needs the plain tag.
+	// Localized leaf invalidates the plain tag (locale 'all' readers) plus every locale that can
+	// Display its value through fallbacks; a non-localized leaf only needs the plain tag.
 	const emitForLocales = (make: (locale: null | string) => string, leafLocale: null | string) => {
 		soft.add(make(null))
 		if (scoped && leafLocale) {
-			for (const l of index.locales!.dependents.get(leafLocale) ?? [leafLocale]) soft.add(make(l))
+			for (const l of index.locales!.dependents.get(leafLocale) ?? [leafLocale]) {
+				soft.add(make(l))
+			}
 		}
 	}
 
@@ -182,21 +210,25 @@ export function computeWriteTags(ctx: WriteTagContext, input: WriteInput): Write
 		changedPaths.add(leaf.path)
 		const slug = entity.slug
 		if (leaf.locale) {
-			for (const l of index.locales?.dependents.get(leaf.locale) ?? [leaf.locale])
+			for (const l of index.locales?.dependents.get(leaf.locale) ?? [leaf.locale]) {
 				affectedDocLocales.add(l)
+			}
 		} else {
 			allLocales = true
 		}
 		if (entity.kind === 'collection') {
 			// On a visibility change every non-equality query is covered by the membership tag, so
-			// field tags are only needed for edits of visible documents.
-			if (!visibilityChanged) emitForLocales((l) => tagger.field(slug, leaf.path, l), leaf.locale)
+			// Field tags are only needed for edits of visible documents.
+			if (!visibilityChanged) {
+				emitForLocales((l) => tagger.field(slug, leaf.path, l), leaf.locale)
+			}
 			if (leaf.indexable) {
 				const bv = before?.values ?? new Set<string>()
 				const av = after?.values ?? new Set<string>()
 				const diff = visibilityChanged ? new Set([...bv, ...av]) : symmetricDifference(bv, av)
-				for (const value of diff)
+				for (const value of diff) {
 					emitForLocales((l) => tagger.value(slug, leaf.path, value, l), leaf.locale)
+				}
 			}
 		}
 	}
@@ -207,7 +239,7 @@ export function computeWriteTags(ctx: WriteTagContext, input: WriteInput): Write
 			? tagger.doc(entity.slug, input.id!, locale)
 			: tagger.global(entity.slug, locale)
 
-	const lost = lostLocales(vb, va, codes.length ? codes : ['*'])
+	const lost = lostLocales(vb, va, codes.length > 0 ? codes : ['*'])
 	const takenDown = !isVisible(va) || (visibilityChanged && lost.length > 0)
 	const identityTarget = takenDown ? hard : soft
 
@@ -216,8 +248,11 @@ export function computeWriteTags(ctx: WriteTagContext, input: WriteInput): Write
 		const locales = allLocales ? codes : [...affectedDocLocales]
 		for (const l of locales) {
 			const tag = identity(l)
-			if (takenDown && (lost.includes(l) || !isVisible(va))) hard.add(tag)
-			else soft.add(tag)
+			if (takenDown && (lost.includes(l) || !isVisible(va))) {
+				hard.add(tag)
+			} else {
+				soft.add(tag)
+			}
 		}
 	}
 
@@ -230,23 +265,38 @@ export function computeWriteTags(ctx: WriteTagContext, input: WriteInput): Write
 	}
 
 	// A tag that must expire immediately does not also need a soft invalidation.
-	for (const t of hard) soft.delete(t)
+	for (const t of hard) {
+		soft.delete(t)
+	}
 
 	const kind: ChangeKind = (() => {
-		if (!input.after) return 'delete'
-		if (!input.before)
+		if (!input.after) {
+			return 'delete'
+		}
+		if (!input.before) {
 			return input.operation === 'create' || !isVisible(vb)
 				? entity.drafts
 					? 'publish'
 					: 'create'
 				: 'update'
-		if (entity.trash) {
-			if (!input.before.deletedAt && input.after.deletedAt) return 'trash'
-			if (input.before.deletedAt && !input.after.deletedAt) return 'restore'
 		}
-		if (!isVisible(vb) && isVisible(va)) return 'publish'
-		if (isVisible(vb) && !isVisible(va)) return 'unpublish'
-		if (visibilityChanged) return lost.length ? 'unpublish' : 'publish'
+		if (entity.trash) {
+			if (!input.before.deletedAt && input.after.deletedAt) {
+				return 'trash'
+			}
+			if (input.before.deletedAt && !input.after.deletedAt) {
+				return 'restore'
+			}
+		}
+		if (!isVisible(vb) && isVisible(va)) {
+			return 'publish'
+		}
+		if (isVisible(vb) && !isVisible(va)) {
+			return 'unpublish'
+		}
+		if (visibilityChanged) {
+			return lost.length ? 'unpublish' : 'publish'
+		}
 		return 'update'
 	})()
 
@@ -266,7 +316,11 @@ export function computeWriteTags(ctx: WriteTagContext, input: WriteInput): Write
 
 function symmetricDifference(a: Set<string>, b: Set<string>): Set<string> {
 	const out = new Set<string>()
-	for (const x of a) if (!b.has(x)) out.add(x)
-	for (const x of b) if (!a.has(x)) out.add(x)
+	for (const x of a) {
+		if (!b.has(x)) out.add(x)
+	}
+	for (const x of b) {
+		if (!a.has(x)) out.add(x)
+	}
 	return out
 }

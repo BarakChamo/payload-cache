@@ -1,5 +1,5 @@
 // Runs OUTSIDE any request (like a seed or migration): the next transport cannot revalidate
-// here, so payload-cache must fall back to webhookTransport and invalidate the deployed site.
+// Here, so payload-cache must fall back to webhookTransport and invalidate the deployed site.
 import config from '@payload-config'
 import { getPayload } from 'payload'
 import { waitForInvalidations } from 'payload-cache'

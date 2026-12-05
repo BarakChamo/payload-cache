@@ -43,7 +43,9 @@ export interface VercelTransportOptions {
 
 function chunk<T>(list: T[], size: number): T[][] {
 	const out: T[][] = []
-	for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
+	for (let i = 0; i < list.length; i += size) {
+		out.push(list.slice(i, i + size))
+	}
 	return out
 }
 
@@ -58,7 +60,7 @@ function chunk<T>(list: T[], size: number): T[][] {
  */
 export function vercelTransport(options: VercelTransportOptions = {}): Transport {
 	const env =
-		typeof process !== 'undefined' ? process.env : ({} as Record<string, string | undefined>)
+		typeof process === 'undefined' ? ({} as Record<string, string | undefined>) : process.env
 	const token = options.token ?? env.VERCEL_TOKEN
 	const projectId = options.projectId ?? env.VERCEL_PROJECT_ID
 	const teamId = options.teamId ?? env.VERCEL_TEAM_ID
@@ -74,8 +76,12 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 		extra: Record<string, unknown>,
 	): Promise<void> => {
 		const qs = new URLSearchParams({ projectIdOrName: projectId! })
-		if (teamId) qs.set('teamId', teamId)
-		if (options.teamSlug) qs.set('slug', options.teamSlug)
+		if (teamId) {
+			qs.set('teamId', teamId)
+		}
+		if (options.teamSlug) {
+			qs.set('slug', options.teamSlug)
+		}
 		const body = JSON.stringify({
 			tags,
 			...(options.target ? { target: options.target } : {}),
@@ -89,10 +95,14 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 					headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
 					method: 'POST',
 				})
-				if (res.ok) return
+				if (res.ok) {
+					return
+				}
 				const text = await res.text().catch(() => '')
 				lastError = new Error(`Vercel ${endpoint} responded ${res.status}: ${text.slice(0, 300)}`)
-				if (res.status !== 429 && res.status < 500) throw lastError
+				if (res.status !== 429 && res.status < 500) {
+					throw lastError
+				}
 				const retryAfter = Number(res.headers.get('retry-after'))
 				const reset = Number(res.headers.get('x-ratelimit-reset'))
 				const wait =
@@ -112,7 +122,9 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 				}
 				await new Promise((r) => setTimeout(r, Math.max(0, wait)))
 			} catch (error) {
-				if (error === lastError) throw error
+				if (error === lastError) {
+					throw error
+				}
 				lastError = error
 				await new Promise((r) => setTimeout(r, 2 ** attempt * 500))
 			}
@@ -139,8 +151,9 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 				for (const tags of chunk(hard, VERCEL_TAGS_PER_CALL)) {
 					await call('dangerously-delete-by-tags', tags, { revalidationDeadlineSeconds: 0 })
 				}
-				for (const tags of chunk(soft, VERCEL_TAGS_PER_CALL))
+				for (const tags of chunk(soft, VERCEL_TAGS_PER_CALL)) {
 					await call('invalidate-by-tags', tags, {})
+				}
 			}
 			try {
 				await purge()
@@ -152,12 +165,14 @@ export function vercelTransport(options: VercelTransportOptions = {}): Transport
 				void track(
 					new Promise((r) => setTimeout(r, raceWindowMs))
 						.then(purge)
-						.then(() =>
+						.then(() => {
 							ctx?.log?.debug?.(
 								`repeated Vercel purge of ${soft.length} soft + ${hard.length} hard tags after ${raceWindowMs} ms`,
-							),
-						)
-						.catch((error) => ctx?.log?.warn(`repeat Vercel purge failed: ${String(error)}`)),
+							)
+						})
+						.catch((error) => {
+							ctx?.log?.warn(`repeat Vercel purge failed: ${String(error)}`)
+						}),
 				)
 			}
 			return { ok: true }

@@ -38,7 +38,9 @@ async function SiteHeader() {
  */
 async function DraftBanner() {
 	const { isEnabled } = await draftMode()
-	if (!isEnabled) return null
+	if (!isEnabled) {
+		return null
+	}
 	return (
 		<div className="draft-banner" data-testid="draft-banner">
 			Draft mode: you are seeing unpublished changes. <a href="/api/exit-preview">Exit</a>

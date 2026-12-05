@@ -16,7 +16,9 @@ export async function GET(request: Request) {
 	}
 	const payload = await cms.payload()
 	const { user } = await payload.auth({ headers: request.headers })
-	if (!user) return new Response('Log in to the admin to preview drafts', { status: 401 })
+	if (!user) {
+		return new Response('Log in to the admin to preview drafts', { status: 401 })
+	}
 	;(await draftMode()).enable()
 	redirect(path)
 }

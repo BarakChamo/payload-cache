@@ -19,34 +19,36 @@ async function safeSend(
  * (`afterCommit`) run in the background after it; their failures are logged.
  */
 export function combineTransports(...transports: Transport[]): Transport {
-	if (transports.length === 0)
+	if (transports.length === 0) {
 		throw new Error('[payload-cache] combineTransports needs at least one transport')
+	}
 	const allAfterCommit = transports.every((t) => t.afterCommit)
 	return {
 		afterCommit: allAfterCommit,
 		name: transports.map((t) => t.name).join('+'),
 		async send(batch, ctx): Promise<TransportResult> {
 			if (allAfterCommit) {
-				const results = await Promise.all(transports.map((t) => safeSend(t, batch, ctx)))
+				const results = await Promise.all(transports.map(async (t) => safeSend(t, batch, ctx)))
 				return results.find((r) => !r.ok) ?? { ok: true }
 			}
 			const deferred = transports.filter((t) => t.afterCommit)
-			if (deferred.length) {
+			if (deferred.length > 0) {
 				void track(
 					(async () => {
 						await afterTransaction(ctx.req)
 						for (const t of deferred) {
 							const r = await safeSend(t, batch, ctx)
-							if (!r.ok)
+							if (!r.ok) {
 								ctx.log.error(
 									`${t.name} failed: ${String((r as { error?: unknown }).error ?? r.reason)}`,
 								)
+							}
 						}
 					})(),
 				)
 			}
 			const inline = await Promise.all(
-				transports.filter((t) => !t.afterCommit).map((t) => safeSend(t, batch, ctx)),
+				transports.filter((t) => !t.afterCommit).map(async (t) => safeSend(t, batch, ctx)),
 			)
 			return inline.find((r) => !r.ok) ?? { ok: true }
 		},

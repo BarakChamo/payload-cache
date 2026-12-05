@@ -5,11 +5,11 @@ import type { Payload } from 'payload'
 export function rng(seed: number) {
 	let a = seed >>> 0
 	const next = () => {
-		a = (a + 0x6d2b79f5) >>> 0
+		a = (a + 0x6d_2b_79_f5) >>> 0
 		let t = a
 		t = Math.imul(t ^ (t >>> 15), t | 1)
 		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+		return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
 	}
 	return {
 		bool: (p = 0.5) => next() < p,
@@ -19,8 +19,9 @@ export function rng(seed: number) {
 		sample: <T>(list: readonly T[], n: number): T[] => {
 			const copy = [...list]
 			const out: T[] = []
-			while (copy.length && out.length < n)
+			while (copy.length > 0 && out.length < n) {
 				out.push(copy.splice(Math.floor(next() * copy.length), 1)[0]!)
+			}
 			return out
 		},
 	}
@@ -81,11 +82,11 @@ export const lexical = {
 }
 
 export interface Seeded {
-	authors: Array<number | string>
-	categories: Array<number | string>
-	media: Array<number | string>
-	posts: Array<number | string>
-	pages: Array<number | string>
+	authors: (number | string)[]
+	categories: (number | string)[]
+	media: (number | string)[]
+	posts: (number | string)[]
+	pages: (number | string)[]
 	slugs: string[]
 }
 
@@ -101,16 +102,16 @@ export async function createMedia(payload: Payload, alt: string, track = false) 
 		file: {
 			data,
 			mimetype: 'text/plain',
-			name: `${alt.replace(/\W/g, '-')}-${Date.now()}.txt`,
+			name: `${alt.replaceAll(/\W/g, '-')}-${Date.now()}.txt`,
 			size: data.length,
 		},
-	} as any)
+	})
 }
 
 /** @description Seed a small but structurally complete content graph. Writes are not tracked. */
 export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 	const out: Seeded = { authors: [], categories: [], media: [], pages: [], posts: [], slugs: [] }
-	const create = (
+	const create = async (
 		collection: string,
 		data: Record<string, unknown>,
 		extra: Record<string, unknown> = {},
@@ -121,9 +122,11 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 			context: SKIP,
 			data,
 			...extra,
-		} as any)
+		})
 
-	for (const alt of ['one', 'two', 'three']) out.media.push((await createMedia(payload, alt)).id)
+	for (const alt of ['one', 'two', 'three']) {
+		out.media.push((await createMedia(payload, alt)).id)
+	}
 
 	for (const [i, name] of ['Ada', 'Grace', 'Linus'].entries()) {
 		const a = await create('authors', {
@@ -161,7 +164,7 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 	const slugs = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf']
 	for (const [i, slug] of slugs.entries()) {
 		const published = i !== 5
-		const related = out.posts.length ? out.posts[out.posts.length - 1] : undefined
+		const related = out.posts.length > 0 ? out.posts.at(-1) : undefined
 		const doc = await create(
 			'posts',
 			{
@@ -250,13 +253,13 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 		},
 		locale: 'en',
 		slug: 'header',
-	} as any)
+	})
 	const header: any = await payload.findGlobal({
 		overrideAccess: true,
 		depth: 0,
 		locale: 'en',
 		slug: 'header',
-	} as any)
+	})
 	await payload.updateGlobal({
 		overrideAccess: true,
 		context: SKIP,
@@ -265,13 +268,13 @@ export async function seed(payload: Payload, r: Rng): Promise<Seeded> {
 		},
 		locale: 'fr',
 		slug: 'header',
-	} as any)
+	})
 	await payload.updateGlobal({
 		overrideAccess: true,
 		context: SKIP,
 		data: { _status: 'published', featuredPost: out.posts[0], siteName: 'Site' },
 		slug: 'settings',
-	} as any)
+	})
 
 	return out
 }

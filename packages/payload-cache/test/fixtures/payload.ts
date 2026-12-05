@@ -48,19 +48,19 @@ export async function startPayload(
 		transport,
 		...options,
 	})
-	// getPayload caches by config identity; each call builds a fresh config object.
+	// GetPayload caches by config identity; each call builds a fresh config object.
 	const key = `${name}-${Date.now()}-${Math.random()}`
-	const payload = await getPayload({ config, key } as never)
+	const payload = await getPayload({ config, key })
 	if (dbKind === 'mongo') {
 		// Fresh databases build indexes in the background; transactions cannot lock a collection
-		// whose index build is in progress. Wait for every model to finish.
+		// Whose index build is in progress. Wait for every model to finish.
 		const db = payload.db as any
 		const models = [
 			...Object.values(db.collections ?? {}),
 			...Object.values(db.versions ?? {}),
 			...(db.globals ? [db.globals] : []),
-		] as Array<{ init?: () => Promise<unknown> }>
-		await Promise.all(models.map((m) => m.init?.().catch(() => undefined)))
+		] as { init?: () => Promise<unknown> }[]
+		await Promise.all(models.map((m) => m.init?.().catch(() => {})))
 	}
 
 	const reset = async () => {
@@ -92,7 +92,7 @@ export async function startPayload(
 			try {
 				await payload.db?.destroy?.()
 			} catch {
-				// ignore
+				// Ignore
 			}
 		},
 		key,

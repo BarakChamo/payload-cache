@@ -62,9 +62,12 @@ export function createRevalidateRoute(
 		const softProfile = options.profiles?.soft ?? 'max'
 		const hardProfile = options.profiles?.hard ?? { expire: 0 }
 		const apply = () => {
-			for (const tag of payload.immediate ? [...hard, ...soft] : hard)
+			for (const tag of payload.immediate ? [...hard, ...soft] : hard) {
 				revalidateTag(tag, hardProfile)
-			if (!payload.immediate) for (const tag of soft) revalidateTag(tag, softProfile)
+			}
+			if (!payload.immediate) {
+				for (const tag of soft) revalidateTag(tag, softProfile)
+			}
 		}
 		apply()
 		await repeatAfter(options.raceWindowMs ?? DEFAULT_RACE_WINDOW_MS, apply)

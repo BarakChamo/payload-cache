@@ -1,16 +1,6 @@
 /* The HTTP scenarios run against a started example. */
-import {
-	type Api,
-	get,
-	isNotFound,
-	listedSlugs,
-	log,
-	type Page,
-	poll,
-	type Results,
-	sleep,
-	text,
-} from './lib.ts'
+import { get, isNotFound, listedSlugs, log, poll, sleep, text } from './lib.ts'
+import type { Api, Page, Results } from './lib.ts'
 
 export interface ScenarioOptions {
 	/**
@@ -59,7 +49,7 @@ const markerOf = (path: string) =>
 const fmt = (m: Record<string, number>) => JSON.stringify(m)
 
 export async function runScenarios(base: string, api: Api, R: Results, opts: ScenarioOptions) {
-	const g = (path: string, cookie?: string) => get(base, path, { cookie })
+	const g = async (path: string, cookie?: string) => get(base, path, { cookie })
 
 	/**
 	 * @description Request every page until two consecutive responses carry the same markers. First wait out
@@ -72,7 +62,9 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 			RACE_WINDOW_MS +
 			Number(process.env.E2E_SETTLE_MARGIN_MS ?? 500) -
 			Date.now()
-		if (wait > 0) await sleep(wait)
+		if (wait > 0) {
+			await sleep(wait)
+		}
 		const snap: Record<string, Page> = {}
 		for (const path of paths) {
 			let prev = await g(path)
@@ -80,15 +72,16 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 				await sleep(100)
 				const next = await g(path)
 				// On Vercel a soft-invalidated page is served STALE for every request until its
-				// background regeneration lands (about a second), so identical STALE responses are
-				// not settled yet.
+				// Background regeneration lands (about a second), so identical STALE responses are
+				// Not settled yet.
 				// Locally, x-nextjs-cache: STALE likewise means a background re-render is still on its way.
 				if (
 					fmt(next.markers) === fmt(prev.markers) &&
 					next.vercelCache !== 'STALE' &&
 					next.cache !== 'STALE'
-				)
+				) {
 					break
+				}
 				prev = next
 			}
 			snap[path] = prev
@@ -109,13 +102,13 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 			}
 			const before = fmt(snap[path]!.markers)
 			const ok = seen.every((s) => s === before)
-			if (opts.precise)
+			if (opts.precise) {
 				R.check(
 					`unrelated ${path} keeps its render`,
 					ok,
 					`before ${before} after ${seen.join(' ')}`,
 				)
-			else {
+			} else {
 				R.notes.push(
 					`[${R.scenario}] ${path} ${ok ? 'kept its render' : 're-rendered (collection-level tags)'}`,
 				)
@@ -162,7 +155,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'post page shows the new title',
 			await poll(
-				() => g('/posts/hello-world'),
+				async () => g('/posts/hello-world'),
 				(p) => text(p.html, 'post-title') === title,
 			),
 			(p) => `title ${text(p.html, 'post-title')}`,
@@ -170,32 +163,33 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'/ shows the new title',
 			await poll(
-				() => g('/'),
+				async () => g('/'),
 				(p) => p.html.includes(title),
 			),
 		)
 		R.eventually(
 			"the author's page shows the new title",
 			await poll(
-				() => g('/authors/alice'),
+				async () => g('/authors/alice'),
 				(p) => p.html.includes(title),
 			),
 		)
-		if (opts.renderReads)
+		if (opts.renderReads) {
 			R.eventually(
 				'/plain-render shows the new title',
 				await poll(
-					() => g('/plain-render'),
+					async () => g('/plain-render'),
 					(p) => p.html.includes(title),
 				),
 			)
+		}
 		await assertUntouched(snap, ['/posts/tagging-reads', '/posts/postgres-commits', '/authors/bob'])
 	}
 
 	// ---------------------------------------------------------------- plain Local API reads (opt-in)
 	// /plain/[slug] reads posts with payload.find() instead of cms. The website example tags those
-	// reads with `read: { tag: true }` inside "use cache"; the other example caches them with the
-	// experimental `read: { localApi: true }` (unstable_cache, collection-level tags).
+	// Reads with `read: { tag: true }` inside "use cache"; the other example caches them with the
+	// Experimental `read: { localApi: true }` (unstable_cache, collection-level tags).
 	R.scenario = 'plain-reads'
 	{
 		const PLAIN = ['/plain/hello-world', '/plain/tagging-reads']
@@ -219,7 +213,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'/plain/hello-world shows the new title',
 			await poll(
-				() => g('/plain/hello-world'),
+				async () => g('/plain/hello-world'),
 				(p) => text(p.html, 'post-title') === title,
 			),
 			(p) => `title ${text(p.html, 'post-title')}`,
@@ -253,7 +247,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 			R.eventually(
 				'public API response is served from the CDN cache',
 				await poll(
-					() => g(path),
+					async () => g(path),
 					(p) => p.vercelCache === 'HIT',
 				),
 				(p) => `x-vercel-cache ${p.vercelCache}`,
@@ -261,7 +255,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		}
 		R.check(
 			'public API ignores credentials',
-			(await g('/public-api/posts?depth=0', api.cookie)).html.includes('draft-post') === false,
+			!(await g('/public-api/posts?depth=0', api.cookie)).html.includes('draft-post'),
 		)
 		R.check(
 			'public API refuses collections without read.http',
@@ -281,7 +275,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'public API shows the new title',
 			await poll(
-				() => g(path),
+				async () => g(path),
 				(p) => p.html.includes(title),
 			),
 			(p) => `vercel ${p.vercelCache} ${p.html.slice(0, 120)}`,
@@ -290,7 +284,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 			R.eventually(
 				'public API is cached again after the purge',
 				await poll(
-					() => g(path),
+					async () => g(path),
 					(p) => p.vercelCache === 'HIT' && p.html.includes(title),
 				),
 				(p) => `x-vercel-cache ${p.vercelCache}`,
@@ -301,7 +295,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		// A CDN may still hold a response from before the edit for a moment after the purge.
 		const gql = (
 			await poll(
-				() => g(gqlPath),
+				async () => g(gqlPath),
 				(p) => p.status === 200 && p.html.includes(title),
 			)
 		).last
@@ -320,7 +314,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 			R.eventually(
 				'GraphQL response is served from the CDN cache',
 				await poll(
-					() => g(gqlPath),
+					async () => g(gqlPath),
 					(p) => p.vercelCache === 'HIT',
 				),
 				(p) => `x-vercel-cache ${p.vercelCache}`,
@@ -339,7 +333,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'GraphQL response shows the new title',
 			await poll(
-				() => g(gqlPath),
+				async () => g(gqlPath),
 				(p) => p.html.includes(gqlTitle),
 			),
 			(p) => `vercel ${p.vercelCache} ${p.html.slice(0, 120)}`,
@@ -358,7 +352,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 			R.eventually(
 				`${path} shows the new author name`,
 				await poll(
-					() => g(path),
+					async () => g(path),
 					(p) => text(p.html, 'post-author') === name,
 				),
 				(p) => `author ${text(p.html, 'post-author')}`,
@@ -367,14 +361,14 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'/authors/bob shows the new name',
 			await poll(
-				() => g('/authors/bob'),
+				async () => g('/authors/bob'),
 				(p) => text(p.html, 'author-name') === name,
 			),
 		)
 		R.eventually(
 			'/ shows the new name',
 			await poll(
-				() => g('/'),
+				async () => g('/'),
 				(p) => p.html.includes(name),
 			),
 		)
@@ -400,14 +394,14 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'new post appears on /',
 			await poll(
-				() => g('/'),
+				async () => g('/'),
 				(p) => listedSlugs(p.html).includes(slug),
 			),
 		)
 		R.eventually(
 			'new post page renders',
 			await poll(
-				() => g(`/posts/${slug}`),
+				async () => g(`/posts/${slug}`),
 				(p) => p.status === 200 && text(p.html, 'post-title') === freshTitle,
 			),
 			(p) =>
@@ -416,29 +410,30 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			"new post appears on its author's page",
 			await poll(
-				() => g('/authors/carol'),
+				async () => g('/authors/carol'),
 				(p) => listedSlugs(p.html).includes(slug),
 			),
 		)
 		R.eventually(
 			'new post appears on /plain',
 			await poll(
-				() => g('/plain'),
+				async () => g('/plain'),
 				(p) => listedSlugs(p.html).includes(slug),
 			),
 		)
-		if (opts.renderReads)
+		if (opts.renderReads) {
 			R.eventually(
 				'new post appears on /plain-render',
 				await poll(
-					() => g('/plain-render'),
+					async () => g('/plain-render'),
 					(p) => listedSlugs(p.html).includes(slug),
 				),
 			)
+		}
 		R.eventually(
 			'new post page renders on /plain',
 			await poll(
-				() => g(`/plain/${slug}`),
+				async () => g(`/plain/${slug}`),
 				(p) => p.status === 200 && text(p.html, 'post-title') === freshTitle,
 			),
 			(p) => `status ${p.status} title ${text(p.html, 'post-title')}`,
@@ -454,20 +449,20 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.immediately(
 			'unpublished post disappears from / on the first request',
 			await poll(
-				() => g('/'),
+				async () => g('/'),
 				(p) => !listedSlugs(p.html).includes(slug),
 			),
 		)
-		const notFound = await poll(() => g(`/posts/${slug}`), isNotFound)
+		const notFound = await poll(async () => g(`/posts/${slug}`), isNotFound)
 		R.immediately(
 			'unpublished post page is a 404 on the first request',
 			notFound,
 			(p) => `status ${p.status}`,
 		)
-		const after = (await poll(() => g(`/posts/${slug}`), isNotFound)).last
+		const after = (await poll(async () => g(`/posts/${slug}`), isNotFound)).last
 		if (after.vercelCache !== null && after.status !== 404) {
 			// On Vercel the route's prerendered (PPR) shell is sent with its 200 status before
-			// notFound() streams in, so only the content can say "not found".
+			// NotFound() streams in, so only the content can say "not found".
 			R.check(
 				'unpublished post page renders not-found (status 200 on Vercel: PPR shell)',
 				isNotFound(after),
@@ -482,28 +477,29 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.immediately(
 			"unpublished post disappears from its author's page on the first request",
 			await poll(
-				() => g('/authors/carol'),
+				async () => g('/authors/carol'),
 				(p) => !listedSlugs(p.html).includes(slug),
 			),
 		)
 		R.immediately(
 			'unpublished post disappears from /plain on the first request',
 			await poll(
-				() => g('/plain'),
+				async () => g('/plain'),
 				(p) => !listedSlugs(p.html).includes(slug),
 			),
 		)
-		if (opts.renderReads)
+		if (opts.renderReads) {
 			R.immediately(
 				'unpublished post disappears from /plain-render on the first request',
 				await poll(
-					() => g('/plain-render'),
+					async () => g('/plain-render'),
 					(p) => !listedSlugs(p.html).includes(slug),
 				),
 			)
+		}
 		R.immediately(
 			'unpublished post is gone from /plain/[slug] on the first request',
-			await poll(() => g(`/plain/${slug}`), isNotFound),
+			await poll(async () => g(`/plain/${slug}`), isNotFound),
 			(p) => `status ${p.status}`,
 		)
 	}
@@ -514,22 +510,23 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'republished post is back on /',
 			await poll(
-				() => g('/'),
+				async () => g('/'),
 				(p) => listedSlugs(p.html).includes(slug),
 			),
 		)
-		if (opts.renderReads)
+		if (opts.renderReads) {
 			R.eventually(
 				'republished post is back on /plain-render',
 				await poll(
-					() => g('/plain-render'),
+					async () => g('/plain-render'),
 					(p) => listedSlugs(p.html).includes(slug),
 				),
 			)
+		}
 		R.eventually(
 			'republished post page renders',
 			await poll(
-				() => g(`/posts/${slug}`),
+				async () => g(`/posts/${slug}`),
 				(p) => p.status === 200 && text(p.html, 'post-title') === freshTitle,
 			),
 			(p) =>
@@ -544,30 +541,31 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.immediately(
 			'trashed post disappears from / on the first request',
 			await poll(
-				() => g('/'),
+				async () => g('/'),
 				(p) => !listedSlugs(p.html).includes(slug),
 			),
 		)
 		R.immediately(
 			'trashed post page is a 404 on the first request',
-			await poll(() => g(`/posts/${slug}`), isNotFound),
+			await poll(async () => g(`/posts/${slug}`), isNotFound),
 			(p) => `status ${p.status}`,
 		)
 		R.immediately(
 			'trashed post disappears from /plain on the first request',
 			await poll(
-				() => g('/plain'),
+				async () => g('/plain'),
 				(p) => !listedSlugs(p.html).includes(slug),
 			),
 		)
-		if (opts.renderReads)
+		if (opts.renderReads) {
 			R.immediately(
 				'trashed post disappears from /plain-render on the first request',
 				await poll(
-					() => g('/plain-render'),
+					async () => g('/plain-render'),
 					(p) => !listedSlugs(p.html).includes(slug),
 				),
 			)
+		}
 	}
 
 	R.scenario = 'restore'
@@ -576,29 +574,30 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'restored post is back on /',
 			await poll(
-				() => g('/'),
+				async () => g('/'),
 				(p) => listedSlugs(p.html).includes(slug),
 			),
 		)
 		R.eventually(
 			'restored post is back on /plain',
 			await poll(
-				() => g('/plain'),
+				async () => g('/plain'),
 				(p) => listedSlugs(p.html).includes(slug),
 			),
 		)
-		if (opts.renderReads)
+		if (opts.renderReads) {
 			R.eventually(
 				'restored post is back on /plain-render',
 				await poll(
-					() => g('/plain-render'),
+					async () => g('/plain-render'),
 					(p) => listedSlugs(p.html).includes(slug),
 				),
 			)
+		}
 		R.eventually(
 			'restored post page renders',
 			await poll(
-				() => g(`/posts/${slug}`),
+				async () => g(`/posts/${slug}`),
 				(p) => p.status === 200 && text(p.html, 'post-title') === freshTitle,
 			),
 			(p) =>
@@ -615,37 +614,38 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.immediately(
 			'deleted post disappears from / on the first request',
 			await poll(
-				() => g('/'),
+				async () => g('/'),
 				(p) => !listedSlugs(p.html).includes(slug),
 			),
 		)
 		R.immediately(
 			'deleted post page is a 404 on the first request',
-			await poll(() => g(`/posts/${slug}`), isNotFound),
+			await poll(async () => g(`/posts/${slug}`), isNotFound),
 			(p) => `status ${p.status}`,
 		)
 		R.immediately(
 			"deleted post disappears from its author's page on the first request",
 			await poll(
-				() => g('/authors/carol'),
+				async () => g('/authors/carol'),
 				(p) => !listedSlugs(p.html).includes(slug),
 			),
 		)
 		R.immediately(
 			'deleted post disappears from /plain on the first request',
 			await poll(
-				() => g('/plain'),
+				async () => g('/plain'),
 				(p) => !listedSlugs(p.html).includes(slug),
 			),
 		)
-		if (opts.renderReads)
+		if (opts.renderReads) {
 			R.immediately(
 				'deleted post disappears from /plain-render on the first request',
 				await poll(
-					() => g('/plain-render'),
+					async () => g('/plain-render'),
 					(p) => !listedSlugs(p.html).includes(slug),
 				),
 			)
+		}
 		R.check(
 			'deleted post is gone from the public API',
 			!(await g('/public-api/posts?depth=0&limit=100')).html.includes(slug),
@@ -663,7 +663,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 			R.eventually(
 				`${path} shows the new site name`,
 				await poll(
-					() => g(path),
+					async () => g(path),
 					(p) => text(p.html, 'site-name') === siteName,
 				),
 				(p) => `site-name ${text(p.html, 'site-name')}`,
@@ -673,25 +673,26 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'/plain (findGlobal) shows the new site name',
 			await poll(
-				() => g('/plain'),
+				async () => g('/plain'),
 				(p) => text(p.html, 'plain-site-name') === siteName,
 			),
 			(p) => `plain-site-name ${text(p.html, 'plain-site-name')}`,
 		)
-		if (opts.renderReads)
+		if (opts.renderReads) {
 			R.eventually(
 				'/plain-render (findGlobal, no directive) shows the new site name',
 				await poll(
-					() => g('/plain-render'),
+					async () => g('/plain-render'),
 					(p) => text(p.html, 'plain-site-name') === siteName,
 				),
 				(p) => `plain-site-name ${text(p.html, 'plain-site-name')}`,
 			)
+		}
 		if (opts.publicApi) {
 			R.eventually(
 				'public API global shows the new site name',
 				await poll(
-					() => g('/public-api/globals/header'),
+					async () => g('/public-api/globals/header'),
 					(p) => p.html.includes(siteName),
 				),
 			)
@@ -755,7 +756,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		R.eventually(
 			'publishing the draft updates the public page',
 			await poll(
-				() => g(path),
+				async () => g(path),
 				(p) => text(p.html, 'post-title') === draftTitle,
 			),
 		)
@@ -767,8 +768,8 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 		const path = '/posts/stale-while-revalidate'
 		await settle([path])
 		const page = await g(path)
-		const actionField = page.html.match(/name="(\$ACTION_ID_[0-9a-f]+)"/)?.[1]
-		const id = page.html.match(/name="id" value="([^"]+)"/)?.[1]
+		const actionField = /name="(\$ACTION_ID_[0-9a-f]+)"/.exec(page.html)?.[1]
+		const id = /name="id" value="([^"]+)"/.exec(page.html)?.[1]
 		const likes = Number(text(page.html, 'likes'))
 		R.check(
 			'page renders the like form',
@@ -797,7 +798,7 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 			R.immediately(
 				'the next GET shows the new value on the first request',
 				await poll(
-					() => g(path),
+					async () => g(path),
 					(p) => text(p.html, 'likes') === String(likes + 1),
 				),
 				(p) => `likes ${text(p.html, 'likes')}`,

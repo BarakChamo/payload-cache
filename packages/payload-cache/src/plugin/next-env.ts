@@ -50,7 +50,9 @@ export interface NextEnv {
 }
 
 let cacheModule: Promise<NextCacheApi | null> | undefined
-type Storage = { getStore(): any }
+interface Storage {
+	getStore(): any
+}
 let storages: Promise<{ work: null | Storage; workUnit: null | Storage }> | undefined
 
 async function loadCache(): Promise<NextCacheApi | null> {
@@ -61,10 +63,10 @@ async function loadCache(): Promise<NextCacheApi | null> {
 	return cacheModule
 }
 
-function loadStorages(): Promise<{ work: null | Storage; workUnit: null | Storage }> {
+async function loadStorages(): Promise<{ work: null | Storage; workUnit: null | Storage }> {
 	// Internal Next.js modules, but process-wide singletons (stored on globalThis), so they see the
-	// same stores as the app. If a Next.js release moves them, the import fails and every read is
-	// treated as being outside Next.js: nothing is cached, the safe direction.
+	// Same stores as the app. If a Next.js release moves them, the import fails and every read is
+	// Treated as being outside Next.js: nothing is cached, the safe direction.
 	storages ??= Promise.all([
 		import('next/dist/server/app-render/work-unit-async-storage.external.js').then(
 			(m: any) =>
@@ -82,26 +84,32 @@ function loadStorages(): Promise<{ work: null | Storage; workUnit: null | Storag
 function kindOf(store: any): WorkContext {
 	switch (store.type) {
 		case 'cache':
-		case 'private-cache':
+		case 'private-cache': {
 			return 'cache-scope'
-		case 'request':
+		}
+		case 'request': {
 			return store.phase === 'render' ? 'render' : 'action'
+		}
 		case 'prerender':
 		case 'prerender-client':
 		case 'prerender-legacy':
 		case 'prerender-ppr':
-		case 'prerender-runtime':
+		case 'prerender-runtime': {
 			return 'render'
-		default:
+		}
+		default: {
 			// 'unstable-cache' and anything newer: do not layer caches.
 			return 'other'
+		}
 	}
 }
 
 async function work(): Promise<WorkInfo> {
 	const { work, workUnit } = await loadStorages()
 	const store = workUnit?.getStore()
-	if (!store) return { kind: 'none' }
+	if (!store) {
+		return { kind: 'none' }
+	}
 	const route = work?.getStore()?.route
 	return typeof route === 'string' ? { kind: kindOf(store), route } : { kind: kindOf(store) }
 }

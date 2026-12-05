@@ -4,7 +4,7 @@ import { RenderedAt } from '@/components/RenderedAt'
 import { getLatestPosts } from '@/lib/queries'
 
 // ISR: the page is static and re-renders when a tag it used is invalidated (or after a day).
-export const revalidate = 86400
+export const revalidate = 86_400
 
 async function LatestPosts() {
 	const posts = await getLatestPosts()

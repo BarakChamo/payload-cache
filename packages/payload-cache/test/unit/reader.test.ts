@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { beforeAll, describe, expect, test, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createTagger } from '../../src/core/tags.js'
 import type { ReadInfo } from '../../src/next/reader.js'
@@ -14,7 +14,7 @@ beforeAll(async () => {
 })
 
 function fakePayload() {
-	const calls: Array<{ args: any; method: string }> = []
+	const calls: { args: any; method: string }[] = []
 	const post = (id: number) => ({ author: { id: 100 + id, name: 'a' }, id, slug: `s${id}` })
 	return {
 		calls,
@@ -46,12 +46,14 @@ function scopeModules(opts: { draft?: boolean; mode: 'disabled' | 'outside' | 's
 		internals: {
 			loadNextCache: async () => ({
 				cacheTag: (...tags: string[]) => {
-					if (opts.mode === 'disabled')
+					if (opts.mode === 'disabled') {
 						throw new Error('`cacheTag()` is only available with the `cacheComponents` config.')
-					if (opts.mode === 'outside')
+					}
+					if (opts.mode === 'outside') {
 						throw new Error(
 							'Route "/": `cacheTag()` can only be called inside a "use cache" or "use cache: private" function.',
 						)
+					}
 					tagged.push(...tags)
 				},
 				unstable_cache: unstable as any,
@@ -66,11 +68,11 @@ function scopeModules(opts: { draft?: boolean; mode: 'disabled' | 'outside' | 's
 }
 
 describe('createCache', () => {
-	test('requires config or payload', () => {
+	it('requires config or payload', () => {
 		expect(() => createCache({} as any)).toThrow(/config/)
 	})
 
-	test('inside a cache scope: reads as an anonymous visitor and tags exactly', async () => {
+	it('inside a cache scope: reads as an anonymous visitor and tags exactly', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
 		const reads: ReadInfo[] = []
@@ -93,12 +95,12 @@ describe('createCache', () => {
 				t.doc('authors', 101),
 			]),
 		)
-		// findOne only tags the returned document
+		// FindOne only tags the returned document
 		expect(m.tagged).not.toContain(t.doc('posts', 2, 'en'))
 		expect(reads[0]?.mode).toBe('scope')
 	})
 
-	test('access: override and per-call overrideAccess', async () => {
+	it('access: override and per-call overrideAccess', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
 		const cms = createCache({ access: 'override', payload }, m.internals)
@@ -107,16 +109,16 @@ describe('createCache', () => {
 		expect(calls.map((c) => c.args.overrideAccess)).toEqual([true, false])
 	})
 
-	test('draft mode reads drafts with access override and attaches no tags', async () => {
+	it('draft mode reads drafts with access override and attaches no tags', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ draft: true, mode: 'scope' })
 		const cms = createCache({ payload }, m.internals)
 		await cms.findByID({ collection: 'posts', id: 1 })
 		expect(calls[0]?.args).toMatchObject({ draft: true, overrideAccess: true })
-		expect(m.tagged).toEqual([t.all()]) // only the probe
+		expect(m.tagged).toEqual([t.all()]) // Only the probe
 	})
 
-	test('draftMode: false ignores draft mode', async () => {
+	it('draftMode: false ignores draft mode', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ draft: true, mode: 'scope' })
 		const cms = createCache({ draftMode: false, payload }, m.internals)
@@ -124,7 +126,7 @@ describe('createCache', () => {
 		expect(calls[0]?.args.draft).toBe(false)
 	})
 
-	test('without Cache Components: wraps in unstable_cache with up-front tags', async () => {
+	it('without Cache Components: wraps in unstable_cache with up-front tags', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'disabled' })
 		const reads: ReadInfo[] = []
@@ -141,10 +143,10 @@ describe('createCache', () => {
 			expect.arrayContaining([t.doc('posts', 1, 'en'), t.collection('authors'), t.scope('posts')]),
 		)
 		expect(reads[0]?.mode).toBe('unstable_cache')
-		expect(payload.logger.info).toHaveBeenCalled() // one-time notice about Cache Components
+		expect(payload.logger.info).toHaveBeenCalled() // One-time notice about Cache Components
 	})
 
-	test('outside a cache scope: plain read plus a one-time warning', async () => {
+	it('outside a cache scope: plain read plus a one-time warning', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ mode: 'outside' })
 		const cms = createCache({ payload }, m.internals)
@@ -154,15 +156,15 @@ describe('createCache', () => {
 		expect(m.unstable).not.toHaveBeenCalled()
 	})
 
-	test('findByID returns null when not found and still tags the id', async () => {
+	it('findByID returns null when not found and still tags the id', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
 		const cms = createCache({ payload }, m.internals)
-		expect(await cms.findByID({ collection: 'posts', id: 404 })).toBeNull()
+		await expect(cms.findByID({ collection: 'posts', id: 404 })).resolves.toBeNull()
 		expect(m.tagged).toContain(t.doc('posts', 404, 'en'))
 	})
 
-	test('store backend: miss writes value with tags, hit skips Payload', async () => {
+	it('store backend: miss writes value with tags, hit skips Payload', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ mode: 'outside' })
 		const map = new Map<string, any>()
@@ -177,16 +179,16 @@ describe('createCache', () => {
 		const b = await cms.find({ collection: 'posts', where: { featured: { equals: true } } })
 		expect(b).toEqual(a)
 		expect(calls).toHaveLength(1)
-		expect(store.set.mock.calls[0]![2]!.tags).toEqual(
+		expect(store.set.mock.calls[0]![2].tags).toEqual(
 			expect.arrayContaining([t.value('posts', 'featured', 'true'), t.doc('posts', 1, 'en')]),
 		)
 		expect(reads.map((r) => r.mode)).toEqual(['store-miss', 'store-hit'])
-		// different arguments, different key
+		// Different arguments, different key
 		await cms.find({ collection: 'posts', where: { featured: { equals: false } } })
 		expect(calls).toHaveLength(2)
 	})
 
-	test('store hit inside a cache scope re-attaches the stored tags', async () => {
+	it('store hit inside a cache scope re-attaches the stored tags', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
 		const map = new Map<string, any>()
@@ -202,7 +204,7 @@ describe('createCache', () => {
 		expect(m.tagged).toContain(t.doc('posts', 1, 'en'))
 	})
 
-	test('a failing store never breaks reads', async () => {
+	it('a failing store never breaks reads', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'outside' })
 		const store = {
@@ -219,7 +221,7 @@ describe('createCache', () => {
 		expect(payload.logger.warn).toHaveBeenCalled()
 	})
 
-	test('works without Next.js at all', async () => {
+	it('works without Next.js at all', async () => {
 		const { payload } = fakePayload()
 		const cms = createCache(
 			{ payload },
@@ -228,7 +230,7 @@ describe('createCache', () => {
 		expect((await cms.findGlobal({ slug: 'header' })).nav).toEqual([])
 	})
 
-	test('tags() and tag() helpers', async () => {
+	it('tags() and tag() helpers', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
 		const cms = createCache({ payload }, m.internals)

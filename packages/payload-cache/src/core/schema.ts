@@ -103,7 +103,9 @@ export function blocksOf(field: AnyField, index: Pick<SchemaIndex, 'blocks'>): A
 	for (const ref of refs) {
 		if (typeof ref === 'string') {
 			const b = index.blocks.get(ref)
-			if (b) out.push(b)
+			if (b) {
+				out.push(b)
+			}
 		} else if (ref && typeof ref === 'object') {
 			out.push(ref as AnyField)
 		}
@@ -117,24 +119,32 @@ function childFields(field: AnyField): AnyField[] {
 
 function collectBlocks(fields: AnyField[], into: SchemaIndex['blocks'], seen: Set<AnyField>): void {
 	for (const field of fields) {
-		if (seen.has(field)) continue
+		if (seen.has(field)) {
+			continue
+		}
 		seen.add(field)
 		if (field.type === 'blocks') {
 			for (const block of [...(field.blocks ?? []), ...(field.blockReferences ?? [])]) {
 				if (block && typeof block === 'object' && typeof block.slug === 'string') {
-					if (!into.has(block.slug)) into.set(block.slug, block)
+					if (!into.has(block.slug)) {
+						into.set(block.slug, block)
+					}
 					collectBlocks(childFields(block), into, seen)
 				}
 			}
 		}
 		if (field.type === 'richText') {
 			for (const block of lexicalBlocks(field)) {
-				if (!into.has(block.slug)) into.set(block.slug, block)
+				if (!into.has(block.slug)) {
+					into.set(block.slug, block)
+				}
 				collectBlocks(childFields(block), into, seen)
 			}
 		}
 		const children = childFields(field)
-		if (children.length && field.type !== 'blocks') collectBlocks(children, into, seen)
+		if (children.length > 0 && field.type !== 'blocks') {
+			collectBlocks(children, into, seen)
+		}
 	}
 }
 
@@ -145,15 +155,17 @@ function collectBlocks(fields: AnyField[], into: SchemaIndex['blocks'], seen: Se
  */
 export function lexicalBlocks(
 	field: AnyField,
-): Array<AnyField & { slug: string; fields: AnyField[] }> {
-	const out: Array<AnyField & { slug: string; fields: AnyField[] }> = []
+): (AnyField & { slug: string; fields: AnyField[] })[] {
+	const out: (AnyField & { slug: string; fields: AnyField[] })[] = []
 	try {
 		const editorConfig = field.editor?.editorConfig
 		const featureMap: Map<string, any> | undefined = editorConfig?.resolvedFeatureMap
 		const blocksFeature = featureMap?.get?.('blocks')
 		const props = blocksFeature?.sanitizedServerFeatureProps ?? blocksFeature?.serverFeatureProps
 		for (const list of [props?.blocks, props?.inlineBlocks]) {
-			if (!Array.isArray(list)) continue
+			if (!Array.isArray(list)) {
+				continue
+			}
 			for (const block of list) {
 				if (block && typeof block === 'object' && typeof block.slug === 'string') {
 					out.push({ ...block, fields: block.flattenedFields ?? block.fields ?? [] })
@@ -175,10 +187,15 @@ function indexPaths(
 	dependsOn: DependsOn[] = [],
 ): void {
 	for (const field of fields) {
-		if (PRESENTATIONAL.has(field.type)) continue
+		if (PRESENTATIONAL.has(field.type)) {
+			continue
+		}
 		const deps = field.custom?.cache?.dependsOn
-		if (Array.isArray(deps)) dependsOn.push(...deps)
-		else if (deps) dependsOn.push(deps)
+		if (Array.isArray(deps)) {
+			dependsOn.push(...deps)
+		} else if (deps) {
+			dependsOn.push(deps)
+		}
 
 		// Unnamed containers (rows, collapsibles, unnamed tabs) are already flattened away in
 		// `flattenedFields`, but configs passed as raw `fields` may still contain them.
@@ -206,30 +223,38 @@ function indexPaths(
 
 		let kind: FieldKind
 		switch (field.type) {
-			case 'array':
+			case 'array': {
 				kind = 'array'
 				break
-			case 'blocks':
+			}
+			case 'blocks': {
 				kind = 'blocks'
 				break
+			}
 			case 'group':
-			case 'tab':
+			case 'tab': {
 				kind = 'group'
 				break
-			case 'join':
+			}
+			case 'join': {
 				kind = 'join'
 				break
-			case 'relationship':
+			}
+			case 'relationship': {
 				kind = 'relationship'
 				break
-			case 'upload':
+			}
+			case 'upload': {
 				kind = 'upload'
 				break
-			case 'richText':
+			}
+			case 'richText': {
 				kind = 'richText'
 				break
-			default:
+			}
+			default: {
 				kind = UNSTRUCTURED.has(field.type) ? 'unstructured' : 'scalar'
+			}
 		}
 
 		const indexable =
@@ -279,8 +304,11 @@ function buildEntity(
 	const paths = new Map<string, PathInfo>()
 	const dependsOn: DependsOn[] = []
 	const entityDeps = entity.custom?.cache?.dependsOn
-	if (Array.isArray(entityDeps)) dependsOn.push(...entityDeps)
-	else if (entityDeps) dependsOn.push(entityDeps)
+	if (Array.isArray(entityDeps)) {
+		dependsOn.push(...entityDeps)
+	} else if (entityDeps) {
+		dependsOn.push(entityDeps)
+	}
 
 	if (kind === 'collection') {
 		paths.set('id', {
@@ -325,13 +353,14 @@ function buildLocales(localization: any): LocaleInfo | null {
 	if (!localization || !Array.isArray(localization.locales) || localization.locales.length === 0) {
 		return null
 	}
-	const locales: Array<{ code: string; fallbackLocale?: string | string[] }> =
-		localization.locales.map((l: any) => (typeof l === 'string' ? { code: l } : l))
+	const locales: { code: string; fallbackLocale?: string | string[] }[] = localization.locales.map(
+		(l: any) => (typeof l === 'string' ? { code: l } : l),
+	)
 	const codes = locales.map((l) => l.code)
 	const defaultLocale: string = localization.defaultLocale ?? codes[0]
 	const fallbackEnabled = localization.fallback !== false
 
-	// fallsBackTo[x] = locales x reads from when its own value is empty (direct edges).
+	// FallsBackTo[x] = locales x reads from when its own value is empty (direct edges).
 	const fallsBackTo = new Map<string, string[]>()
 	for (const l of locales) {
 		const explicit = l.fallbackLocale
@@ -348,15 +377,19 @@ function buildLocales(localization: any): LocaleInfo | null {
 		)
 	}
 
-	// dependents[y] = every x whose fallback chain (transitively) reaches y, plus y itself.
+	// Dependents[y] = every x whose fallback chain (transitively) reaches y, plus y itself.
 	const dependents = new Map<string, Set<string>>()
-	for (const code of codes) dependents.set(code, new Set([code]))
+	for (const code of codes) {
+		dependents.set(code, new Set([code]))
+	}
 	for (const start of codes) {
 		const visited = new Set<string>()
 		const stack = [...(fallsBackTo.get(start) ?? [])]
-		while (stack.length) {
+		while (stack.length > 0) {
 			const next = stack.pop()!
-			if (visited.has(next)) continue
+			if (visited.has(next)) {
+				continue
+			}
 			visited.add(next)
 			dependents.get(next)?.add(start)
 			stack.push(...(fallsBackTo.get(next) ?? []))
@@ -375,7 +408,9 @@ const cache = new WeakMap<object, SchemaIndex>()
  */
 export function getSchemaIndex(config: any): SchemaIndex {
 	const hit = cache.get(config)
-	if (hit) return hit
+	if (hit) {
+		return hit
+	}
 
 	const index: SchemaIndex = {
 		blocks: new Map(),
@@ -385,7 +420,9 @@ export function getSchemaIndex(config: any): SchemaIndex {
 	}
 
 	for (const block of config.blocks ?? []) {
-		if (block && typeof block.slug === 'string') index.blocks.set(block.slug, block)
+		if (block && typeof block.slug === 'string') {
+			index.blocks.set(block.slug, block)
+		}
 	}
 	const seen = new Set<AnyField>()
 	for (const entity of [...(config.collections ?? []), ...(config.globals ?? [])]) {
@@ -412,9 +449,9 @@ export function resolvePath(
 	index: SchemaIndex,
 	collection: string,
 	rawPath: string,
-): Array<{ collection: string; info?: PathInfo; path: string }> {
+): { collection: string; info?: PathInfo; path: string }[] {
 	const segments = rawPath.split('.').filter((s) => s !== '' && !/^\d+$/.test(s))
-	const out: Array<{ collection: string; info?: PathInfo; path: string }> = []
+	const out: { collection: string; info?: PathInfo; path: string }[] = []
 
 	let entity = index.collections.get(collection)
 	let current = collection
@@ -425,7 +462,7 @@ export function resolvePath(
 		const info = entity?.paths.get(candidate)
 		if (!entity || !info) {
 			// Unknown segment (json sub-path, polymorphic `.value`/`.relationTo`, locale keys…):
-			// attribute the whole remainder to the longest known prefix.
+			// Attribute the whole remainder to the longest known prefix.
 			out.push({
 				collection: current,
 				info: prefix ? entity?.paths.get(prefix) : undefined,
@@ -452,9 +489,13 @@ export function resolvePath(
 			return dedupe(out)
 		}
 		prefix = candidate
-		if (isLast) out.push({ collection: current, info, path: candidate })
+		if (isLast) {
+			out.push({ collection: current, info, path: candidate })
+		}
 	}
-	if (out.length === 0) out.push({ collection: current, path: rawPath })
+	if (out.length === 0) {
+		out.push({ collection: current, path: rawPath })
+	}
 	return dedupe(out)
 }
 
@@ -462,7 +503,9 @@ function dedupe<T extends { collection: string; path: string }>(list: T[]): T[] 
 	const seen = new Set<string>()
 	return list.filter((x) => {
 		const k = `${x.collection}\u0000${x.path}`
-		if (seen.has(k)) return false
+		if (seen.has(k)) {
+			return false
+		}
 		seen.add(k)
 		return true
 	})

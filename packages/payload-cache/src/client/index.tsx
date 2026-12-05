@@ -46,12 +46,18 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 	useEffect(() => {
 		fetch(`${apiRoute}/payload-cache/status`, { credentials: 'include' })
 			.then(async (res) => {
-				if (res.status === 403) return null
-				if (!res.ok) throw new Error(`status ${res.status}`)
+				if (res.status === 403) {
+					return null
+				}
+				if (!res.ok) {
+					throw new Error(`status ${res.status}`)
+				}
 				return (await res.json()) as Status
 			})
 			.then(setStatus)
-			.catch((e) => setError(String(e)))
+			.catch((error_) => {
+				setError(String(error_))
+			})
 	}, [apiRoute])
 
 	const purge = useCallback(
@@ -67,12 +73,14 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 					method: 'POST',
 				})
 				const json = await res.json()
-				if (!res.ok) throw new Error(json.error ?? `status ${res.status}`)
+				if (!res.ok) {
+					throw new Error(json.error ?? `status ${res.status}`)
+				}
 				setMessage(
 					`Purged ${label} (${json.tags.length} tag${json.tags.length === 1 ? '' : 's'}${hard ? ', immediate' : ''}).`,
 				)
-			} catch (e) {
-				setError(String(e))
+			} catch (error_) {
+				setError(String(error_))
 			} finally {
 				setBusy(false)
 			}
@@ -80,8 +88,12 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 		[apiRoute, hard],
 	)
 
-	if (!status && !error) return null
-	if (!status) return null
+	if (!status && !error) {
+		return null
+	}
+	if (!status) {
+		return null
+	}
 
 	const [kind, slug] = target.split(':') as ['collection' | 'global' | '', string]
 
@@ -95,7 +107,7 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 			<div style={row}>
 				<button
 					disabled={busy}
-					onClick={() => purge({ all: true }, 'everything')}
+					onClick={async () => purge({ all: true }, 'everything')}
 					style={btn}
 					type="button"
 				>
@@ -103,7 +115,9 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 				</button>
 				<select
 					aria-label="Collection or global"
-					onChange={(e) => setTarget(e.target.value)}
+					onChange={(e) => {
+						setTarget(e.target.value)
+					}}
 					style={select}
 					value={target}
 				>
@@ -126,7 +140,9 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 				{kind === 'collection' && (
 					<input
 						aria-label="Document ID (optional)"
-						onChange={(e) => setDocId(e.target.value)}
+						onChange={(e) => {
+							setDocId(e.target.value)
+						}}
 						placeholder="Document ID (optional)"
 						style={select}
 						value={docId}
@@ -134,7 +150,7 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 				)}
 				<button
 					disabled={busy || !kind}
-					onClick={() =>
+					onClick={async () =>
 						kind === 'global'
 							? purge({ global: slug }, `global ${slug}`)
 							: purge(
@@ -148,7 +164,13 @@ export function CachePanel({ apiRoute = '/api' }: { apiRoute?: string }) {
 					Purge
 				</button>
 				<label style={{ ...row, gap: 4 }}>
-					<input checked={hard} onChange={(e) => setHard(e.target.checked)} type="checkbox" />{' '}
+					<input
+						checked={hard}
+						onChange={(e) => {
+							setHard(e.target.checked)
+						}}
+						type="checkbox"
+					/>{' '}
 					Expire immediately
 				</label>
 			</div>

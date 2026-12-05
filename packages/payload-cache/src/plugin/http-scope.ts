@@ -32,9 +32,9 @@ function storage(): AsyncLocalStorage<HttpScope> {
 	return s
 }
 
-export function runHttpScope<T>(fn: (scope: HttpScope) => Promise<T>): Promise<T> {
+export async function runHttpScope<T>(fn: (scope: HttpScope) => Promise<T>): Promise<T> {
 	const scope: HttpScope = { cacheable: true, http: null, reasons: [], tags: new Set() }
-	return storage().run(scope, () => fn(scope))
+	return storage().run(scope, async () => fn(scope))
 }
 
 export function currentHttpScope(): HttpScope | undefined {
@@ -54,7 +54,9 @@ export function recordHttpRead(
 		scope.reasons.push(read.reason ?? 'read of a collection or global without `read.http`')
 		return
 	}
-	for (const t of read.tags) scope.tags.add(t)
+	for (const t of read.tags) {
+		scope.tags.add(t)
+	}
 	const prev = scope.http
 	scope.http = prev
 		? {

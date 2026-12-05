@@ -43,7 +43,7 @@ export type RequestCacheContext = false | { immediate?: boolean; skip?: boolean 
 export class CacheRuntime {
 	readonly tagger: Tagger
 	private readonly states = new WeakMap<object, RequestState>()
-	private dispatcherFor = new WeakMap<object, Dispatcher>()
+	private readonly dispatcherFor = new WeakMap<object, Dispatcher>()
 	private readonly debug: boolean
 
 	constructor(readonly options: PayloadCacheOptions) {
@@ -75,16 +75,26 @@ export class CacheRuntime {
 
 	collectionOptions(slug: string): CollectionCacheOptions | null {
 		const entry = this.options.collections?.[slug]
-		if (entry === false) return null
-		if (entry === true) return {}
-		if (entry && typeof entry === 'object') return entry.enabled === false ? null : entry
+		if (entry === false) {
+			return null
+		}
+		if (entry === true) {
+			return {}
+		}
+		if (entry && typeof entry === 'object') {
+			return entry.enabled === false ? null : entry
+		}
 		return isTrackedByDefault(slug) ? {} : null
 	}
 
 	globalOptions(slug: string): CollectionCacheOptions | null {
 		const entry = this.options.globals?.[slug]
-		if (entry === false) return null
-		if (entry === true || entry === undefined) return {}
+		if (entry === false) {
+			return null
+		}
+		if (entry === true || entry === undefined) {
+			return {}
+		}
 		return entry.enabled === false ? null : entry
 	}
 
@@ -108,34 +118,44 @@ export class CacheRuntime {
 			this.states.set(req, s)
 		}
 		const ctx = req?.context?.payloadCache as RequestCacheContext | undefined
-		if (ctx && typeof ctx === 'object' && ctx.immediate) s.immediate = true
+		if (ctx && typeof ctx === 'object' && ctx.immediate) {
+			s.immediate = true
+		}
 		return s
 	}
 
 	// ---------------------------------------------------------------- hooks
 
 	beforeOperation = ({ args, collection, operation, req }: any) => {
-		if (!req || this.skip(req) || !this.collectionOptions(collection.slug)) return args
+		if (!req || this.skip(req) || !this.collectionOptions(collection.slug)) {
+			return args
+		}
 		const s = this.state(req)
-		// beforeOperation reports 'update'/'delete' for both single and bulk operations; only bulk
-		// ones have a `where` and no `id`. afterOperation reports 'updateByID'/'deleteByID' for single.
+		// BeforeOperation reports 'update'/'delete' for both single and bulk operations; only bulk
+		// Ones have a `where` and no `id`. afterOperation reports 'updateByID'/'deleteByID' for single.
 		if (
 			BULK_OPERATIONS.has(operation) &&
 			(args?.id === undefined || args?.id === null) &&
 			args?.where
-		)
+		) {
 			s.bulkDepth++
+		}
 		const autosave =
 			args?.autosave === true || req.query?.autosave === 'true' || req.query?.autosave === true
-		if (autosave && (operation === 'update' || operation === 'updateByID'))
+		if (autosave && (operation === 'update' || operation === 'updateByID')) {
 			s.autosave.add(collection.slug)
+		}
 		return args
 	}
 
 	collectionBeforeChange = async ({ collection, data, operation, originalDoc, req }: any) => {
-		if (!req || this.skip(req) || !this.collectionOptions(collection.slug)) return data
+		if (!req || this.skip(req) || !this.collectionOptions(collection.slug)) {
+			return data
+		}
 		const s = this.state(req)
-		if (s.autosave.has(collection.slug)) return data
+		if (s.autosave.has(collection.slug)) {
+			return data
+		}
 		if (operation === 'update' && originalDoc?.id !== undefined) {
 			const key = `${collection.slug}:${String(originalDoc.id)}`
 			if (!s.before.has(key)) {
@@ -148,7 +168,9 @@ export class CacheRuntime {
 	}
 
 	collectionBeforeDelete = async ({ collection, id, req }: any) => {
-		if (!req || this.skip(req) || !this.collectionOptions(collection.slug)) return
+		if (!req || this.skip(req) || !this.collectionOptions(collection.slug)) {
+			return
+		}
 		const s = this.state(req)
 		const key = `${collection.slug}:${String(id)}`
 		if (!s.before.has(key)) {
@@ -159,11 +181,17 @@ export class CacheRuntime {
 	}
 
 	collectionAfterChange = async ({ collection, doc, operation, previousDoc, req }: any) => {
-		if (!req || this.skip(req)) return doc
+		if (!req || this.skip(req)) {
+			return doc
+		}
 		const opts = this.collectionOptions(collection.slug)
-		if (!opts) return doc
+		if (!opts) {
+			return doc
+		}
 		const s = this.state(req)
-		if (s.autosave.has(collection.slug)) return doc
+		if (s.autosave.has(collection.slug)) {
+			return doc
+		}
 		const key = `${collection.slug}:${String(doc.id)}`
 		const before =
 			operation === 'create' ? null : await (s.before.get(key) ?? Promise.resolve(undefined))
@@ -181,14 +209,20 @@ export class CacheRuntime {
 			previousDoc,
 			raw: doc,
 		})
-		if (s.bulkDepth === 0) await this.flush(req)
+		if (s.bulkDepth === 0) {
+			await this.flush(req)
+		}
 		return doc
 	}
 
 	collectionAfterDelete = async ({ collection, doc, id, req }: any) => {
-		if (!req || this.skip(req)) return doc
+		if (!req || this.skip(req)) {
+			return doc
+		}
 		const opts = this.collectionOptions(collection.slug)
-		if (!opts) return doc
+		if (!opts) {
+			return doc
+		}
 		const s = this.state(req)
 		const key = `${collection.slug}:${String(id ?? doc?.id)}`
 		const before = await (s.before.get(key) ?? Promise.resolve(undefined))
@@ -205,22 +239,34 @@ export class CacheRuntime {
 			previousDoc: doc,
 			raw: doc,
 		})
-		if (s.bulkDepth === 0) await this.flush(req)
+		if (s.bulkDepth === 0) {
+			await this.flush(req)
+		}
 		return doc
 	}
 
 	afterOperation = async ({ collection, operation, req, result }: any) => {
-		if (!req || this.skip(req) || !this.collectionOptions(collection.slug)) return result
-		if (!WRITE_OPERATIONS.has(operation)) return result
+		if (!req || this.skip(req) || !this.collectionOptions(collection.slug)) {
+			return result
+		}
+		if (!WRITE_OPERATIONS.has(operation)) {
+			return result
+		}
 		const s = this.state(req)
-		if (BULK_OPERATIONS.has(operation) && s.bulkDepth > 0) s.bulkDepth--
+		if (BULK_OPERATIONS.has(operation) && s.bulkDepth > 0) {
+			s.bulkDepth--
+		}
 		s.autosave.delete(collection.slug)
-		if (s.bulkDepth === 0) await this.flush(req)
+		if (s.bulkDepth === 0) {
+			await this.flush(req)
+		}
 		return result
 	}
 
 	globalBeforeChange = async ({ data, global, req }: any) => {
-		if (!req || this.skip(req) || !this.globalOptions(global.slug)) return data
+		if (!req || this.skip(req) || !this.globalOptions(global.slug)) {
+			return data
+		}
 		const s = this.state(req)
 		const key = `global:${global.slug}`
 		if (!s.before.has(key)) {
@@ -232,9 +278,13 @@ export class CacheRuntime {
 	}
 
 	globalAfterChange = async ({ doc, global, previousDoc, req }: any) => {
-		if (!req || this.skip(req)) return doc
+		if (!req || this.skip(req)) {
+			return doc
+		}
 		const opts = this.globalOptions(global.slug)
-		if (!opts) return doc
+		if (!opts) {
+			return doc
+		}
 		const s = this.state(req)
 		const key = `global:${global.slug}`
 		const before = await (s.before.get(key) ?? Promise.resolve(undefined))
@@ -278,7 +328,9 @@ export class CacheRuntime {
 			input.kind === 'collection'
 				? index.collections.get(input.entity)
 				: index.globals.get(input.entity)
-		if (!entity) return
+		if (!entity) {
+			return
+		}
 		const s = this.state(req)
 		const localeTags = this.options.localeTags ?? Boolean(index.locales)
 		const log = this.log(payload)
@@ -306,13 +358,17 @@ export class CacheRuntime {
 		const result = computeWriteTags({ index, localeTags, tagger: this.tagger }, write)
 		if (!result.event) {
 			log.debug(
-				`no public change for ${input.kind} ${input.entity}${input.id !== undefined ? `:${input.id}` : ''}`,
+				`no public change for ${input.kind} ${input.entity}${input.id === undefined ? '' : `:${input.id}`}`,
 			)
 			return
 		}
 		// Collections marked `immediate` never serve stale: every tag goes to the hard profile.
-		for (const t of result.soft) (input.immediate ? s.hard : s.soft).add(t)
-		for (const t of result.hard) s.hard.add(t)
+		for (const t of result.soft) {
+			;(input.immediate ? s.hard : s.soft).add(t)
+		}
+		for (const t of result.hard) {
+			s.hard.add(t)
+		}
 		s.events.push(result.event)
 
 		const extra = input.extra
@@ -321,10 +377,12 @@ export class CacheRuntime {
 				typeof extra === 'function'
 					? extra({ doc: input.raw, previousDoc: input.previousDoc })
 					: extra
-			for (const name of names) (input.immediate ? s.hard : s.soft).add(this.tagger.custom(name))
+			for (const name of names) {
+				;(input.immediate ? s.hard : s.soft).add(this.tagger.custom(name))
+			}
 		}
 		log.debug(
-			`${result.event.kind} ${input.kind} ${input.entity}${input.id !== undefined ? `:${input.id}` : ''}`,
+			`${result.event.kind} ${input.kind} ${input.entity}${input.id === undefined ? '' : `:${input.id}`}`,
 			{
 				hard: [...result.hard],
 				paths: result.event.paths,
@@ -336,8 +394,12 @@ export class CacheRuntime {
 	/** @description Send everything recorded on this request so far. */
 	async flush(req: any): Promise<void> {
 		const s = this.states.get(req)
-		if (!s || (s.soft.size === 0 && s.hard.size === 0)) return
-		for (const t of s.hard) s.soft.delete(t)
+		if (!s || (s.soft.size === 0 && s.hard.size === 0)) {
+			return
+		}
+		for (const t of s.hard) {
+			s.soft.delete(t)
+		}
 		const batch: InvalidationBatch = {
 			events: s.events.splice(0),
 			hard: [...s.hard],
@@ -362,15 +424,20 @@ export class CacheRuntime {
 		hard = false,
 	): Promise<string[]> {
 		let tags: string[]
-		if ('all' in scope) tags = [this.tagger.all()]
-		else if ('tags' in scope) tags = scope.tags
-		else if ('global' in scope) tags = [this.tagger.global(scope.global)]
-		else if (scope.id !== undefined) {
+		if ('all' in scope) {
+			tags = [this.tagger.all()]
+		} else if ('tags' in scope) {
+			tags = scope.tags
+		} else if ('global' in scope) {
+			tags = [this.tagger.global(scope.global)]
+		} else if (scope.id === undefined) {
+			tags = [this.tagger.scope(scope.collection)]
+		} else {
 			const index = getSchemaIndex(payload.config)
 			tags = [this.tagger.doc(scope.collection, scope.id)]
 			for (const l of index.locales?.codes ?? [])
 				tags.push(this.tagger.doc(scope.collection, scope.id, l))
-		} else tags = [this.tagger.scope(scope.collection)]
+		}
 		const batch: InvalidationBatch = {
 			events: [],
 			hard: hard ? tags : [],

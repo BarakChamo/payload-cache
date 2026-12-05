@@ -9,7 +9,9 @@ import { cms } from '@/lib/cms'
  */
 export async function likePost(formData: FormData) {
 	const id = String(formData.get('id') ?? '')
-	if (!id) return
+	if (!id) {
+		return
+	}
 	const payload = await cms.payload()
 	const post = await payload.findByID({
 		collection: 'posts',
@@ -18,7 +20,9 @@ export async function likePost(formData: FormData) {
 		overrideAccess: true,
 		disableErrors: true,
 	})
-	if (!post || post._status !== 'published') return
+	if (!post || post._status !== 'published') {
+		return
+	}
 	await payload.update({
 		collection: 'posts',
 		id,

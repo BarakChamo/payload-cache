@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { InvalidationBatch, TransportContext } from '../../src/core/types.js'
 import { createRevalidateRoute } from '../../src/next/route.js'
@@ -20,7 +20,7 @@ import {
 } from '../../src/transports/webhook.js'
 import { vercelTransport } from '../../src/vercel/index.js'
 
-const revalidated: Array<[string, unknown]> = []
+const revalidated: [string, unknown][] = []
 vi.mock('next/cache.js', () => ({
 	revalidateTag: (tag: string, profile: unknown) => revalidated.push([tag, profile]),
 }))
@@ -39,7 +39,7 @@ const batch = (over: Partial<InvalidationBatch> = {}): InvalidationBatch => ({
 })
 
 /** @description Captures `after()` tasks so tests can run them. */
-const afterTasks: Array<() => Promise<void> | void> = []
+const afterTasks: (() => Promise<void> | void)[] = []
 const fakeAfter = { after: (task: () => Promise<void> | void) => void afterTasks.push(task) }
 
 afterEach(() => {
@@ -50,13 +50,15 @@ afterEach(() => {
 })
 
 describe('nextTransport', () => {
-	test('repeats the invalidation after the race window (inside after())', async () => {
+	it('repeats the invalidation after the race window (inside after())', async () => {
 		// A render that started before the write and is stored after revalidateTag would count as
-		// fresh (Next.js stamps ISR entries when they are stored); the repeat expires it.
+		// Fresh (Next.js stamps ISR entries when they are stored); the repeat expires it.
 		__setNextServerModule(fakeAfter)
-		const calls: Array<[string, unknown]> = []
+		const calls: [string, unknown][] = []
 		__setNextCacheModule({ revalidateTag: (tag, profile) => void calls.push([tag, profile]) })
-		expect(await nextTransport({ raceWindowMs: 5 }).send(batch(), ctx)).toEqual({ ok: true })
+		await expect(nextTransport({ raceWindowMs: 5 }).send(batch(), ctx)).resolves.toEqual({
+			ok: true,
+		})
 		expect(calls).toHaveLength(3)
 		expect(afterTasks).toHaveLength(1)
 		const started = Date.now()
@@ -72,12 +74,12 @@ describe('nextTransport', () => {
 		])
 	})
 
-	test('repeats immediate batches as immediate expiries', async () => {
+	it('repeats immediate batches as immediate expiries', async () => {
 		__setNextServerModule(fakeAfter)
-		const calls: Array<[string, unknown]> = []
+		const calls: [string, unknown][] = []
 		__setNextCacheModule({
 			revalidateTag: (tag, profile) => void calls.push([tag, profile]),
-			updateTag: () => undefined,
+			updateTag: () => {},
 		})
 		await nextTransport({ raceWindowMs: 1 }).send(batch({ immediate: true }), ctx)
 		expect(calls).toEqual([])
@@ -85,9 +87,9 @@ describe('nextTransport', () => {
 		expect(calls.map(([, p]) => p)).toEqual([{ expire: 0 }, { expire: 0 }, { expire: 0 }])
 	})
 
-	test('no repeat when disabled, when the first invalidation failed, or outside a request', async () => {
+	it('no repeat when disabled, when the first invalidation failed, or outside a request', async () => {
 		__setNextServerModule(fakeAfter)
-		__setNextCacheModule({ revalidateTag: () => undefined })
+		__setNextCacheModule({ revalidateTag: () => {} })
 		await nextTransport({ raceWindowMs: 0 }).send(batch(), ctx)
 		expect(afterTasks).toHaveLength(0)
 
@@ -96,22 +98,22 @@ describe('nextTransport', () => {
 				throw new Error('Invariant: static generation store missing in revalidateTag("x")')
 			},
 		})
-		expect(await nextTransport().send(batch(), ctx)).toMatchObject({ ok: false })
+		await expect(nextTransport().send(batch(), ctx)).resolves.toMatchObject({ ok: false })
 		expect(afterTasks).toHaveLength(0)
 
-		__setNextCacheModule({ revalidateTag: () => undefined })
+		__setNextCacheModule({ revalidateTag: () => {} })
 		__setNextServerModule({
 			after: () => {
 				throw new Error('`after` was called outside a request scope')
 			},
 		})
-		expect(await nextTransport().send(batch(), ctx)).toEqual({ ok: true })
+		await expect(nextTransport().send(batch(), ctx)).resolves.toEqual({ ok: true })
 	})
 
-	test('soft tags use the soft profile, hard tags expire immediately', async () => {
-		const calls: Array<[string, unknown]> = []
+	it('soft tags use the soft profile, hard tags expire immediately', async () => {
+		const calls: [string, unknown][] = []
 		__setNextCacheModule({ revalidateTag: (tag, profile) => void calls.push([tag, profile]) })
-		expect(await nextTransport().send(batch(), ctx)).toEqual({ ok: true })
+		await expect(nextTransport().send(batch(), ctx)).resolves.toEqual({ ok: true })
 		expect(calls).toEqual([
 			['pc:d:posts:1', { expire: 0 }],
 			['pc:f:posts:title', 'max'],
@@ -119,13 +121,15 @@ describe('nextTransport', () => {
 		])
 	})
 
-	test('immediate batches use updateTag, falling back to an immediate expiry', async () => {
+	it('immediate batches use updateTag, falling back to an immediate expiry', async () => {
 		const updated: string[] = []
 		const expired: string[] = []
 		__setNextCacheModule({
 			revalidateTag: (tag) => void expired.push(tag),
 			updateTag: (tag) => {
-				if (tag === 'pc:m:posts') throw new Error('not in a server action')
+				if (tag === 'pc:m:posts') {
+					throw new Error('not in a server action')
+				}
 				updated.push(tag)
 			},
 		})
@@ -134,13 +138,13 @@ describe('nextTransport', () => {
 		expect(expired).toEqual(['pc:m:posts'])
 	})
 
-	test('classifies "no request scope" errors so the fallback runs', async () => {
+	it('classifies "no request scope" errors so the fallback runs', async () => {
 		__setNextCacheModule({
 			revalidateTag: (tag) => {
 				throw new Error(`Invariant: static generation store missing in revalidateTag("${tag}")`)
 			},
 		})
-		expect(await nextTransport().send(batch(), ctx)).toMatchObject({
+		await expect(nextTransport().send(batch(), ctx)).resolves.toMatchObject({
 			ok: false,
 			reason: 'no-request-scope',
 		})
@@ -154,9 +158,9 @@ describe('nextTransport', () => {
 		expect(isNoRequestScopeError(new Error('ECONNRESET'))).toBe(false)
 	})
 
-	test('reports unavailable when next/cache cannot load', async () => {
+	it('reports unavailable when next/cache cannot load', async () => {
 		__setNextCacheModule(null)
-		expect(await nextTransport().send(batch(), ctx)).toMatchObject({
+		await expect(nextTransport().send(batch(), ctx)).resolves.toMatchObject({
 			ok: false,
 			reason: 'unavailable',
 		})
@@ -166,22 +170,22 @@ describe('nextTransport', () => {
 describe('webhook', () => {
 	const secret = 's'.repeat(40)
 
-	test('sign and verify, rejecting tampering and stale signatures', async () => {
+	it('sign and verify, rejecting tampering and stale signatures', async () => {
 		const sig = await signWebhook(secret, '{"a":1}')
-		expect(await verifyWebhook(secret, '{"a":1}', sig)).toBe(true)
-		expect(await verifyWebhook(secret, '{"a":2}', sig)).toBe(false)
-		expect(await verifyWebhook('x'.repeat(40), '{"a":1}', sig)).toBe(false)
-		expect(await verifyWebhook(secret, '{"a":1}', null)).toBe(false)
+		await expect(verifyWebhook(secret, '{"a":1}', sig)).resolves.toBe(true)
+		await expect(verifyWebhook(secret, '{"a":2}', sig)).resolves.toBe(false)
+		await expect(verifyWebhook('x'.repeat(40), '{"a":1}', sig)).resolves.toBe(false)
+		await expect(verifyWebhook(secret, '{"a":1}', null)).resolves.toBe(false)
 		const old = await signWebhook(secret, '{"a":1}', Math.floor(Date.now() / 1000) - 3600)
-		expect(await verifyWebhook(secret, '{"a":1}', old)).toBe(false)
+		await expect(verifyWebhook(secret, '{"a":1}', old)).resolves.toBe(false)
 	})
 
-	test('validates options', () => {
+	it('validates options', () => {
 		expect(() => webhookTransport({ secret, url: '' })).toThrow(/url/)
 		expect(() => webhookTransport({ secret: 'short', url: 'https://x' })).toThrow(/32/)
 	})
 
-	test('end to end through createRevalidateRoute', async () => {
+	it('end to end through createRevalidateRoute', async () => {
 		const route = createRevalidateRoute({ secret })
 		const fetchMock = vi.fn(async (_url: string, init: any) =>
 			route(new Request('https://app/api/payload-cache', init)),
@@ -206,7 +210,7 @@ describe('webhook', () => {
 		}
 	})
 
-	test('route repeats the invalidation after the race window', async () => {
+	it('route repeats the invalidation after the race window', async () => {
 		__setNextServerModule(fakeAfter)
 		const route = createRevalidateRoute({ raceWindowMs: 1, secret })
 		const body = JSON.stringify({ events: [], hard: ['pc:d:posts:1'], soft: ['pc:m:posts'], v: 1 })
@@ -227,7 +231,7 @@ describe('webhook', () => {
 		])
 	})
 
-	test('route rejects bad signatures, missing secrets and foreign tags', async () => {
+	it('route rejects bad signatures, missing secrets and foreign tags', async () => {
 		const route = createRevalidateRoute({ secret, tagPrefix: 'pc:' })
 		const body = JSON.stringify({ events: [], hard: [], soft: ['other:tag', 'pc:m:posts'], v: 1 })
 		expect((await route(new Request('https://x', { body, method: 'POST' }))).status).toBe(401)
@@ -238,7 +242,7 @@ describe('webhook', () => {
 				method: 'POST',
 			}),
 		)
-		expect(await ok.json()).toMatchObject({ ok: true, soft: 1 })
+		await expect(ok.json()).resolves.toMatchObject({ ok: true, soft: 1 })
 		expect(
 			(
 				await createRevalidateRoute({ secret: undefined })(
@@ -248,7 +252,7 @@ describe('webhook', () => {
 		).toBe(500)
 	})
 
-	test('retries 5xx then gives up with an error result', async () => {
+	it('retries 5xx then gives up with an error result', async () => {
 		const fetchMock = vi.fn(async () => new Response('boom', { status: 503 }))
 		vi.stubGlobal('fetch', fetchMock)
 		try {
@@ -265,8 +269,8 @@ describe('webhook', () => {
 })
 
 describe('vercelTransport', () => {
-	test('chunks tags by 16, deletes hard tags, invalidates soft ones', async () => {
-		const calls: Array<{ body: any; url: string }> = []
+	it('chunks tags by 16, deletes hard tags, invalidates soft ones', async () => {
+		const calls: { body: any; url: string }[] = []
 		const fetchMock = vi.fn(async (url: string, init: any) => {
 			calls.push({ body: JSON.parse(init.body), url })
 			return new Response('{}', { status: 200 })
@@ -281,7 +285,7 @@ describe('vercelTransport', () => {
 			token: 'tok',
 		})
 		expect(t.afterCommit).toBe(true)
-		expect(await t.send(batch({ soft }), ctx)).toEqual({ ok: true })
+		await expect(t.send(batch({ soft }), ctx)).resolves.toEqual({ ok: true })
 		expect(calls.map((c) => c.url.split('?')[0])).toEqual([
 			'https://api.vercel.com/v1/edge-cache/dangerously-delete-by-tags',
 			'https://api.vercel.com/v1/edge-cache/invalidate-by-tags',
@@ -295,35 +299,35 @@ describe('vercelTransport', () => {
 		expect((fetchMock.mock.calls[0] as any)[1].headers.authorization).toBe('Bearer tok')
 	})
 
-	test('backs off on 429 and fails fast on 4xx', async () => {
+	it('backs off on 429 and fails fast on 4xx', async () => {
 		let n = 0
 		const fetch429 = vi.fn(async () =>
 			n++ === 0
 				? new Response('', { headers: { 'retry-after': '0' }, status: 429 })
 				: new Response('{}'),
 		)
-		expect(
-			await vercelTransport({
+		await expect(
+			vercelTransport({
 				fetch: fetch429 as any,
 				projectId: 'p',
 				raceWindowMs: 0,
 				token: 't',
 			}).send(batch({ hard: [] }), ctx),
-		).toEqual({ ok: true })
+		).resolves.toEqual({ ok: true })
 		expect(fetch429).toHaveBeenCalledTimes(2)
 		const fetch403 = vi.fn(async () => new Response('forbidden', { status: 403 }))
-		expect(
-			await vercelTransport({
+		await expect(
+			vercelTransport({
 				fetch: fetch403 as any,
 				projectId: 'p',
 				raceWindowMs: 0,
 				token: 't',
 			}).send(batch(), ctx),
-		).toMatchObject({ ok: false })
+		).resolves.toMatchObject({ ok: false })
 		expect(fetch403).toHaveBeenCalledTimes(1)
 	})
 
-	test('fails fast when rate limited for longer than maxRetryWaitMs', async () => {
+	it('fails fast when rate limited for longer than maxRetryWaitMs', async () => {
 		const limited = vi.fn(
 			async () =>
 				new Response('{"error":{"code":"rate_limited"}}', {
@@ -333,7 +337,7 @@ describe('vercelTransport', () => {
 		)
 		const started = Date.now()
 		const result = await vercelTransport({
-			fetch: limited as any,
+			fetch: limited,
 			projectId: 'p',
 			raceWindowMs: 0,
 			token: 't',
@@ -344,7 +348,7 @@ describe('vercelTransport', () => {
 		expect(Date.now() - started).toBeLessThan(1000)
 	})
 
-	test('repeats the purge after raceWindowMs, in the background', async () => {
+	it('repeats the purge after raceWindowMs, in the background', async () => {
 		const urls: string[] = []
 		const fetchMock = vi.fn(async (url: string) => {
 			urls.push(url.split('?')[0]!.split('/').pop()!)
@@ -357,7 +361,9 @@ describe('vercelTransport', () => {
 			token: 't',
 		})
 		const started = Date.now()
-		expect(await t.send(batch({ hard: ['pc:h'], soft: ['pc:s'] }), ctx)).toEqual({ ok: true })
+		await expect(t.send(batch({ hard: ['pc:h'], soft: ['pc:s'] }), ctx)).resolves.toEqual({
+			ok: true,
+		})
 		expect(urls).toEqual(['dangerously-delete-by-tags', 'invalidate-by-tags'])
 		await waitForInvalidations()
 		expect(Date.now() - started).toBeGreaterThanOrEqual(45)
@@ -369,31 +375,35 @@ describe('vercelTransport', () => {
 		])
 	})
 
-	test('is unavailable without credentials', async () => {
+	it('is unavailable without credentials', async () => {
 		const t = vercelTransport({ projectId: undefined, token: undefined })
 		const prev = { p: process.env.VERCEL_PROJECT_ID, t: process.env.VERCEL_TOKEN }
 		delete process.env.VERCEL_PROJECT_ID
 		delete process.env.VERCEL_TOKEN
 		try {
-			expect(await vercelTransport().send(batch(), ctx)).toMatchObject({
+			await expect(vercelTransport().send(batch(), ctx)).resolves.toMatchObject({
 				ok: false,
 				reason: 'unavailable',
 			})
-			expect(await t.send(batch(), ctx)).toMatchObject({ ok: false })
+			await expect(t.send(batch(), ctx)).resolves.toMatchObject({ ok: false })
 		} finally {
-			if (prev.p) process.env.VERCEL_PROJECT_ID = prev.p
-			if (prev.t) process.env.VERCEL_TOKEN = prev.t
+			if (prev.p) {
+				process.env.VERCEL_PROJECT_ID = prev.p
+			}
+			if (prev.t) {
+				process.env.VERCEL_TOKEN = prev.t
+			}
 		}
 	})
 })
 
 describe('combineTransports', () => {
-	test('sends to all inline transports and reports the first failure', async () => {
+	it('sends to all inline transports and reports the first failure', async () => {
 		const a = memoryTransport()
 		const b = memoryTransport({ result: { ok: false, reason: 'no-request-scope' } })
 		const combined = combineTransports(a, b)
 		expect(combined.name).toBe('memory+memory')
-		expect(await combined.send(batch(), ctx)).toMatchObject({
+		await expect(combined.send(batch(), ctx)).resolves.toMatchObject({
 			ok: false,
 			reason: 'no-request-scope',
 		})
@@ -401,7 +411,7 @@ describe('combineTransports', () => {
 		expect(b.batches).toHaveLength(1)
 	})
 
-	test('runs after-commit members in the background', async () => {
+	it('runs after-commit members in the background', async () => {
 		const inline = memoryTransport()
 		const remote = { ...memoryTransport(), afterCommit: true }
 		const req: any = { transactionID: 1 }
@@ -416,7 +426,7 @@ describe('combineTransports', () => {
 		expect(remote.batches).toHaveLength(1)
 	})
 
-	test('requires at least one transport', () => {
+	it('requires at least one transport', () => {
 		expect(() => combineTransports()).toThrow()
 	})
 })

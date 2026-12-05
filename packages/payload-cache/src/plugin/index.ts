@@ -33,7 +33,9 @@ export function getRuntime(configOrPayload: any): CacheRuntime | undefined {
 }
 
 async function readJSON(req: any): Promise<any> {
-	if (req.data && typeof req.data === 'object') return req.data
+	if (req.data && typeof req.data === 'object') {
+		return req.data
+	}
 	if (typeof req.json === 'function') {
 		try {
 			return await req.json()
@@ -82,14 +84,16 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
 
 		const config: Config = {
 			...incoming,
-			custom: { ...(incoming.custom ?? {}), [SHARED_OPTIONS_KEY]: shared },
+			custom: { ...incoming.custom, [SHARED_OPTIONS_KEY]: shared },
 		}
-		if (!enabled) return config as PayloadConfig
+		if (!enabled) {
+			return config as PayloadConfig
+		}
 
 		config.collections = (incoming.collections ?? []).map((collection: any) => ({
 			...collection,
 			hooks: {
-				...(collection.hooks ?? {}),
+				...collection.hooks,
 				afterChange: append(collection.hooks?.afterChange, runtime.collectionAfterChange),
 				afterDelete: append(collection.hooks?.afterDelete, runtime.collectionAfterDelete),
 				afterOperation: reads.active
@@ -113,7 +117,7 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
 		config.globals = (incoming.globals ?? []).map((global: any) => ({
 			...global,
 			hooks: {
-				...(global.hooks ?? {}),
+				...global.hooks,
 				afterChange: append(global.hooks?.afterChange, runtime.globalAfterChange),
 				beforeChange: prepend(global.hooks?.beforeChange, runtime.globalBeforeChange),
 				...(reads.active
@@ -126,7 +130,9 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
 		}))
 
 		const canPurge = async (req: any): Promise<boolean> => {
-			if (options.admin?.access) return Boolean(await options.admin.access({ req }))
+			if (options.admin?.access) {
+				return Boolean(await options.admin.access({ req }))
+			}
 			const userSlug = req.payload?.config?.admin?.user
 			return Boolean(req.user && (!userSlug || req.user.collection === userSlug))
 		}
@@ -135,7 +141,9 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
 			...(incoming.endpoints ?? []),
 			{
 				handler: async (req: any) => {
-					if (!(await canPurge(req))) return Response.json({ error: 'Forbidden' }, { status: 403 })
+					if (!(await canPurge(req))) {
+						return Response.json({ error: 'Forbidden' }, { status: 403 })
+					}
 					// Same-origin check against CSRF: browsers always send Origin on cross-site POSTs.
 					const origin = req.headers?.get?.('origin')
 					const host = req.headers?.get?.('host')
@@ -145,11 +153,13 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
 					const body = await readJSON(req)
 					const hard = body?.hard === true
 					let scope: any
-					if (body?.all === true) scope = { all: true }
-					else if (typeof body?.global === 'string') scope = { global: body.global }
-					else if (typeof body?.collection === 'string')
+					if (body?.all === true) {
+						scope = { all: true }
+					} else if (typeof body?.global === 'string') {
+						scope = { global: body.global }
+					} else if (typeof body?.collection === 'string') {
 						scope = { collection: body.collection, id: body.id }
-					else if (Array.isArray(body?.tags)) {
+					} else if (Array.isArray(body?.tags)) {
 						scope = {
 							tags: body.tags.filter(
 								(t: unknown) => typeof t === 'string' && runtime.tagger.owns(t),
@@ -172,7 +182,9 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
 			},
 			{
 				handler: async (req: any) => {
-					if (!(await canPurge(req))) return Response.json({ error: 'Forbidden' }, { status: 403 })
+					if (!(await canPurge(req))) {
+						return Response.json({ error: 'Forbidden' }, { status: 403 })
+					}
 					const index = getSchemaIndex(req.payload.config)
 					const collections = [...index.collections.keys()].filter((s) =>
 						runtime.collectionOptions(s),
@@ -183,7 +195,9 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
 						Object.fromEntries(
 							slugs.flatMap((slug) => {
 								const r = reads.readOptions(kind, slug)
-								if (!r || !(r.tag || r.http || r.localApi)) return []
+								if (!r || !(r.tag || r.http || r.localApi)) {
+									return []
+								}
 								return [
 									[
 										slug,
@@ -272,8 +286,12 @@ export function payloadCache(options: PayloadCacheOptions = {}): PayloadPlugin {
 
 		const previousOnInit = incoming.onInit
 		config.onInit = async (payload: any) => {
-			if (previousOnInit) await previousOnInit(payload)
-			if (reads.localApiActive) reads.patchLocalApi(payload)
+			if (previousOnInit) {
+				await previousOnInit(payload)
+			}
+			if (reads.localApiActive) {
+				reads.patchLocalApi(payload)
+			}
 			preflight(payload, runtime, options)
 		}
 
@@ -300,11 +318,14 @@ function preflight(payload: any, runtime: CacheRuntime, options: PayloadCacheOpt
 			transport: (options.transport ?? { name: 'next' }).name,
 		})
 		for (const slug of Object.keys(options.collections ?? {})) {
-			if (!index.collections.has(slug))
+			if (!index.collections.has(slug)) {
 				log.warn(`option collections.${slug} does not match any collection`)
+			}
 		}
 		for (const slug of Object.keys(options.globals ?? {})) {
-			if (!index.globals.has(slug)) log.warn(`option globals.${slug} does not match any global`)
+			if (!index.globals.has(slug)) {
+				log.warn(`option globals.${slug} does not match any global`)
+			}
 		}
 		const budget = options.read?.tagBudget
 		if (budget !== undefined && budget > MAX_TAG_BUDGET) {

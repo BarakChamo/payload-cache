@@ -8,8 +8,8 @@ import { getPostBySlug, getPublishedSlugs } from '@/lib/queries'
 import { likePost } from './actions'
 
 // ISR: published posts are prerendered at build time; other slugs render on first visit and
-// are cached. Pages re-render when a tag they used is invalidated (or after a day).
-export const revalidate = 86400
+// Are cached. Pages re-render when a tag they used is invalidated (or after a day).
+export const revalidate = 86_400
 
 export async function generateStaticParams() {
 	const slugs = await getPublishedSlugs('posts')
@@ -23,7 +23,9 @@ export async function generateMetadata({ params }: PageProps<'/posts/[slug]'>): 
 
 async function PostView({ slug }: { slug: string }) {
 	const post = await getPostBySlug(slug)
-	if (!post) return null
+	if (!post) {
+		return null
+	}
 	const author = typeof post.author === 'object' ? post.author : null
 	const categories = (post.categories ?? []).filter((c) => typeof c === 'object')
 	return (
@@ -38,7 +40,7 @@ async function PostView({ slug }: { slug: string }) {
 						</Link>
 					</>
 				) : null}
-				{categories.length ? <> in {categories.map((c) => c.title).join(', ')}</> : null}
+				{categories.length > 0 ? <> in {categories.map((c) => c.title).join(', ')}</> : null}
 			</p>
 			{post.content ? <p>{post.content}</p> : null}
 			<form action={likePost}>
@@ -56,6 +58,8 @@ async function PostView({ slug }: { slug: string }) {
 export default async function PostPage({ params }: PageProps<'/posts/[slug]'>) {
 	const { slug } = await params
 	const post = await getPostBySlug(slug)
-	if (!post) notFound()
+	if (!post) {
+		notFound()
+	}
 	return <PostView slug={slug} />
 }

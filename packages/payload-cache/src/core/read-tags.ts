@@ -65,9 +65,13 @@ function scopedLocale(
 	entity: EntityInfo | undefined,
 	localized: boolean,
 ): null | string {
-	if (!ctx.localeTags || !ctx.index.locales || !entity?.localized || !localized) return null
+	if (!ctx.localeTags || !ctx.index.locales || !entity?.localized || !localized) {
+		return null
+	}
 	const locale = ctx.locale
-	if (!locale || locale === 'all' || locale === '*') return null
+	if (!locale || locale === 'all' || locale === '*') {
+		return null
+	}
 	return ctx.index.locales.codes.includes(locale) ? locale : null
 }
 
@@ -85,20 +89,27 @@ export function queryTags(
 	const { index, tagger } = ctx
 	const out = new Set<string>()
 	const entity = index.collections.get(collection)
-	const equality: Array<{ path: string; values: unknown[] }> = []
+	const equality: { path: string; values: unknown[] }[] = []
 	const general: string[] = []
 	let equalityOnly = true
 
 	const collectPaths = (w: unknown) => {
-		if (!isPlainObject(w)) return
+		if (!isPlainObject(w)) {
+			return
+		}
 		for (const [key, val] of Object.entries(w)) {
-			if ((key === 'and' || key === 'or') && Array.isArray(val)) val.forEach(collectPaths)
-			else general.push(key)
+			if ((key === 'and' || key === 'or') && Array.isArray(val)) {
+				val.forEach(collectPaths)
+			} else {
+				general.push(key)
+			}
 		}
 	}
 
 	const visit = (w: unknown) => {
-		if (!isPlainObject(w)) return
+		if (!isPlainObject(w)) {
+			return
+		}
 		for (const [key, val] of Object.entries(w)) {
 			if (key === 'and' && Array.isArray(val)) {
 				val.forEach(visit)
@@ -135,7 +146,9 @@ export function queryTags(
 	}
 
 	visit(where)
-	if (equality.length === 0) equalityOnly = false
+	if (equality.length === 0) {
+		equalityOnly = false
+	}
 
 	const valueCount = equality.reduce((n, c) => n + Math.max(c.values.length, 1), 0)
 	if (equalityOnly && valueCount <= (ctx.maxValueTags ?? 32)) {
@@ -146,14 +159,20 @@ export function queryTags(
 				// `in: []` matches nothing until a document with… nothing appears; membership covers it.
 				out.add(tagger.membership(collection))
 			}
-			for (const v of values) out.add(tagger.value(collection, path, normalizeValue(v), locale))
+			for (const v of values) {
+				out.add(tagger.value(collection, path, normalizeValue(v), locale))
+			}
 		}
 	} else {
 		out.add(tagger.membership(collection))
-		for (const path of general) addPathTags(ctx, collection, path, out)
+		for (const path of general) {
+			addPathTags(ctx, collection, path, out)
+		}
 	}
 
-	if (options.trash) out.add(tagger.membership(collection))
+	if (options.trash) {
+		out.add(tagger.membership(collection))
+	}
 
 	const sorts =
 		sort === undefined
@@ -165,7 +184,9 @@ export function queryTags(
 				: String(sort).split(',')
 	for (const s of sorts) {
 		const path = s.trim().replace(/^[-+]/, '')
-		if (path) addPathTags(ctx, collection, path, out)
+		if (path) {
+			addPathTags(ctx, collection, path, out)
+		}
 	}
 
 	return [...out]
@@ -178,7 +199,9 @@ function addPathTags(ctx: ReadTagContext, collection: string, path: string, out:
 		const locale = scopedLocale(ctx, entity, Boolean(link.info?.localized))
 		out.add(ctx.tagger.field(link.collection, link.path, locale))
 		// Traversing into a related collection: the related documents' visibility matters too.
-		if (i > 0) out.add(ctx.tagger.membership(link.collection))
+		if (i > 0) {
+			out.add(ctx.tagger.membership(link.collection))
+		}
 	})
 }
 
@@ -194,16 +217,26 @@ class ResultWalker {
 	constructor(private readonly ctx: ReadTagContext) {}
 
 	record(collection: string, doc: unknown): void {
-		if (!isPlainObject(doc)) return
+		if (!isPlainObject(doc)) {
+			return
+		}
 		const id = doc.id
-		if (typeof id !== 'string' && typeof id !== 'number') return
+		if (typeof id !== 'string' && typeof id !== 'number') {
+			return
+		}
 		let set = this.documents.get(collection)
-		if (!set) this.documents.set(collection, (set = new Set()))
+		if (!set) {
+			this.documents.set(collection, (set = new Set()))
+		}
 		set.add(String(id))
-		if (this.seen.has(doc)) return
+		if (this.seen.has(doc)) {
+			return
+		}
 		this.seen.add(doc)
 		const entity = this.ctx.index.collections.get(collection)
-		if (!entity) return
+		if (!entity) {
+			return
+		}
 		this.applyDependsOn(entity, doc)
 		this.walkFields(entity.fields, doc, entity, doc.id)
 	}
@@ -213,15 +246,23 @@ class ResultWalker {
 	 * existing.
 	 */
 	reference(collection: string, id: unknown): void {
-		if (typeof id !== 'string' && typeof id !== 'number') return
-		if (!this.ctx.index.collections.has(collection)) return
+		if (typeof id !== 'string' && typeof id !== 'number') {
+			return
+		}
+		if (!this.ctx.index.collections.has(collection)) {
+			return
+		}
 		let set = this.references.get(collection)
-		if (!set) this.references.set(collection, (set = new Set()))
+		if (!set) {
+			this.references.set(collection, (set = new Set()))
+		}
 		set.add(String(id))
 	}
 
 	walkGlobal(entity: EntityInfo, doc: unknown): void {
-		if (!isPlainObject(doc)) return
+		if (!isPlainObject(doc)) {
+			return
+		}
 		this.applyDependsOn(entity, doc)
 		this.walkFields(entity.fields, doc, entity, undefined)
 	}
@@ -229,14 +270,20 @@ class ResultWalker {
 	private applyDependsOn(entity: EntityInfo, doc: Record<string, any>) {
 		for (const dep of entity.dependsOn) {
 			if (typeof dep === 'string') {
-				if (this.ctx.index.collections.has(dep)) this.extraTags.add(this.ctx.tagger.collection(dep))
-				else if (this.ctx.index.globals.has(dep)) this.extraTags.add(this.ctx.tagger.global(dep))
-				else this.extraTags.add(this.ctx.tagger.custom(dep))
+				if (this.ctx.index.collections.has(dep)) {
+					this.extraTags.add(this.ctx.tagger.collection(dep))
+				} else if (this.ctx.index.globals.has(dep)) {
+					this.extraTags.add(this.ctx.tagger.global(dep))
+				} else {
+					this.extraTags.add(this.ctx.tagger.custom(dep))
+				}
 			} else {
 				try {
-					for (const t of dep(doc)) this.extraTags.add(t)
-				} catch (err) {
-					this.notes.push(`dependsOn function threw for ${entity.slug}: ${String(err)}`)
+					for (const t of dep(doc)) {
+						this.extraTags.add(t)
+					}
+				} catch (error) {
+					this.notes.push(`dependsOn function threw for ${entity.slug}: ${String(error)}`)
 				}
 			}
 		}
@@ -249,12 +296,17 @@ class ResultWalker {
 		ownerId: unknown,
 	): void {
 		for (const field of fields) {
-			if (field.type === 'ui') continue
+			if (field.type === 'ui') {
+				continue
+			}
 			if (!field.name) {
 				if (field.type === 'tabs') {
 					for (const tab of field.tabs ?? []) {
-						if (tab.name) this.walkFields([{ ...tab, type: 'group' }], obj, owner, ownerId)
-						else this.walkFields(tab.fields ?? [], obj, owner, ownerId)
+						if (tab.name) {
+							this.walkFields([{ ...tab, type: 'group' }], obj, owner, ownerId)
+						} else {
+							this.walkFields(tab.fields ?? [], obj, owner, ownerId)
+						}
 					}
 				} else {
 					this.walkFields(field.flattenedFields ?? field.fields ?? [], obj, owner, ownerId)
@@ -262,9 +314,13 @@ class ResultWalker {
 				continue
 			}
 			const value = obj[field.name]
-			if (value === undefined || value === null) continue
+			if (value === undefined || value === null) {
+				continue
+			}
 			if (field.localized && isLocaleMap(value, this.ctx.index)) {
-				for (const v of Object.values(value)) this.walkValue(field, v, owner, ownerId)
+				for (const v of Object.values(value)) {
+					this.walkValue(field, v, owner, ownerId)
+				}
 			} else {
 				this.walkValue(field, value, owner, ownerId)
 			}
@@ -272,7 +328,9 @@ class ResultWalker {
 	}
 
 	private walkValue(field: AnyField, value: unknown, owner: EntityInfo, ownerId: unknown): void {
-		if (value === undefined || value === null) return
+		if (value === undefined || value === null) {
+			return
+		}
 		const children: AnyField[] = field.flattenedFields ?? field.fields ?? []
 		switch (field.type) {
 			case 'relationship':
@@ -281,29 +339,38 @@ class ResultWalker {
 				for (const item of items) {
 					if (Array.isArray(field.relationTo)) {
 						if (isPlainObject(item) && typeof item.relationTo === 'string') {
-							if (isPlainObject(item.value)) this.record(item.relationTo, item.value)
-							else this.reference(item.relationTo, item.value)
+							if (isPlainObject(item.value)) {
+								this.record(item.relationTo, item.value)
+							} else {
+								this.reference(item.relationTo, item.value)
+							}
 						}
 					} else if (typeof field.relationTo === 'string') {
-						if (isPlainObject(item)) this.record(field.relationTo, item)
-						else this.reference(field.relationTo, item)
+						if (isPlainObject(item)) {
+							this.record(field.relationTo, item)
+						} else {
+							this.reference(field.relationTo, item)
+						}
 					}
 				}
 				return
 			}
-			case 'join':
+			case 'join': {
 				this.walkJoin(field, value, ownerId)
 				return
+			}
 			case 'group':
-			case 'tab':
+			case 'tab': {
 				if (isPlainObject(value)) this.walkFields(children, value, owner, ownerId)
 				return
-			case 'array':
+			}
+			case 'array': {
 				if (Array.isArray(value))
 					for (const row of value)
 						if (isPlainObject(row)) this.walkFields(children, row, owner, ownerId)
 				return
-			case 'blocks':
+			}
+			case 'blocks': {
 				if (Array.isArray(value)) {
 					for (const row of value) {
 						if (!isPlainObject(row)) continue
@@ -316,11 +383,14 @@ class ResultWalker {
 					}
 				}
 				return
-			case 'richText':
+			}
+			case 'richText': {
 				this.walkLexical(value, owner, ownerId)
 				return
-			default:
+			}
+			default: {
 				return
+			}
 		}
 	}
 
@@ -340,11 +410,14 @@ class ResultWalker {
 				this.extraTags.add(tagger.field(jc, on))
 			}
 			if (field.where) {
-				for (const t of queryTags(this.ctx, jc, field.where, undefined)) this.extraTags.add(t)
+				for (const t of queryTags(this.ctx, jc, field.where, undefined)) {
+					this.extraTags.add(t)
+				}
 			}
 			const sort = field.defaultSort
-			if (typeof sort === 'string')
+			if (typeof sort === 'string') {
 				addPathTags(this.ctx, jc, sort.replace(/^[-+]/, ''), this.extraTags)
+			}
 		}
 		const docs =
 			isPlainObject(value) && Array.isArray(value.docs)
@@ -354,8 +427,11 @@ class ResultWalker {
 					: []
 		for (const item of docs) {
 			if (isPlainObject(item) && typeof item.relationTo === 'string' && 'value' in item) {
-				if (isPlainObject(item.value)) this.record(item.relationTo, item.value)
-				else this.reference(item.relationTo, item.value)
+				if (isPlainObject(item.value)) {
+					this.record(item.relationTo, item.value)
+				} else {
+					this.reference(item.relationTo, item.value)
+				}
 			} else if (isPlainObject(item) && joined.length === 1) {
 				this.record(joined[0]!, item)
 			} else if (joined.length === 1) {
@@ -369,15 +445,24 @@ class ResultWalker {
 	 * `{ relationTo, value }`; block nodes store their fields under `fields` with a `blockType`.
 	 */
 	private walkLexical(node: unknown, owner: EntityInfo, ownerId: unknown, depth = 0): void {
-		if (depth > 200) return
-		if (Array.isArray(node)) {
-			for (const child of node) this.walkLexical(child, owner, ownerId, depth + 1)
+		if (depth > 200) {
 			return
 		}
-		if (!isPlainObject(node)) return
+		if (Array.isArray(node)) {
+			for (const child of node) {
+				this.walkLexical(child, owner, ownerId, depth + 1)
+			}
+			return
+		}
+		if (!isPlainObject(node)) {
+			return
+		}
 		if (typeof node.relationTo === 'string' && this.ctx.index.collections.has(node.relationTo)) {
-			if (isPlainObject(node.value)) this.record(node.relationTo, node.value)
-			else this.reference(node.relationTo, node.value)
+			if (isPlainObject(node.value)) {
+				this.record(node.relationTo, node.value)
+			} else {
+				this.reference(node.relationTo, node.value)
+			}
 		}
 		if ((node.type === 'block' || node.type === 'inlineBlock') && isPlainObject(node.fields)) {
 			const block = this.ctx.index.blocks.get(String(node.fields.blockType))
@@ -392,9 +477,12 @@ class ResultWalker {
 			return
 		}
 		for (const [key, child] of Object.entries(node)) {
-			if (key === 'value' && typeof node.relationTo === 'string') continue
-			if (typeof child === 'object' && child !== null)
+			if (key === 'value' && typeof node.relationTo === 'string') {
+				continue
+			}
+			if (typeof child === 'object' && child !== null) {
 				this.walkLexical(child, owner, ownerId, depth + 1)
+			}
 		}
 	}
 
@@ -403,19 +491,30 @@ class ResultWalker {
 	 * shape is used.
 	 */
 	private walkUnknown(node: unknown, depth = 0): void {
-		if (depth > 100) return
-		if (Array.isArray(node)) {
-			for (const child of node) this.walkUnknown(child, depth + 1)
+		if (depth > 100) {
 			return
 		}
-		if (!isPlainObject(node)) return
+		if (Array.isArray(node)) {
+			for (const child of node) {
+				this.walkUnknown(child, depth + 1)
+			}
+			return
+		}
+		if (!isPlainObject(node)) {
+			return
+		}
 		if (typeof node.relationTo === 'string' && this.ctx.index.collections.has(node.relationTo)) {
-			if (isPlainObject(node.value)) this.record(node.relationTo, node.value)
-			else this.reference(node.relationTo, node.value)
+			if (isPlainObject(node.value)) {
+				this.record(node.relationTo, node.value)
+			} else {
+				this.reference(node.relationTo, node.value)
+			}
 			return
 		}
 		for (const child of Object.values(node)) {
-			if (typeof child === 'object' && child !== null) this.walkUnknown(child, depth + 1)
+			if (typeof child === 'object' && child !== null) {
+				this.walkUnknown(child, depth + 1)
+			}
 		}
 	}
 }
@@ -438,8 +537,9 @@ export function computeReadTags(
 		case 'count': {
 			for (const t of queryTags(ctx, op.collection, op.where, op.kind === 'find' ? op.sort : [], {
 				trash: op.trash,
-			}))
+			})) {
 				tags.add(t)
+			}
 			if (op.kind === 'find') {
 				const docs =
 					isPlainObject(result) && Array.isArray(result.docs)
@@ -447,20 +547,26 @@ export function computeReadTags(
 						: Array.isArray(result)
 							? result
 							: []
-				for (const doc of docs) walker.record(op.collection, doc)
+				for (const doc of docs) {
+					walker.record(op.collection, doc)
+				}
 			}
 			break
 		}
 		case 'findByID': {
 			const entity = index.collections.get(op.collection)
 			tags.add(tagger.doc(op.collection, op.id, scopedLocale(ctx, entity, true)))
-			if (result) walker.record(op.collection, result)
+			if (result) {
+				walker.record(op.collection, result)
+			}
 			break
 		}
 		case 'findGlobal': {
 			const entity = index.globals.get(op.slug)
 			tags.add(tagger.global(op.slug, scopedLocale(ctx, entity, true)))
-			if (entity && result) walker.walkGlobal(entity, result)
+			if (entity && result) {
+				walker.walkGlobal(entity, result)
+			}
 			break
 		}
 	}
@@ -472,7 +578,9 @@ export function computeReadTags(
 	let count = groups.reduce((n, [, ids]) => n + ids.size, 0)
 	const collapsed: string[] = []
 	for (const [collection, ids] of groups) {
-		if (count <= budget) break
+		if (count <= budget) {
+			break
+		}
 		collapsed.push(collection)
 		count -= ids.size
 	}
@@ -482,7 +590,9 @@ export function computeReadTags(
 			continue
 		}
 		const locale = scopedLocale(ctx, index.collections.get(collection), true)
-		for (const id of ids) tags.add(tagger.doc(collection, id, locale))
+		for (const id of ids) {
+			tags.add(tagger.doc(collection, id, locale))
+		}
 	}
 	// Bare references, within the remaining budget; collapse per collection beyond it.
 	const remaining = Math.max(0, budget - Math.min(count, budget))
@@ -497,9 +607,13 @@ export function computeReadTags(
 			refCount -= ids.length
 			continue
 		}
-		for (const id of ids) tags.add(tagger.existence(collection, id))
+		for (const id of ids) {
+			tags.add(tagger.existence(collection, id))
+		}
 	}
-	for (const t of walker.extraTags) tags.add(t)
+	for (const t of walker.extraTags) {
+		tags.add(t)
+	}
 	for (const c of new Set([
 		...walker.documents.keys(),
 		...(op.kind === 'findGlobal' ? [] : [op.collection]),
@@ -518,7 +632,9 @@ export function computeReadTags(
 			coarse.add(tagger.collection(c))
 			coarse.add(tagger.scope(c))
 		}
-		if (op.kind === 'findGlobal') coarse.add(tagger.global(op.slug))
+		if (op.kind === 'findGlobal') {
+			coarse.add(tagger.global(op.slug))
+		}
 		walker.notes.push(
 			`read produced ${list.length} tags; collapsed to ${coarse.size} collection tags`,
 		)
@@ -539,7 +655,7 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
 	let roots: string[] = []
 	switch (op.kind) {
 		case 'find':
-		case 'count':
+		case 'count': {
 			for (const t of queryTags(ctx, op.collection, op.where, op.kind === 'find' ? op.sort : [], {
 				trash: op.trash,
 			}))
@@ -548,7 +664,8 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
 			tags.add(tagger.scope(op.collection))
 			roots = [op.collection]
 			break
-		case 'findByID':
+		}
+		case 'findByID': {
 			tags.add(
 				tagger.doc(
 					op.collection,
@@ -559,9 +676,11 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
 			tags.add(tagger.scope(op.collection))
 			roots = [op.collection]
 			break
-		case 'findGlobal':
+		}
+		case 'findGlobal': {
 			tags.add(tagger.global(op.slug, scopedLocale(ctx, index.globals.get(op.slug), true)))
 			break
+		}
 	}
 	const start: EntityInfo[] =
 		op.kind === 'findGlobal'
@@ -570,14 +689,18 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
 
 	let frontier = start
 	const visited = new Set<string>(roots)
-	for (let level = 0; level < depth && frontier.length; level++) {
+	for (let level = 0; level < depth && frontier.length > 0; level++) {
 		const next: EntityInfo[] = []
 		for (const entity of frontier) {
 			for (const dep of entity.dependsOn) {
 				if (typeof dep === 'string') {
-					if (index.collections.has(dep)) tags.add(tagger.collection(dep))
-					else if (index.globals.has(dep)) tags.add(tagger.global(dep))
-					else tags.add(tagger.custom(dep))
+					if (index.collections.has(dep)) {
+						tags.add(tagger.collection(dep))
+					} else if (index.globals.has(dep)) {
+						tags.add(tagger.global(dep))
+					} else {
+						tags.add(tagger.custom(dep))
+					}
 				}
 			}
 			for (const info of entity.paths.values()) {
@@ -591,7 +714,9 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
 					targets.push(...joinTargets(entity, info.path))
 				}
 				for (const t of targets) {
-					if (!index.collections.has(t)) continue
+					if (!index.collections.has(t)) {
+						continue
+					}
 					tags.add(tagger.collection(t))
 					tags.add(tagger.scope(t))
 					if (!visited.has(t)) {
@@ -604,27 +729,37 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
 		frontier = next
 	}
 	// Join fields return the joined documents' IDs even where population stops (depth 0, or the
-	// last level), so the entities on the unexpanded frontier depend on their joins' membership.
+	// Last level), so the entities on the unexpanded frontier depend on their joins' membership.
 	for (const entity of frontier) {
 		for (const info of entity.paths.values()) {
-			if (info.kind !== 'join') continue
+			if (info.kind !== 'join') {
+				continue
+			}
 			for (const t of joinTargets(entity, info.path)) {
-				if (index.collections.has(t)) tags.add(tagger.collection(t))
+				if (index.collections.has(t)) {
+					tags.add(tagger.collection(t))
+				}
 			}
 		}
 	}
 	// Relationships can still point at a document that is gone from public view (trashed); its
-	// permanent deletion only sends existence tags, so every collection the read covers needs one.
+	// Permanent deletion only sends existence tags, so every collection the read covers needs one.
 	const covered = [...index.collections.keys()].filter(
 		(c) => tags.has(tagger.collection(c)) || tags.has(tagger.scope(c)),
 	)
-	for (const slug of covered) tags.add(tagger.existence(slug))
-	if (tags.size <= MAX_TAGS_PER_READ) return [...tags]
+	for (const slug of covered) {
+		tags.add(tagger.existence(slug))
+	}
+	if (tags.size <= MAX_TAGS_PER_READ) {
+		return [...tags]
+	}
 	// Too many: drop the query refinements (value, field, membership tags) in favour of
-	// collection tags, which every visible change to that collection invalidates.
+	// Collection tags, which every visible change to that collection invalidates.
 	const coarse = new Set<string>([tagger.all()])
-	if (op.kind !== 'findGlobal') coarse.add(tagger.collection(op.collection))
-	for (const t of tags)
+	if (op.kind !== 'findGlobal') {
+		coarse.add(tagger.collection(op.collection))
+	}
+	for (const t of tags) {
 		if (
 			t.startsWith(`${tagger.base}:d:`) ||
 			t.startsWith(`${tagger.base}:g:`) ||
@@ -632,6 +767,7 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
 			t.startsWith(`${tagger.base}:h:`)
 		)
 			coarse.add(t)
+	}
 	for (const slug of new Set([...covered, ...(op.kind === 'findGlobal' ? [] : [op.collection])])) {
 		coarse.add(tagger.collection(slug))
 		coarse.add(tagger.scope(slug))
@@ -650,11 +786,14 @@ function findField(fields: AnyField[], path: string): AnyField | undefined {
 	for (const f of fields) {
 		if (!f.name) {
 			const inner = findField(f.flattenedFields ?? f.fields ?? [], path)
-			if (inner) return inner
+			if (inner) {
+				return inner
+			}
 			continue
 		}
-		if (f.name === head)
+		if (f.name === head) {
 			return rest.length ? findField(f.flattenedFields ?? f.fields ?? [], rest.join('.')) : f
+		}
 	}
 	return undefined
 }
@@ -678,7 +817,9 @@ export function coarseTags(
 		}
 	}
 	for (const t of tags) {
-		if (t.startsWith(`${tagger.base}:g:`) || t.startsWith(`${tagger.base}:x:`)) out.add(t)
+		if (t.startsWith(`${tagger.base}:g:`) || t.startsWith(`${tagger.base}:x:`)) {
+			out.add(t)
+		}
 	}
 	return [...out]
 }

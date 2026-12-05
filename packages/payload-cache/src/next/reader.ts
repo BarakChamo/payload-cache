@@ -135,7 +135,7 @@ export interface ReadInfo {
 	notes: string[]
 }
 
-type NextCacheModule = {
+interface NextCacheModule {
 	cacheTag?: (...tags: string[]) => void
 	unstable_cache?: <T extends (...args: any[]) => Promise<any>>(
 		fn: T,
@@ -143,7 +143,9 @@ type NextCacheModule = {
 		options?: { revalidate?: false | number; tags?: string[] },
 	) => T
 }
-type NextHeadersModule = { draftMode?: () => Promise<{ isEnabled: boolean }> }
+interface NextHeadersModule {
+	draftMode?: () => Promise<{ isEnabled: boolean }>
+}
 
 export interface ReaderInternals {
 	/** @description Override module loading (tests). */
@@ -154,7 +156,7 @@ export interface ReaderInternals {
 
 async function defaultLoadNextCache(): Promise<NextCacheModule | null> {
 	try {
-		return (await import('next/cache.js')) as NextCacheModule
+		return await import('next/cache.js')
 	} catch {
 		return null
 	}
@@ -162,7 +164,7 @@ async function defaultLoadNextCache(): Promise<NextCacheModule | null> {
 
 async function defaultLoadNextHeaders(): Promise<NextHeadersModule | null> {
 	try {
-		return (await import('next/headers.js')) as NextHeadersModule
+		return await import('next/headers.js')
 	} catch {
 		return null
 	}
@@ -228,11 +230,12 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 	const loadNextHeaders = internals.loadNextHeaders ?? defaultLoadNextHeaders
 
 	let payloadPromise: Promise<any> | undefined
-	const getPayloadInstance = (): Promise<any> => {
+	const getPayloadInstance = async (): Promise<any> => {
 		if (!payloadPromise) {
 			payloadPromise = (async () => {
-				if (options.payload)
+				if (options.payload) {
 					return typeof options.payload === 'function' ? options.payload() : options.payload
+				}
 				const { getPayload } = await import('payload')
 				return getPayload({ config: await options.config! })
 			})()
@@ -255,7 +258,9 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 	}
 
 	const probe = (mod: NextCacheModule | null, tag: string): ScopeState => {
-		if (!mod?.cacheTag) return mod ? 'disabled' : 'unavailable'
+		if (!mod?.cacheTag) {
+			return mod ? 'disabled' : 'unavailable'
+		}
 		try {
 			mod.cacheTag(tag)
 			return 'scope'
@@ -266,9 +271,13 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 	}
 
 	const isDraft = async (): Promise<boolean> => {
-		if (options.draftMode === false) return false
+		if (options.draftMode === false) {
+			return false
+		}
 		const mod = await loadNextHeaders()
-		if (!mod?.draftMode) return false
+		if (!mod?.draftMode) {
+			return false
+		}
 		try {
 			return (await mod.draftMode()).isEnabled
 		} catch {
@@ -312,8 +321,9 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 
 		const store = shared.enabled ? options.store : undefined
 		const readThroughStore = async (): Promise<{ result: T; tags: ReadTagResult | null }> => {
-			if (!store)
+			if (!store) {
 				return { result: await exec(payload, { draft: false, overrideAccess }), tags: null }
+			}
 			const key = `${tagger.base}:r:${await hashKey(describe(op), args, overrideAccess)}`
 			let hit: unknown
 			try {
@@ -321,7 +331,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 			} catch (error) {
 				log.warn(`store ${store.name} get failed, reading through: ${String(error)}`)
 			}
-			if (hit !== undefined && hit !== null && typeof hit === 'object' && 'v' in (hit as object)) {
+			if (hit !== undefined && hit !== null && typeof hit === 'object' && 'v' in hit) {
 				const entry = hit as { t: string[]; v: T }
 				report('store-hit', { notes: [], tags: entry.t })
 				return {
@@ -348,7 +358,9 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 			const { result, tags: stored } = await readThroughStore()
 			const tags = stored ?? computeReadTags(ctx, op, forTags(result))
 			nextCache!.cacheTag!(...tags.tags)
-			if (!stored) report('scope', tags)
+			if (!stored) {
+				report('scope', tags)
+			}
 			return result
 		}
 
@@ -380,7 +392,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 			const tags = preReadTags(ctx, op, args.depth ?? config.defaultDepth ?? 2)
 			const key = [tagger.base, describe(op), stableStringify({ args, overrideAccess })]
 			const cached = nextCache.unstable_cache(
-				() => exec(payload, { draft: false, overrideAccess }),
+				async () => exec(payload, { draft: false, overrideAccess }),
 				key,
 				{
 					revalidate: options.revalidate ?? false,
@@ -406,13 +418,15 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 
 	const pick = (args: Record<string, any>, keys: string[]) => {
 		const out: Record<string, any> = {}
-		for (const k of keys) if (args[k] !== undefined) out[k] = args[k]
+		for (const k of keys) {
+			if (args[k] !== undefined) out[k] = args[k]
+		}
 		return out
 	}
 	const COMMON = ['depth', 'locale', 'fallbackLocale', 'select', 'populate']
 
 	return {
-		count: (args) =>
+		count: async (args) =>
 			run(
 				{ collection: args.collection, kind: 'count', trash: args.trash, where: args.where },
 				args,
@@ -425,7 +439,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 					}),
 			),
 
-		find: (args) =>
+		find: async (args) =>
 			run(
 				{
 					collection: args.collection,
@@ -454,7 +468,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 					}),
 			),
 
-		findByID: (args) =>
+		findByID: async (args) =>
 			run(
 				{ collection: args.collection, id: args.id, kind: 'findByID' },
 				args,
@@ -470,7 +484,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 				},
 			),
 
-		findGlobal: (args) =>
+		findGlobal: async (args) =>
 			run({ kind: 'findGlobal', slug: args.slug }, args, (payload, extra) =>
 				payload.findGlobal({
 					...pick(args as any, ['slug', ...COMMON]),
@@ -480,7 +494,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 				}),
 			),
 
-		findOne: (args) =>
+		findOne: async (args) =>
 			run(
 				{
 					collection: args.collection,
@@ -519,7 +533,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 			const payload = await getPayloadInstance()
 			return taggerFor(payload.config)
 		},
-	} as Cache
+	}
 }
 
 /**
@@ -534,11 +548,14 @@ async function hashKey(name: string, args: unknown, overrideAccess: boolean): Pr
 
 function describe(op: ReadOperation): string {
 	switch (op.kind) {
-		case 'findGlobal':
+		case 'findGlobal': {
 			return `findGlobal(${op.slug})`
-		case 'findByID':
+		}
+		case 'findByID': {
 			return `findByID(${op.collection}, ${String(op.id)})`
-		default:
+		}
+		default: {
 			return `${op.kind}(${op.collection})`
+		}
 	}
 }
