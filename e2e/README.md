@@ -25,7 +25,7 @@ tarball), `--only scenarios|q5`.
 ## What a run does
 
 1. `npm run pack:local` in `packages/payload-cache` and installs the tarball into a copy of the
-   example under `e2e/.work/<example>-p<version>/` (checked byte for byte against the tarball;
+   example under `$TMPDIR/payload-cache-e2e/<example>-p<version>/` (`E2E_APPS_DIR` overrides it) (checked byte for byte against the tarball;
    never a symlink). For Payload 4 it pins `payload` and `@payloadcms/*` to 4.0.0-beta.12.
 2. Deletes the work copy's `.next` (cached data from an earlier run would describe the previous
    database), creates a fresh database, `payload run src/seed.ts`, `next build`, `next start` on a

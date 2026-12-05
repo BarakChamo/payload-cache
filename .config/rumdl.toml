@@ -1,0 +1,20 @@
+# Markdown lint policy, the same as the boilerplate's shared policy.
+line-length = 100
+cache-dir = ".cache/rumdl"
+exclude = [
+  ".agents",
+  ".claude",
+  ".openhands",
+  ".trail",
+  "graft",
+  "e2e/.work",
+  "compat/payload4/src",
+  "compat/payload4/test",
+  "packages/payload-cache/README.md",
+  "packages/payload-cache/CHANGELOG.md",
+  "**/node_modules",
+]
+
+[MD013]
+code-blocks = false
+tables = false

@@ -9,7 +9,8 @@
     "seed": "payload run src/seed.ts",
     "generate:types": "payload generate:types",
     "generate:importmap": "payload generate:importmap",
-    "payload": "payload"
+    "payload": "payload",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@payloadcms/db-mongodb": "3.94.2",
@@ -20,7 +21,7 @@
     "graphql": "^16.8.1",
     "next": "16.5.0",
     "payload": "3.94.2",
-    "payload-cache": "file:../../.packs/payload-cache-0.2.0.tgz",
+    "payload-cache": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sharp": "^0.34.2"

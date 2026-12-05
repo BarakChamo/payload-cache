@@ -2,18 +2,55 @@
   "name": "payload-cache-repo",
   "private": true,
   "description": "Repository root for payload-cache. The published package lives in packages/payload-cache.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "examples/*",
+    "e2e"
+  ],
   "scripts": {
-    "build": "cd packages/payload-cache && npm run build",
-    "typecheck": "cd packages/payload-cache && npm run typecheck",
-    "test": "cd packages/payload-cache && npm run test:unit",
-    "test:unit": "cd packages/payload-cache && npm run test:unit",
-    "test:integration": "cd packages/payload-cache && npm run test:integration",
-    "test:e2e": "node e2e/run.ts",
-    "pack:local": "cd packages/payload-cache && npm run pack:local",
+    "setup": "bun install --frozen-lockfile && bun run setup:hooks",
+    "setup:hooks": "git config core.hooksPath .config/githooks",
+    "check": "oxfmt . && oxlint --fix . && rumdl check --fix . && bun run check:knip && bun run check:types && bun run check:tests:unit",
+    "check:format": "oxfmt --check .",
+    "check:lint": "oxlint .",
+    "check:docs": "rumdl check .",
+    "check:knip": "knip -c .config/knip.jsonc",
+    "check:types": "bun run --cwd packages/payload-cache typecheck && tsc -p e2e/tsconfig.json",
+    "check:types:compat": "tsc -p compat/payload4/tsconfig.json",
+    "check:tests": "bun run check:tests:unit && bun run check:tests:integration",
+    "check:tests:unit": "bun run --cwd packages/payload-cache test:unit",
+    "check:tests:integration": "bun run --cwd packages/payload-cache test:integration",
+    "check:tests:e2e": "node e2e/run.ts",
+    "check:dependencies": "bun audit --prod --audit-level=high",
+    "build": "bun run --cwd packages/payload-cache build",
+    "pack:local": "bun run --cwd packages/payload-cache pack:local",
     "release": "cd packages/payload-cache && npm publish --access public",
     "release:dry": "cd packages/payload-cache && npm publish --access public --dry-run"
   },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "knip": "6.45.1",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2007",
+    "rumdl": "0.3.4",
+    "typescript": "7.0.2"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "bun",
+      "version": "1.4.5",
+      "onFail": "warn"
+    },
+    "runtime": {
+      "name": "node",
+      "version": ">=22.18.0",
+      "onFail": "error"
+    }
+  },
   "engines": {
-    "node": ">=20.9"
+    "bun": ">=1.4.5",
+    "node": ">=22.18.0"
   }
 }

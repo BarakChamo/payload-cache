@@ -1,0 +1,11 @@
+{
+  "name": "payload-cache-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end runner. Its dependencies exist so tsc can typecheck the fixtures it copies into the examples.",
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "payload": "3.94.2",
+    "payload-cache": "workspace:*"
+  }
+}

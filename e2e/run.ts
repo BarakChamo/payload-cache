@@ -10,14 +10,15 @@
  *          --q5-control <iterations> (default 10; burst with the repeat invalidation off, 0 skips)
  *          --no-pack (reuse .packs/payload-cache-*.tgz)  --only <scenarios|q5>
  *
- * Each run copies the example to e2e/.work/<example>-p<version>/, installs the packed library
- * tarball (exactly what users install), seeds a fresh database, builds, starts on a free port and
- * checks the pages over HTTP. Postgres runs use the `pc-postgres` container
+ * Each run copies the example to $TMPDIR/payload-cache-e2e/<example>-p<version>/ (override with
+ * E2E_APPS_DIR), installs the packed library tarball (exactly what users install), seeds a fresh
+ * database, builds, starts on a free port and checks the pages over HTTP. Postgres runs use the `pc-postgres` container
  * (postgres://postgres:postgres@localhost:54329); MongoDB runs use the `pc-mongo` container, a
  * single-node replica set (mongodb://localhost:27029, replica set rs0). Results:
  * e2e/.work/results/*.json
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -29,6 +30,9 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
 const workRoot = path.join(here, '.work')
 const resultsDir = path.join(workRoot, 'results')
+// The example copies live outside the repository, so the workspace's lockfile and node_modules
+// can't leak into their install or into Next.js's choice of project root.
+const appsRoot = process.env.E2E_APPS_DIR ?? path.join(os.tmpdir(), 'payload-cache-e2e')
 
 const PAYLOAD_VERSIONS: Record<string, string> = { '3': '3.94.2', '4': '4.0.0-beta.12' }
 const PG_BASE = process.env.E2E_POSTGRES_URL ?? 'postgres://postgres:postgres@localhost:54329'
@@ -87,7 +91,7 @@ function tarball(): string {
 
 /** Copy the example into a work dir, pin the Payload version and the library tarball, install. */
 function prepare(combo: Combo, tgz: string): string {
-  const dir = path.join(workRoot, `${combo.example}-p${combo.payload}`)
+  const dir = path.join(appsRoot, `${combo.example}-p${combo.payload}`)
   const src = path.join(root, 'examples', combo.example)
   fs.mkdirSync(dir, { recursive: true })
   run('rsync', ['-a', '--delete', '--exclude', 'node_modules', '--exclude', '.next', '--exclude', '*.db', '--exclude', 'package-lock.json', '--exclude', 'next-env.d.ts', '--exclude', '.env', `${src}/`, `${dir}/`], { cwd: root })
@@ -135,7 +139,7 @@ function prepare(combo: Combo, tgz: string): string {
   // Make sure the installed copy is exactly the tarball we just packed, and not a symlink.
   const installed = path.join(dir, 'node_modules/payload-cache')
   if (fs.lstatSync(installed).isSymbolicLink()) throw new Error('node_modules/payload-cache is a symlink')
-  const unpacked = fs.mkdtempSync(path.join(workRoot, 'tgz-'))
+  const unpacked = fs.mkdtempSync(path.join(appsRoot, 'tgz-'))
   try {
     run('tar', ['-xzf', tgz, '-C', unpacked], { cwd: root })
     run('diff', ['-r', path.join(unpacked, 'package/dist'), path.join(installed, 'dist')], { cwd: root })

@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "semi": false,
+  "tabWidth": 2,
+  "useTabs": true,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "jsdoc": {
+    "descriptionTag": true,
+    "bracketSpacing": true,
+    "descriptionWithDot": true,
+    "lineWrappingStyle": "balance"
+  },
+  "sortPackageJson": true,
+  "sortImports": true,
+  "ignorePatterns": [
+    ".agents/**",
+    ".claude/**",
+    ".openhands/**",
+    ".trail/**",
+    "graft/**",
+    "e2e/.work/**",
+    "compat/payload4/src",
+    "compat/payload4/test",
+    "**/dist/**",
+    "**/.next/**",
+    "**/package-lock.json",
+    "**/payload-types.ts",
+    "**/importMap.js",
+    "examples/*/src/app/(payload)/**"
+  ]
+}
