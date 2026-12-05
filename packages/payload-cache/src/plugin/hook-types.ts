@@ -1,6 +1,6 @@
 import type { PayloadRequest } from 'payload'
 
-import type { Sort, Where } from '../core/read-tags.js'
+import type { Sort, Where } from '../core/query-tags.js'
 
 /**
  * @description Structural views of what Payload hands the plugin's hooks. Payload 3 and 4 type their

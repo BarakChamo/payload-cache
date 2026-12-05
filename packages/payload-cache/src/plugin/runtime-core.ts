@@ -1,4 +1,4 @@
-import type { Payload, PayloadRequest } from 'payload'
+import type { JsonObject, Payload, PayloadRequest } from 'payload'
 
 import { envFlag } from '../core/env.js'
 import { createLogger } from '../core/logger.js'
@@ -14,6 +14,11 @@ import { nextTransport } from '../transports/next.js'
 import { Dispatcher } from './dispatcher.js'
 import type { RequestFields } from './hook-types.js'
 import { isRecord } from './hook-types.js'
+
+/** @description A document as `extraTags` receives it, or undefined when there is none. */
+function jsonObject(value: unknown): JsonObject | undefined {
+	return isRecord(value) ? value : undefined
+}
 
 /**
  * @description A stored document as the snapshots read it: null when absent, undefined when
@@ -278,7 +283,7 @@ export class RuntimeCore {
 		if (extra) {
 			const names =
 				typeof extra === 'function'
-					? extra({ doc: input.raw, previousDoc: input.previousDoc })
+					? extra({ doc: jsonObject(input.raw), previousDoc: jsonObject(input.previousDoc) })
 					: extra
 			for (const tagName of names) {
 				lenient.add(this.tagger.custom(tagName))

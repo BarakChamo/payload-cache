@@ -12,12 +12,6 @@ import type { CacheRuntime } from './runtime.js'
 
 type PurgeScope = Parameters<CacheRuntime['purge']>[2]
 
-/** @description What the access check reads from a request. */
-interface AccessRequest {
-	payload?: { config?: { admin?: { user?: string } } }
-	user?: null | { collection?: unknown }
-}
-
 /** @description Payload's request, as the endpoint handlers receive it. */
 type EndpointRequest = PayloadRequest
 
@@ -39,12 +33,12 @@ async function readJSON(req: EndpointRequest): Promise<unknown> {
 	return {}
 }
 
-async function canPurge(options: PayloadCacheOptions, req: AccessRequest): Promise<boolean> {
+async function canPurge(options: PayloadCacheOptions, req: PayloadRequest): Promise<boolean> {
 	if (options.admin?.access) {
 		return options.admin.access({ req })
 	}
-	const userSlug = req.payload?.config?.admin?.user
-	if (req.user === null || req.user === undefined) {
+	const userSlug = req.payload.config.admin.user
+	if (!req.user) {
 		return false
 	}
 	return !nonEmpty(userSlug) || req.user.collection === userSlug

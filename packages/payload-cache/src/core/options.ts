@@ -85,7 +85,9 @@ export interface CollectionCacheOptions {
 	 * hand-tagged menu. Use `tags.custom('navigation')` with `cacheTag` on the read side.
 	 * Return names, not full tags: they are namespaced with `tags.custom`.
 	 */
-	extraTags?: string[] | ((args: { doc: JsonObject; previousDoc: JsonObject }) => string[])
+	extraTags?:
+		| string[]
+		| ((args: { doc: JsonObject | undefined; previousDoc: JsonObject | undefined }) => string[])
 	/**
 	 * @description Caching for reads of this collection that don't go through `createCache`. Each key overrides
 	 * the same key of the plugin's `read` option. @default the plugin's `read`

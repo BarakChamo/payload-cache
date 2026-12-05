@@ -48,7 +48,7 @@ export function payloadCache(options: PayloadCacheOptions = {}): Plugin {
 		const reads = new ReadCaching(runtime, options)
 
 		const shared: ResolvedSharedOptions & {
-			coarseTags: (config: unknown, tags: ReadonlySet<string>) => string[]
+			coarseTags: (config: object, tags: ReadonlySet<string>) => string[]
 			readOptions: ReadCaching['readOptions']
 			runtime: () => CacheRuntime
 		} = {

@@ -1,3 +1,5 @@
+import type { PayloadRequest } from 'payload'
+
 import type {
 	InvalidationBatch,
 	InvalidationProfile,
@@ -111,7 +113,11 @@ function toJsonValue(batch: InvalidationBatch): unknown {
 }
 
 /** @description Queue the invalidation job on Payload's job queue. */
-async function queueJob(payload: unknown, batch: InvalidationBatch, req: unknown): Promise<void> {
+async function queueJob(
+	payload: unknown,
+	batch: InvalidationBatch,
+	req: PayloadRequest | undefined,
+): Promise<void> {
 	const jobs = field(payload, 'jobs')
 	if (!hasMethod(jobs, 'queue')) {
 		throw new TypeError('payload.jobs.queue is not a function')
@@ -135,7 +141,11 @@ export class Dispatcher {
 		return this.options.transport.name
 	}
 
-	public async dispatch(batch: InvalidationBatch, payload: unknown, req?: unknown): Promise<void> {
+	public async dispatch(
+		batch: InvalidationBatch,
+		payload: unknown,
+		req?: PayloadRequest,
+	): Promise<void> {
 		if (batch.soft.length === 0 && batch.hard.length === 0) {
 			return
 		}
@@ -171,7 +181,7 @@ export class Dispatcher {
 		transportName: string,
 		result: TransportResult,
 		payload: unknown,
-		req: unknown,
+		req: PayloadRequest | undefined,
 	): Promise<void> {
 		const { fallback, log } = this.options
 		if (result.ok) {
