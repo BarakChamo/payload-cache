@@ -27,3 +27,21 @@ export function arrayOf(value: unknown): unknown[] {
 export function prop(obj: object, key: string): unknown {
 	return Reflect.get(obj, key)
 }
+
+/** @description The documents of a paginated result (`{ docs }`) or a plain list. */
+export function docsOf(value: unknown): unknown[] {
+	if (isPlainObject(value) && Array.isArray(value.docs)) {
+		return value.docs
+	}
+	return arrayOf(value)
+}
+
+/** @description Add `value` to the set at `key`, creating it on first use. */
+export function addTo(map: Map<string, Set<string>>, key: string, value: string): void {
+	const set = map.get(key)
+	if (set) {
+		set.add(value)
+	} else {
+		map.set(key, new Set([value]))
+	}
+}

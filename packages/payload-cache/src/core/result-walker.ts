@@ -1,26 +1,12 @@
 /** @description Finds every document a read result contains, at any depth. */
 import { childFields, unnamedChildren } from './fields.js'
-import { arrayOf, isNonEmptyString, isPlainObject } from './guards.js'
+import { addTo, arrayOf, docsOf, isNonEmptyString, isPlainObject } from './guards.js'
 import { joinedCollections, joinTags } from './join-tags.js'
 import type { ReadTagContext } from './query-tags.js'
 import { dependencyTag } from './query-tags.js'
 import type { AnyField, EntityInfo } from './schema.js'
 import { blocksOf } from './schema.js'
 import { isLocaleMap } from './values.js'
-
-/** @description The documents of a paginated result (`{ docs }`) or a plain list. */
-export function docsOf(value: unknown): unknown[] {
-	if (isPlainObject(value) && Array.isArray(value.docs)) {
-		return value.docs
-	}
-	return arrayOf(value)
-}
-
-function addTo(map: Map<string, Set<string>>, key: string, value: string): void {
-	const set = map.get(key) ?? new Set<string>()
-	set.add(value)
-	map.set(key, set)
-}
 
 /** @description Walks a read result and records every document it contains, at any depth. */
 export class ResultWalker {
@@ -85,13 +71,25 @@ export class ResultWalker {
 		owner: EntityInfo,
 		ownerId: unknown,
 	): void {
-		for (const field of fields.filter((f) => f.type !== 'ui')) {
-			if (isNonEmptyString(field.name)) {
-				this.walkNamed(field, obj[field.name], owner, ownerId)
-			} else {
-				for (const list of unnamedChildren(field)) {
-					this.walkFields(list, obj, owner, ownerId)
-				}
+		for (const field of fields) {
+			// `ui` fields carry no data.
+			if (field.type !== 'ui') {
+				this.walkField(field, obj, owner, ownerId)
+			}
+		}
+	}
+
+	private walkField(
+		field: AnyField,
+		obj: Record<string, unknown>,
+		owner: EntityInfo,
+		ownerId: unknown,
+	): void {
+		if (isNonEmptyString(field.name)) {
+			this.walkNamed(field, obj[field.name], owner, ownerId)
+		} else {
+			for (const list of unnamedChildren(field)) {
+				this.walkFields(list, obj, owner, ownerId)
 			}
 		}
 	}

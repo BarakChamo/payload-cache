@@ -1,6 +1,7 @@
+import { docsOf } from './guards.js'
 import type { ReadOperation, ReadTagContext } from './query-tags.js'
 import { queryTags, scopedLocale } from './query-tags.js'
-import { docsOf, ResultWalker } from './result-walker.js'
+import { ResultWalker } from './result-walker.js'
 import type { Tagger } from './tags.js'
 import { MAX_TAGS_PER_ENTRY, MAX_TAGS_PER_READ } from './tags.js'
 

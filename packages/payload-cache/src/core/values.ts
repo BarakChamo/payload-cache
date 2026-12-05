@@ -1,5 +1,5 @@
 import { childFields, unnamedChildren } from './fields.js'
-import { arrayOf, isNonEmptyString, isPlainObject, prop } from './guards.js'
+import { arrayOf, isNonEmptyString, isPlainObject, isRecord } from './guards.js'
 import { stableStringify } from './hash.js'
 import type { AnyField, EntityInfo, SchemaIndex } from './schema.js'
 import { blocksOf } from './schema.js'
@@ -104,14 +104,20 @@ class Flattener {
 		this.index = index
 	}
 
-	public walk(fields: AnyField[], obj: object | undefined, at: Scope): void {
-		for (const field of fields.filter((f) => isStored(f))) {
-			if (isNonEmptyString(field.name)) {
-				this.walkNamed(field, field.name, obj, at)
-			} else {
-				for (const list of unnamedChildren(field)) {
-					this.walk(list, obj, at)
-				}
+	public walk(fields: AnyField[], obj: Record<string, unknown> | undefined, at: Scope): void {
+		for (const field of fields) {
+			if (isStored(field)) {
+				this.walkField(field, obj, at)
+			}
+		}
+	}
+
+	private walkField(field: AnyField, obj: Record<string, unknown> | undefined, at: Scope): void {
+		if (isNonEmptyString(field.name)) {
+			this.walkNamed(field, field.name, obj, at)
+		} else {
+			for (const list of unnamedChildren(field)) {
+				this.walk(list, obj, at)
 			}
 		}
 	}
@@ -142,9 +148,14 @@ class Flattener {
 		}
 	}
 
-	private walkNamed(field: AnyField, name: string, obj: object | undefined, at: Scope): void {
+	private walkNamed(
+		field: AnyField,
+		name: string,
+		obj: Record<string, unknown> | undefined,
+		at: Scope,
+	): void {
 		const path = at.path === '' ? name : `${at.path}.${name}`
-		const raw = obj === undefined ? undefined : prop(obj, name)
+		const raw = obj?.[name]
 		const fieldLocalized = Boolean(field.localized)
 		const locales = this.index.locales
 		if (fieldLocalized && !at.inLocalized && locales && isLocaleMap(raw, this.index)) {
@@ -216,7 +227,11 @@ class Flattener {
  */
 export function flattenDocument(entity: EntityInfo, doc: object, index: SchemaIndex): Leaves {
 	const flattener = new Flattener(entity, index)
-	flattener.walk(entity.fields, doc, { inLocalized: false, locale: null, path: '' })
+	flattener.walk(entity.fields, isRecord(doc) ? doc : undefined, {
+		inLocalized: false,
+		locale: null,
+		path: '',
+	})
 	return flattener.leaves
 }
 

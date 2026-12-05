@@ -32,9 +32,20 @@ function isDependsOn(value: unknown): value is DependsOn {
 	return typeof value === 'string' || typeof value === 'function'
 }
 
-/** @description A node's child fields: `flattenedFields` when sanitized, raw `fields` otherwise. */
+const childCache = new WeakMap<object, AnyField[]>()
+
+/**
+ * @description A node's child fields: `flattenedFields` when sanitized, raw `fields` otherwise.
+ * Cached per node, like the schema index itself: result walkers ask for them on every value.
+ */
 export function childFields(node: Record<string, unknown>): AnyField[] {
-	return arrayOf(node.flattenedFields ?? node.fields).filter((f) => isField(f))
+	const hit = childCache.get(node)
+	if (hit) {
+		return hit
+	}
+	const children = arrayOf(node.flattenedFields ?? node.fields).filter((f) => isField(f))
+	childCache.set(node, children)
+	return children
 }
 
 /** @description A named tab is stored like a group. */
