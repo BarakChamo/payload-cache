@@ -3,6 +3,25 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
+## Unreleased
+
+### Changed
+
+- Stricter public types, replacing `any`. Runtime behavior is unchanged.
+  - `cms.payload()` returns `Promise<Payload>`.
+  - `createCache({ payload })` accepts a Payload instance or a function that returns one.
+  - `createPublicApiRoute({ config })` takes the sanitized config or a promise of it.
+  - `getTags()` takes the sanitized config or `{ config }`.
+  - `purgeCache()` takes `Payload` and an optional `PayloadRequest`.
+- `createRevalidateRoute` answers a signed body that isn't an object with 400 instead of throwing.
+
+### Development
+
+- The repository is a bun workspace with oxlint (type-aware), oxfmt, rumdl, knip, typechecks of the
+  e2e runner, the examples and Payload 4, and a pre-commit hook. CI runs all of them.
+- The examples depend on the workspace package; the end-to-end suite still installs the packed
+  tarball.
+
 ## 0.2.0
 
 Everything here is opt-in: with no new options set, the plugin behaves like 0.1.0 apart from the
