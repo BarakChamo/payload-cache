@@ -215,6 +215,8 @@ git tag v0.2.0 && git push origin v0.2.0
 
 The [release workflow](.github/workflows/release.yml) then checks that the tag matches the version and that CI passed on that commit. It publishes to npm with provenance and creates a GitHub release with that version's CHANGELOG section as its notes. Prereleases such as `0.2.0-beta.1` go to the `next` dist-tag.
 
+Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers): npm trusts `release.yml` in this repository, run in the `npm` environment, so there is no token to manage. `npm trust list payload-cache` shows the setting; the workflow file explains how to recreate it. To publish by hand instead, run `npm run release` from the repository root (2FA, no provenance).
+
 ## License
 
 MIT

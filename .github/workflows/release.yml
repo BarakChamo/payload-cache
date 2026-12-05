@@ -9,10 +9,14 @@ name: Release
 # The tag must match package.json's version, and CI must have passed on the tagged commit.
 # A prerelease version (0.2.0-beta.1) is published under the `next` dist-tag; anything else under `latest`.
 #
-# Authentication: npm trusted publishing (OIDC, no token, with provenance). Configure it once on
-# npmjs.com -> payload-cache -> Settings -> Trusted publishing: GitHub Actions, repository
-# BarakChamo/payload-cache, workflow release.yml, environment npm. Until then, an NPM_TOKEN
-# repository secret (a granular automation token) works as a fallback.
+# Authentication: npm trusted publishing (OIDC): no token or secret, and the package gets provenance.
+# npm trusts this repository, this file (release.yml) and the `npm` environment; renaming any of them
+# breaks publishing until the trust is updated. Check it with `npm trust list payload-cache`.
+# If the trust is missing, npm answers the token exchange with "package not found" (404). Recreate it,
+# with 2FA, from any directory:
+#
+#   npm trust github payload-cache --file release.yml --repository BarakChamo/payload-cache \
+#     --environment npm --allow-publish -y
 
 on:
   push:
@@ -96,12 +100,9 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # prepublishOnly typechecks, builds and runs the unit tests; prepack copies the README and LICENSE.
+      # prepublishOnly typechecks, builds and runs the unit tests; prepack copies the README, CHANGELOG and LICENSE.
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        # --loglevel verbose shows whether the OIDC token exchange ran and why it failed, if it did.
-        run: npm publish --access public --provenance --loglevel verbose --tag "${{ steps.version.outputs.dist_tag }}"
+        run: npm publish --access public --provenance --tag "${{ steps.version.outputs.dist_tag }}"
 
       - name: Create the GitHub release
         env:
