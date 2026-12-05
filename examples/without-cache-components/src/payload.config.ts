@@ -47,7 +47,7 @@ export default buildConfig({
 		// Tracks every write and invalidates exactly the cache tags whose content changed.
 		// The defaults fit an app where Payload runs inside Next.js: invalidations go through
 		// `revalidateTag` in the same process; edits are served stale-while-revalidate ('max'),
-		// Take-downs (unpublish, delete, trash) expire immediately.
+		// take-downs (unpublish, delete, trash) expire immediately.
 		payloadCache({
 			// Writes outside a request (seed scripts, migrations) cannot call revalidateTag. 'log'
 			// (the default) just reports them; use webhookTransport(...) or 'job' in production.

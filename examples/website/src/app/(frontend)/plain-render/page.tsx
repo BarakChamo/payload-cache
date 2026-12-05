@@ -2,9 +2,9 @@ import config from '@payload-config'
 import { getPayload } from 'payload'
 
 // Plain Local API reads with no "use cache" at all. The experimental `read: { localApi: true }` on
-// Posts and the header (payload.config.ts) caches them while the page renders, with
-// Collection-level tags, so Next.js still prerenders this page and any post or header edit
-// Refreshes it. Compare /plain, which marks its reads "use cache" and gets precise tags.
+// posts and the header (payload.config.ts) caches them while the page renders, with
+// collection-level tags, so Next.js still prerenders this page and any post or header edit
+// refreshes it. Compare /plain, which marks its reads "use cache" and gets precise tags.
 
 export default async function PlainRender() {
 	const payload = await getPayload({ config })

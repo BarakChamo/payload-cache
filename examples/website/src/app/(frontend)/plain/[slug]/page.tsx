@@ -6,11 +6,11 @@ import { getPayload } from 'payload'
 import { RenderedAt } from '@/components/RenderedAt'
 
 // The same post page as /posts/[slug], written with the plain Local API instead of `cms`.
-// Payload.config.ts opts posts in with `read: { tag: true }`, so payload-cache tags these reads
-// From its hooks and edits refresh this page as precisely as the `cms` version.
+// payload.config.ts opts posts in with `read: { tag: true }`, so payload-cache tags these reads
+// from its hooks and edits refresh this page as precisely as the `cms` version.
 //
 // `overrideAccess: false` reads as a visitor would. The Local API skips access control by
-// Default, and whatever a "use cache" function returns is shared with every visitor.
+// default, and whatever a "use cache" function returns is shared with every visitor.
 
 async function getPost(slug: string) {
 	'use cache'

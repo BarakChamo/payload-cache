@@ -52,7 +52,7 @@ afterEach(() => {
 describe('nextTransport', () => {
 	it('repeats the invalidation after the race window (inside after())', async () => {
 		// A render that started before the write and is stored after revalidateTag would count as
-		// Fresh (Next.js stamps ISR entries when they are stored); the repeat expires it.
+		// fresh (Next.js stamps ISR entries when they are stored); the repeat expires it.
 		__setNextServerModule(fakeAfter)
 		const calls: [string, unknown][] = []
 		__setNextCacheModule({ revalidateTag: (tag, profile) => void calls.push([tag, profile]) })

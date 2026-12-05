@@ -4,7 +4,7 @@ import type { Transport } from '../core/types.js'
 import type { CacheStore } from '../next/reader.js'
 
 // A separate entry point (`payload-cache/vercel/runtime-cache`) because it needs the optional
-// Peer `@vercel/functions`: bundlers resolve imports at build time, so keeping these in
+// peer `@vercel/functions`: bundlers resolve imports at build time, so keeping these in
 // `payload-cache/vercel` would break builds of apps that only use `vercelTransport`.
 
 export interface VercelRuntimeStoreOptions {

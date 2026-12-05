@@ -53,7 +53,7 @@ export async function startPayload(
 	const payload = await getPayload({ config, key })
 	if (dbKind === 'mongo') {
 		// Fresh databases build indexes in the background; transactions cannot lock a collection
-		// Whose index build is in progress. Wait for every model to finish.
+		// whose index build is in progress. Wait for every model to finish.
 		const db = payload.db as any
 		const models = [
 			...Object.values(db.collections ?? {}),

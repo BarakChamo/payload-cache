@@ -5,9 +5,9 @@ import { getPayload } from 'payload'
 import { RenderedAt } from '@/components/RenderedAt'
 
 // The home page again, with plain Local API calls (find, count, findGlobal) instead of `cms` and
-// No cache directive. payload.config.ts opts posts and the header in with the experimental
+// no cache directive. payload.config.ts opts posts and the header in with the experimental
 // `read: { localApi: true }`, so these reads are cached while the page renders and the ISR page
-// Is refreshed when posts or the header change.
+// is refreshed when posts or the header change.
 
 export const revalidate = 86_400
 

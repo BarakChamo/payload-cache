@@ -71,7 +71,7 @@ export async function afterTransaction(req: unknown, timeoutMs = 30_000): Promis
 	const deadline = Date.now() + timeoutMs
 	// `commitTransaction` / `killTransaction` delete `req.transactionID` when they finish.
 	// `initTransaction` first stores a Promise. When the adapter starts no transaction (SQLite by
-	// Default) that Promise resolves to nothing and stays on the request, so look at what it holds.
+	// default) that Promise resolves to nothing and stays on the request, so look at what it holds.
 	while (transactionOf(req) !== undefined && transactionOf(req) !== null && Date.now() < deadline) {
 		const id = transactionOf(req)
 		if (id instanceof Promise) {

@@ -169,7 +169,7 @@ export function preReadTags(ctx: ReadTagContext, op: ReadOperation, depth: numbe
 	}
 	frontierJoinTags(ctx, frontier, tags)
 	// Relationships can still point at a document that is gone from public view (trashed); its
-	// Permanent deletion only sends existence tags, so every collection the read covers needs one.
+	// permanent deletion only sends existence tags, so every collection the read covers needs one.
 	const covered = [...index.collections.keys()].filter(
 		(c) => tags.has(tagger.collection(c)) || tags.has(tagger.scope(c)),
 	)

@@ -8,7 +8,7 @@ import { getPostBySlug, getPublishedSlugs } from '@/lib/queries'
 import { likePost } from './actions'
 
 // ISR: published posts are prerendered at build time; other slugs render on first visit and
-// Are cached. Pages re-render when a tag they used is invalidated (or after a day).
+// are cached. Pages re-render when a tag they used is invalidated (or after a day).
 export const revalidate = 86_400
 
 export async function generateStaticParams() {

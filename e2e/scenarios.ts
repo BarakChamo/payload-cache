@@ -90,8 +90,8 @@ async function settle({ api, g }: Ctx, paths = PAGES): Promise<Snapshot> {
 			await sleep(100)
 			const next = await g(path)
 			// On Vercel a soft-invalidated page is served STALE for every request until its
-			// Background regeneration lands (about a second), so identical STALE responses are
-			// Not settled yet.
+			// background regeneration lands (about a second), so identical STALE responses are
+			// not settled yet.
 			// Locally, x-nextjs-cache: STALE likewise means a background re-render is still on its way.
 			if (
 				fmt(next.markers) === fmt(prev.markers) &&
@@ -262,8 +262,8 @@ async function editPost(c: Ctx) {
 
 // ---------------------------------------------------------------- plain Local API reads (opt-in)
 // /plain/[slug] reads posts with payload.find() instead of cms. The website example tags those
-// Reads with `read: { tag: true }` inside "use cache"; the other example caches them with the
-// Experimental `read: { localApi: true }` (unstable_cache, collection-level tags).
+// reads with `read: { tag: true }` inside "use cache"; the other example caches them with the
+// experimental `read: { localApi: true }` (unstable_cache, collection-level tags).
 async function plainReads(c: Ctx) {
 	const { R, api, g } = c
 	R.scenario = 'plain-reads'
@@ -580,7 +580,7 @@ async function unpublish(c: Ctx, { id: freshId, slug }: FreshPost) {
 	const after = again.last
 	if (after.vercelCache !== null && after.status !== 404) {
 		// On Vercel the route's prerendered (PPR) shell is sent with its 200 status before
-		// NotFound() streams in, so only the content can say "not found".
+		// notFound() streams in, so only the content can say "not found".
 		R.check(
 			'unpublished post page renders not-found (status 200 on Vercel: PPR shell)',
 			isNotFound(after),

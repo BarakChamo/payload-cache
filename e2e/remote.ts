@@ -73,7 +73,7 @@ if (resolveIp) {
 }
 
 // Remote platforms: let the repeat invalidation propagate before settling, and allow Vercel's
-// Short post-purge window (see docs/vercel.md) on "fresh on the first request" checks.
+// short post-purge window (see docs/vercel.md) on "fresh on the first request" checks.
 process.env.E2E_SETTLE_MARGIN_MS ??= '3000'
 process.env.E2E_IMMEDIATE_GRACE_MS ??= '1500'
 

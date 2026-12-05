@@ -50,11 +50,11 @@ export default buildConfig({
 		// Tracks every write and invalidates exactly the cache tags whose content changed.
 		// The defaults fit an app where Payload runs inside Next.js: invalidations go through
 		// `revalidateTag` in the same process; edits are served stale-while-revalidate ('max'),
-		// Take-downs (unpublish, delete, trash) expire immediately.
+		// take-downs (unpublish, delete, trash) expire immediately.
 		payloadCache({
 			// Writes outside a request (seed scripts, migrations, jobs) cannot call revalidateTag.
 			// When the deployed site's URL and a shared secret are configured, they send their tags
-			// To its /api/payload-cache route instead; otherwise they are only logged.
+			// to its /api/payload-cache route instead; otherwise they are only logged.
 			fallback:
 				webhookURL && webhookSecret
 					? webhookTransport({ secret: webhookSecret, url: webhookURL })
@@ -64,7 +64,7 @@ export default buildConfig({
 			// - tag: plain `payload.find()` inside "use cache" is tagged too (see /plain/[slug]);
 			// - http: /public-api serves anonymous REST reads with CDN cache headers;
 			// - localApi (experimental): plain reads outside "use cache" are cached while a page
-			//   Renders, with collection-level tags (see /plain-render). It implies tag.
+			//   renders, with collection-level tags (see /plain-render). It implies tag.
 			collections: {
 				authors: { read: { http: true, tag: true } },
 				categories: { read: { http: true, tag: true } },

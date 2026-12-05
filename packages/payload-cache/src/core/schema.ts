@@ -164,7 +164,7 @@ export function resolvePath(
 		const info = entity?.paths.get(candidate)
 		if (!entity || !info) {
 			// Unknown segment (json sub-path, polymorphic `.value`/`.relationTo`, locale keys…):
-			// Attribute the whole remainder to the longest known prefix.
+			// attribute the whole remainder to the longest known prefix.
 			out.push({
 				collection: current,
 				info: prefix === '' ? undefined : entity?.paths.get(prefix),

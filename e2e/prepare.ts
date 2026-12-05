@@ -9,7 +9,7 @@ import { run } from './process.ts'
 const here = import.meta.dirname
 export const root = path.resolve(here, '..')
 // The example copies live outside the repository, so the workspace's lockfile and node_modules
-// Can't leak into their install or into Next.js's choice of project root.
+// can't leak into their install or into Next.js's choice of project root.
 const appsRoot = process.env.E2E_APPS_DIR ?? path.join(os.tmpdir(), 'payload-cache-e2e')
 
 export const EXAMPLES = ['website', 'without-cache-components'] as const
@@ -140,7 +140,7 @@ export function prepare(combo: Combo, tgz: string): string {
 	)
 
 	// A fresh build every run: `.next/cache` keeps unstable_cache and ISR entries across builds,
-	// And they would describe the previous run's database (MongoDB IDs change on every seed).
+	// and they would describe the previous run's database (MongoDB IDs change on every seed).
 	fs.rmSync(path.join(dir, '.next'), { force: true, recursive: true })
 
 	const version = PAYLOAD_VERSIONS[combo.payload]
@@ -148,7 +148,7 @@ export function prepare(combo: Combo, tgz: string): string {
 	injectFixtures(dir)
 
 	// Npm reuses a cached tarball whose integrity is pinned in package-lock.json, so drop the
-	// Library's lock entry (and installed copy) to make it read the freshly packed file.
+	// library's lock entry (and installed copy) to make it read the freshly packed file.
 	fs.rmSync(path.join(dir, 'node_modules/payload-cache'), { force: true, recursive: true })
 	const lockPath = path.join(dir, 'package-lock.json')
 	if (fs.existsSync(lockPath)) {

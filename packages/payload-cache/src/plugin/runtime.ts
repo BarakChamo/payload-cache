@@ -36,7 +36,7 @@ export class CacheRuntime extends RuntimeCore {
 		const s = this.state(req)
 		const a = recordOf(args)
 		// BeforeOperation reports 'update'/'delete' for both single and bulk operations; only bulk
-		// Ones have a `where` and no `id`. afterOperation reports 'updateByID'/'deleteByID' for single.
+		// ones have a `where` and no `id`. afterOperation reports 'updateByID'/'deleteByID' for single.
 		const hasWhere = Boolean(a?.where)
 		if (BULK_OPERATIONS.has(operation) && (a?.id === undefined || a.id === null) && hasWhere) {
 			s.bulkDepth += 1

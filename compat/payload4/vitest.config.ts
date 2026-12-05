@@ -1,8 +1,8 @@
 import { defineConfig } from 'vitest/config'
 
 // Runs the package's integration suite against Payload 4. `src` and `test` are symlinks into
-// Packages/payload-cache; preserveSymlinks makes their bare imports (payload, @payloadcms/*)
-// Resolve from this directory's node_modules.
+// packages/payload-cache; preserveSymlinks makes their bare imports (payload, @payloadcms/*)
+// resolve from this directory's node_modules.
 export default defineConfig({
 	resolve: { preserveSymlinks: true },
 	test: {

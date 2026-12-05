@@ -1,5 +1,5 @@
 // Copies the repository README, CHANGELOG and LICENSE into the package before packing, rewriting
-// Relative links to absolute GitHub URLs so they work on npmjs.com.
+// relative links to absolute GitHub URLs so they work on npmjs.com.
 import fs from 'node:fs'
 import path from 'node:path'
 

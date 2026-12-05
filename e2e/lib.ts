@@ -105,8 +105,8 @@ export class Results {
 	/** @description Fresh on the very first request (hard / immediate invalidation). */
 	public immediately<T>(name: string, r: PollResult<T>, detail?: (last: T) => string) {
 		// E2E_IMMEDIATE_GRACE_MS (remote runs): Vercel can serve the previous version to a request
-		// Or two right after a purge, even with { expire: 0 } or dangerously-delete. Within the grace
-		// Window this passes, and is recorded as a note.
+		// or two right after a purge, even with { expire: 0 } or dangerously-delete. Within the grace
+		// window this passes, and is recorded as a note.
 		const grace = Number(process.env.E2E_IMMEDIATE_GRACE_MS ?? 0)
 		if (!r.firstOk && r.ok && r.ms <= grace) {
 			this.notes.push(

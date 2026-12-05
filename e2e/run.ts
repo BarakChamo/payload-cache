@@ -184,7 +184,7 @@ async function runCombo(combo: Combo, tgz: string, o: ReturnType<typeof args>): 
 				await hammer(server.base, api, R, { ...base, label: 'plain', pattern: 'burst' }),
 			)
 			// 2. Q5 as posed: 300 ms between payload-cache's revalidateTag call (afterChange) and the
-			//    Transaction commit. Reads during that window must not re-cache the old data.
+			//    transaction commit. Reads during that window must not re-cache the old data.
 			let a = await restart({ E2E_WRITE_DELAY_MS: '300' })
 			q5.push(
 				await hammer(server.base, a, R, { ...base, label: 'precommit', pattern: 'single' }),
@@ -199,8 +199,8 @@ async function runCombo(combo: Combo, tgz: string, o: ReturnType<typeof args>): 
 			if (o.q5Control > 0) {
 				const control = { ...base, expectStuck: true, iterations: o.q5Control }
 				// 4. Controls with payload-cache's repeat invalidation turned off (raceWindowMs: 0):
-				//    The pre-commit delay alone (does calling revalidateTag before COMMIT re-cache old
-				//    Data?), then the slow-read burst (renders in flight across a write).
+				//    the pre-commit delay alone (does calling revalidateTag before COMMIT re-cache old
+				//    data?), then the slow-read burst (renders in flight across a write).
 				a = await restart({ E2E_RACE_WINDOW_MS: '0', E2E_WRITE_DELAY_MS: '300' })
 				q5.push(
 					await hammer(server.base, a, R, {

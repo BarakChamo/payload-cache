@@ -5,7 +5,7 @@ import { getPayload } from 'payload'
 import { RenderedAt } from '@/components/RenderedAt'
 
 // The same post page as /posts/[slug], written with the plain Local API instead of `cms` and
-// Without any cache directive. payload.config.ts opts posts in with the experimental
+// without any cache directive. payload.config.ts opts posts in with the experimental
 // `read: { localApi: true }`: while a page renders, payload-cache serves these reads through
 // `unstable_cache` with collection-level tags, so edits refresh this ISR page.
 

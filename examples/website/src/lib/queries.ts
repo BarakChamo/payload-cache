@@ -3,8 +3,8 @@ import { cacheLife } from 'next/cache'
 import { cms } from './cms'
 
 // Each function below is its own cache entry, keyed by its arguments and tagged by `cms`.
-// Payload-cache invalidates them on every relevant write, so the time-based profile is only a
-// Safety net: 'max' keeps entries for as long as Next.js allows.
+// payload-cache invalidates them on every relevant write, so the time-based profile is only a
+// safety net: 'max' keeps entries for as long as Next.js allows.
 
 export async function getLatestPosts(limit = 10) {
 	'use cache'

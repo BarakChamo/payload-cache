@@ -81,8 +81,8 @@ function storageIn(module: unknown, name: string): null | Storage {
 
 async function loadStorages(): Promise<Storages> {
 	// Internal Next.js modules, but process-wide singletons (stored on globalThis), so they see the
-	// Same stores as the app. If a Next.js release moves them, the import fails and every read is
-	// Treated as being outside Next.js: nothing is cached, the safe direction.
+	// same stores as the app. If a Next.js release moves them, the import fails and every read is
+	// treated as being outside Next.js: nothing is cached, the safe direction.
 	storages ??= Promise.all([
 		import('next/dist/server/app-render/work-unit-async-storage.external.js').then(
 			(m: unknown) => storageIn(m, 'workUnitAsyncStorage'),
