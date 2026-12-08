@@ -17,6 +17,7 @@ beforeAll(async () => {
 })
 
 describe('queryTags', () => {
+	// @lat: [[tests#Read tags#Equality queries yield value tags only]]
 	it('equality on an indexable path yields value tags only', () => {
 		const tags = queryTags(ctx, 'posts', { slug: { equals: 'hello' } }, '-createdAt')
 		expect(tags).toContain(t.value('posts', 'slug', 'hello'))
@@ -47,6 +48,7 @@ describe('queryTags', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Localized equality is scoped to the read locale]]
 	it('localized equality is scoped to the read locale', () => {
 		expect(queryTags(ctx, 'posts', { title: { equals: 'Hi' } }, [])).toContain(
 			t.value('posts', 'title', 'Hi', 'en'),
@@ -59,6 +61,7 @@ describe('queryTags', () => {
 		).toContain(t.value('posts', 'title', 'Hi'))
 	})
 
+	// @lat: [[tests#Read tags#Other operators fall back to membership and field tags]]
 	it('other operators fall back to membership + field tags', () => {
 		const tags = queryTags(ctx, 'posts', { views: { greater_than: 3 } }, [])
 		expect(tags).toStrictEqual(
@@ -80,6 +83,7 @@ describe('queryTags', () => {
 		expect(single).toStrictEqual([t.value('posts', 'slug', 'a')])
 	})
 
+	// @lat: [[tests#Read tags#Relationship traversal tags both collections]]
 	it('relationship traversal tags both collections', () => {
 		const tags = queryTags(ctx, 'posts', { 'author.slug': { equals: 'ada' } }, [])
 		expect(tags).toStrictEqual(
@@ -118,6 +122,7 @@ describe('queryTags', () => {
 })
 
 describe('computeReadTags', () => {
+	// @lat: [[tests#Read tags#findByID tags populated relations and bare references]]
 	it('findByID tags the document, its populated relations and bare references', () => {
 		const result = {
 			author: { avatar: 7, id: 2, name: 'Ada' },
@@ -253,6 +258,7 @@ describe('computeReadTags', () => {
 		expect(settings.tags).toContain(t.global('settings'))
 	})
 
+	// @lat: [[tests#Read tags#Over-budget reads collapse to collection tags]]
 	it('collapses over-budget collections into collection tags', () => {
 		const docs = Array.from({ length: 30 }, (_, i) => ({ author: { id: 1000 + i }, id: i + 1 }))
 		const { collapsed, tags } = computeReadTags(
@@ -265,6 +271,7 @@ describe('computeReadTags', () => {
 		expect(tags).toContain(t.collection(must(collapsed[0], 'a collapsed collection')))
 	})
 
+	// @lat: [[tests#Read tags#Reads never exceed 128 tags]]
 	it('never exceeds 128 tags', () => {
 		const docs = Array.from({ length: 500 }, (_, i) => ({
 			author: { id: 5000 + i },
@@ -320,6 +327,7 @@ describe('preReadTags (unstable_cache backend)', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Up-front tags collapse instead of being cut off]]
 	it('too many tags collapse to collection tags instead of being cut off', () => {
 		const where = { or: Array.from({ length: 80 }, (_, i) => ({ slug: { equals: `s${i}` } })) }
 		const tags = preReadTags(ctx, { collection: 'posts', kind: 'find', where }, 1)

@@ -75,6 +75,7 @@ async function recheck(base: string, path: string, title: string): Promise<null 
 	return path === '/' ? 'stale' : text(again.last.html, 'post-title')
 }
 
+// @lat: [[tests#Correctness#Concurrent edits leave no page permanently stale]]
 export async function hammer(
 	base: string,
 	api: Api,

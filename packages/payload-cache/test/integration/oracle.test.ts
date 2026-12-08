@@ -1032,6 +1032,7 @@ describe.each(VARIANTS)(
 			await t.destroy()
 		})
 
+		// @lat: [[tests#Correctness#Random writes never leave a changed read un-invalidated]]
 		it(`random writes never leave a changed read un-invalidated (${iterations} writes, ${READERS.length} read paths)`, async () => {
 			const failures = await runOracle(iterations, name)
 			expect(failures).toBe('')

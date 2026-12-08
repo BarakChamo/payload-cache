@@ -158,6 +158,7 @@ describe('read caching off by default', () => {
 
 	afterAll(async () => t.destroy())
 
+	// @lat: [[tests#Read caching scenarios#Read caching is off by default]]
 	it('Given no read options, when payload.find runs in a cache scope, then nothing is tagged', async () => {
 		work = { kind: 'cache-scope' }
 		await t.payload.find({ collection: 'posts', overrideAccess: false })
@@ -179,6 +180,7 @@ describe('access control warning', () => {
 
 	afterAll(async () => t.destroy())
 
+	// @lat: [[tests#Read caching scenarios#Overridden access on partly readable collections warns]]
 	it('Given a collection anonymous visitors may only partly read, when a cache scope reads it with overrideAccess: true, then a warning says so once', async () => {
 		const warn = vi.spyOn(t.payload.logger, 'warn')
 		work = { kind: 'cache-scope' }
@@ -325,6 +327,7 @@ describe('read.http: createPublicApiRoute', () => {
 		expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
 	})
 
+	// @lat: [[tests#Read caching scenarios#The public route ignores credentials and hides drafts]]
 	it('Given credentials on the request, when the route answers, then they are ignored and drafts stay hidden', async () => {
 		const res = await call('posts?depth=0', {
 			headers: { Authorization: 'users API-Key nope', Cookie: 'payload-token=nope' },
@@ -333,6 +336,7 @@ describe('read.http: createPublicApiRoute', () => {
 		expect(pluck(at(body, 'docs'), 'slug')).toStrictEqual(['hello'])
 	})
 
+	// @lat: [[tests#Read caching scenarios#The public route refuses draft requests]]
 	it('Given draft=true, when the route answers, then it is refused and not cacheable', async () => {
 		const res = await call('posts?draft=true&depth=0')
 		expect(res.status).toBe(400)
@@ -551,6 +555,7 @@ describe('read.http: GraphQL over GET', () => {
 		expect(tagsOf(res)).toContain(tg.global('settings'))
 	})
 
+	// @lat: [[tests#Read caching scenarios#Responses touching non-opted collections are not cacheable]]
 	it('Given a query that also reads a collection without read.http, when it is sent, then the response is not cached and says why', async () => {
 		const res = await gql('{ Categories { docs { title } } }')
 		expect(res.status).toBe(200)
@@ -561,6 +566,7 @@ describe('read.http: GraphQL over GET', () => {
 		)
 	})
 
+	// @lat: [[tests#Read caching scenarios#GraphQL mutations over GET are refused]]
 	it('Given a mutation over GET, when it is sent, then it is refused and nothing is written', async () => {
 		const res = await gql(
 			'mutation { createAuthor(data: { name: "Mallory", slug: "mallory" }) { id } }',
@@ -622,6 +628,7 @@ describe('read.localApi (experimental)', () => {
 		expect(unstableCalls).toHaveLength(0)
 	})
 
+	// @lat: [[tests#Read caching scenarios#Local API caching bypasses server actions and route handlers]]
 	it('Given a server action or route handler, when posts are read, then they bypass the cache', async () => {
 		work = { kind: 'action', route: '/(frontend)/api/thing/route' }
 		await t.payload.find({ collection: 'posts', depth: 0 })

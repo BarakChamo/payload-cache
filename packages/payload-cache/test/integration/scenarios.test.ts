@@ -80,6 +80,7 @@ describe('request context', () => {
 		expect(t.transport.batches.at(-1)?.immediate).toBeUndefined()
 	})
 
+	// @lat: [[tests#Write scenarios#Skip context disables invalidation]]
 	it('context.payloadCache false or { skip } disables invalidation', async () => {
 		t.transport.clear()
 		await t.payload.create({
@@ -120,6 +121,7 @@ describe('request context', () => {
 		expect(tagged).toContain('pc:x:site-config')
 	})
 
+	// @lat: [[tests#Write scenarios#A write that fails in a later hook sends nothing]]
 	it('a write that fails in a later hook sends nothing', async () => {
 		t.transport.clear()
 		await expect(
@@ -132,6 +134,7 @@ describe('request context', () => {
 		expect(t.transport.batches).toHaveLength(0)
 	})
 
+	// @lat: [[tests#Write scenarios#Bulk updates send one batch]]
 	it('bulk updates send one batch', async () => {
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'bulk' } })
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'bulk' } })
@@ -225,6 +228,7 @@ describe('purge endpoint and purgeCache()', () => {
 		handler = endpointHandler(t.payload, '/payload-cache/purge')
 	})
 
+	// @lat: [[tests#Write scenarios#The purge endpoint requires an admin user]]
 	it('requires an admin user', async () => {
 		await expect(statusOf(handler, req({ all: true }, { user: null }))).resolves.toBe(403)
 		await expect(
@@ -233,6 +237,7 @@ describe('purge endpoint and purgeCache()', () => {
 		expect(t.transport.batches).toHaveLength(0)
 	})
 
+	// @lat: [[tests#Write scenarios#The purge endpoint rejects cross-origin requests]]
 	it('rejects cross-origin requests and bad bodies', async () => {
 		await expect(
 			statusOf(handler, req({ all: true }, { headers: { origin: 'https://evil.test' } })),
@@ -319,6 +324,7 @@ function flakyTransport() {
 }
 
 describe('transports and fallbacks', () => {
+	// @lat: [[tests#Write scenarios#After-commit transports wait for the transaction]]
 	it('after-commit transports send only once the transaction has committed', async () => {
 		const { seen, transport: remote } = transactionProbe()
 		const t = await start('aftercommit', { transport: remote })
@@ -331,6 +337,7 @@ describe('transports and fallbacks', () => {
 		expect(seen).toStrictEqual([{ inTransaction: false }])
 	})
 
+	// @lat: [[tests#Write scenarios#Real next/cache outside a request falls back]]
 	it('the real next/cache outside a request falls back', async () => {
 		const fallback = memoryTransport()
 		const t = await start('nextfallback', { fallback, transport: nextTransport() })

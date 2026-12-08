@@ -60,6 +60,7 @@ describe('Dispatcher', () => {
 		)
 	})
 
+	// @lat: [[tests#Dispatcher#Fallback transports run after the commit]]
 	it('fallback transport runs after the transaction commits', async () => {
 		const remote = { ...memoryTransport(), afterCommit: true }
 		const req = fakeReq({ transactionID: 'tx' })
@@ -79,6 +80,7 @@ describe('Dispatcher', () => {
 		expect(remote.batches).toHaveLength(1)
 	})
 
+	// @lat: [[tests#Dispatcher#After-commit transports never block the write]]
 	it('afterCommit primary transports never block the write', async () => {
 		const remote = { ...memoryTransport(), afterCommit: true }
 		const req = fakeReq({ transactionID: Promise.resolve(1) })
@@ -107,6 +109,7 @@ describe('Dispatcher', () => {
 		)
 	})
 
+	// @lat: [[tests#Dispatcher#A failing fallback is logged, never thrown]]
 	it('a failing fallback is logged, never thrown', async () => {
 		const l = log()
 		await new Dispatcher({
@@ -150,6 +153,7 @@ describe('Dispatcher', () => {
 		expect(l.error).toHaveBeenCalledWith(expect.stringContaining('onInvalidate'))
 	})
 
+	// @lat: [[tests#Dispatcher#No-op transactions are not waited on]]
 	it('afterTransaction: a transaction Promise that resolves to nothing means no transaction', async () => {
 		const start = Date.now()
 		await afterTransaction({ transactionID: Promise.resolve(null) }, 5000)

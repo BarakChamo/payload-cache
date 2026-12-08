@@ -44,6 +44,7 @@ const run = (
 ) => computeWriteTags(ctx, { after, before, entity: entityOf(slug), id })
 
 describe('computeWriteTags', () => {
+	// @lat: [[tests#Write tags#Scalar edits emit soft document, field and value tags]]
 	it('scalar edit: doc, field and old/new value tags, soft', () => {
 		const r = run(post(), post({ views: 2 }))
 		expect([...r.soft]).toStrictEqual(
@@ -60,6 +61,7 @@ describe('computeWriteTags', () => {
 		expect(r.event).toMatchObject({ kind: 'update', paths: ['views'] })
 	})
 
+	// @lat: [[tests#Write tags#Localized edits reach only the locale and its fallback dependents]]
 	it('localized edit only reaches the edited locale and its fallback dependents', () => {
 		const r = run(post(), post({ title: { de: null, en: 'Hello', fr: 'Salut' } }))
 		expect([...r.soft]).toStrictEqual(
@@ -115,6 +117,7 @@ describe('computeWriteTags', () => {
 		expect(r.soft.has(t.field('posts', 'tags'))).toBe(true)
 	})
 
+	// @lat: [[tests#Write tags#Publishing emits membership, existence and every value]]
 	it('publishing: membership, existence and every value, no field tags', () => {
 		const r = run(post({ _status: 'draft' }), post())
 		expect([...r.soft]).toStrictEqual(
@@ -129,6 +132,7 @@ describe('computeWriteTags', () => {
 		expect(r.event?.kind).toBe('publish')
 	})
 
+	// @lat: [[tests#Write tags#Unpublishing expires the document immediately]]
 	it('unpublishing expires the document immediately', () => {
 		const r = run(post(), post({ _status: 'draft' }))
 		expect(r.hard.has(t.doc('posts', 10))).toBe(true)
@@ -138,6 +142,7 @@ describe('computeWriteTags', () => {
 		expect(r.event?.kind).toBe('unpublish')
 	})
 
+	// @lat: [[tests#Write tags#Draft-only changes emit nothing]]
 	it('draft-only changes emit nothing', () => {
 		expect(run(post({ _status: 'draft' }), post({ _status: 'draft', views: 99 })).event).toBeNull()
 		expect(run(null, post({ _status: 'draft' })).event).toBeNull()
@@ -149,6 +154,7 @@ describe('computeWriteTags', () => {
 		expect(r.soft.size + r.hard.size).toBe(0)
 	})
 
+	// @lat: [[tests#Write tags#Deletes are hard and invisible deletes still emit existence]]
 	it('deleting: hard doc tags; deleting an invisible doc still emits existence', () => {
 		const r = run(post(), null)
 		expect(r.hard.has(t.doc('posts', 10))).toBe(true)

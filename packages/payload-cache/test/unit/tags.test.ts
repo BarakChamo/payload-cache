@@ -38,6 +38,7 @@ describe('createTagger', () => {
 		expect(t.custom('navigation')).toBe('pc:x:navigation')
 	})
 
+	// @lat: [[tests#Tags#Unsafe values are hashed]]
 	it('hashes values and unsafe segments', () => {
 		const v = t.value('posts', 'slug', 'hello world, again')
 		expect(v.startsWith('pc:v:posts:slug=')).toBe(true)
@@ -49,6 +50,7 @@ describe('createTagger', () => {
 		expect(/^[\u0020-\u007E]+$/u.test(unsafe)).toBe(true)
 	})
 
+	// @lat: [[tests#Tags#Tags never exceed the platform length]]
 	it('never exceeds the platform tag length', () => {
 		const long = t.field('c'.repeat(60), `${'p'.repeat(60)}.${'q'.repeat(300)}`, 'fr')
 		expect(long.length).toBeLessThanOrEqual(MAX_TAG_LENGTH)
