@@ -207,9 +207,9 @@ there), hooks that pass `req` (as Payload recommends), scripts, jobs and the adm
 `"use cache"`, reads are tagged precisely instead, so `localApi` implies `tag`. Results come back
 through `unstable_cache`, so they're JSON (dates as strings, which is what Payload returns anyway).
 
-| Option                | Default | Description                                             |
-| --------------------- | ------- | ------------------------------------------------------- |
-| `localApi.revalidate` | `false` | Time-based expiry in seconds, or `false` for tags only. |
+| Option                | Default               | Description                                                                                                                                 |
+| --------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `localApi.revalidate` | `read.maxAge` (1 day) | Time-based expiry in seconds, never above `read.maxAge`. `false` means tags only, but `read.maxAge` still applies unless it is `false` too. |
 
 Access control works as with `read.tag`: pass `overrideAccess: false` for content with read access
 rules, and the plugin warns when a cached read skipped them.

@@ -1,0 +1,42 @@
+# payload-cache
+
+> Precise, automatic caching for Payload CMS on Next.js 16 and Vercel. A Payload plugin
+> (`payloadCache()`) invalidates exactly the cache tags each write changed; readers (`cms` from
+> `createCache`, opt-in tagging of plain Local API calls, two API routes, and a client for a
+> separate frontend) tag every cached read with what it returned and queried.
+
+Start with the agent guide: it is self-contained, and ships in the npm package at
+`node_modules/payload-cache/docs/agents.md`, matching the installed version.
+
+## Start here
+
+- [Guide for coding agents](docs/agents.md): rules for choosing a feature, minimal code for each, wiring checklists, mistakes to avoid, how to verify
+- [Which feature do I need?](docs/capabilities.md): situations mapped to features, entry points, guarantees and limits
+- [README](README.md): overview and quick start
+
+## Docs
+
+- [Getting started](docs/getting-started.md): install, Cache Components setup, the first cached read
+- [How it works](docs/concepts.md): tags, soft and hard invalidation, renders in flight, the tag budget
+- [Reading data](docs/reading.md): `createCache`, cache scopes, access, without Cache Components, key-value stores
+- [Caching your pages](docs/caching-pages.md): recipes for document pages, lists, layouts, personal parts, classic ISR
+- [Caching without `cms`](docs/without-the-reader.md): `read.tag`, `read.http` with `createPublicApiRoute`, experimental `read.localApi`
+- [Signed-in users](docs/signed-in-users.md): split pages, `cms.as(user)`, `read.users`, `createApiRoute`
+- [A separate frontend](docs/separate-frontend.md): `payload-cache/remote`, webhook push or timer
+- [Invalidation](docs/invalidation.md): request flags, custom tags, `dependsOn`, purging, the admin panel and status endpoint
+- [Transports](docs/transports.md): in-process, webhook, Vercel REST API, Runtime Cache, fallbacks, combining
+- [Drafts, preview and localization](docs/drafts-and-localization.md): draft mode, preview, per-locale tags
+- [Deploying on Vercel](docs/vercel.md): cache layers, limits, purge rate limits, observed behaviour
+- [Configuration](docs/configuration.md): every plugin, reader, route, store and transport option
+- [Packages](docs/packages.md): every entry point and its exports
+- [Testing and debugging](docs/testing-and-debugging.md): debug logs, common problems, testing your app
+- [Limits and FAQ](docs/faq.md): known limits and answers
+- [Migrating](docs/migrating.md): from the website template, `revalidatePath` hooks or other plugins
+- [Payload 3 and 4](docs/payload-versions.md): version support and the verified matrix
+- [Examples](docs/examples.md): the five example apps and what each shows
+
+## Optional
+
+- [Design proposal](docs/proposal.md): the original research and design rationale
+- [Vercel platform spike report](docs/spikes.md): measured platform behaviour the design rests on
+- [Changelog](CHANGELOG.md): changes per release

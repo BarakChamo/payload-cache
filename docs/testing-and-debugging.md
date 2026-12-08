@@ -31,6 +31,14 @@ Modes:
 | `uncached`                 | called outside any cache scope: a plain read (also warned once) |
 | `draft`                    | draft mode: drafts read, nothing cached                         |
 
+## Route headers and the status endpoint
+
+- Every answer of `createPublicApiRoute` and `createApiRoute` says in `X-Payload-Cache` whether it
+  may be cached: `cacheable`, `cacheable; per caller`, `not-modified`, or `skipped; <reason>`. See
+  [Why a response wasn't cached](without-the-reader.md#why-a-response-wasnt-cached).
+- `GET /api/payload-cache/status`, as an admin user, lists the tracked collections and globals, the
+  transport and each one's read modes.
+
 ## Common problems
 
 **Edits don't show up.**
@@ -117,8 +125,8 @@ What the suites cover:
 - **Read caching** (`test/integration/read-caching.test.ts`): the opt-in `read` options. Defaults
   off, per-collection and plugin-wide settings, the public route's guards, the Local API mode's
   bypasses, the uncached-page notice, a disabled plugin, and all modes combined.
-- **End to end** ([`e2e/`](../e2e/README.md)): both examples under `next build && next start`, every
-  page (`cms` and plain Local API) through edits, publish, unpublish, trash, restore, delete, global
-  edits, preview and Server Actions, plus the public REST route, a page with no cache directive
-  (`read.localApi` under Cache Components) and a concurrency race hammer. Both examples were also
-  run on Vercel, where the public route is checked at the CDN.
+- **End to end** ([`e2e/`](../e2e/README.md)): both blog examples under `next build && next start`,
+  every page (`cms` and plain Local API) through edits, publish, unpublish, trash, restore, delete,
+  global edits, preview and Server Actions, plus the public REST route, a page with no cache
+  directive (`read.localApi` under Cache Components) and a concurrency race hammer. Both examples
+  were also run on Vercel, where the public route is checked at the CDN.

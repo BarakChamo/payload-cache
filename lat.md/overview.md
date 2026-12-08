@@ -52,6 +52,8 @@ code out of the core.
 - `payload-cache/testing`: [[packages/payload-cache/src/transports/memory.ts#memoryTransport]] and
   [[packages/payload-cache/src/testing/index.ts#isInvalidatedBy]] for users' own tests.
 
+The tarball also ships [[docs/agents.md]], a self-contained guide for coding agents in users' projects, at `node_modules/payload-cache/docs/agents.md`: [[packages/payload-cache/scripts/prepack.mjs]] copies it with absolute links. [[docs/capabilities.md]] is its human counterpart, and [[llms.txt]] indexes the docs.
+
 `next`, `react` and `@vercel/functions` are optional peers. `next/*` modules are imported dynamically inside try/catch, so the plugin and reader run where Next.js is absent (verified by [[tests#Reader#The reader works without Next.js]]). The Runtime Cache code is a separate entry point because it imports `@vercel/functions` statically: bundlers resolve imports at build time, so keeping it in `payload-cache/vercel` would break builds of apps that only use [[packages/payload-cache/src/vercel/index.ts#vercelTransport]].
 
 ## Repository layout

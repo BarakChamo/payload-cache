@@ -29,7 +29,7 @@
 		"release": "cd packages/payload-cache && npm publish --access public",
 		"release:dry": "cd packages/payload-cache && npm publish --access public --dry-run",
 		"setup:git": "git config blame.ignoreRevsFile .git-blame-ignore-revs",
-		"generate": "bun run build && bun run --cwd examples/website generate && bun run --cwd examples/without-cache-components generate"
+		"generate": "bun run build && bun run --cwd examples/website generate && bun run --cwd examples/without-cache-components generate && bun run --cwd examples/streaming generate && bun run --cwd examples/streaming-cms generate && bun run --cwd examples/streaming-web generate"
 	},
 	"devDependencies": {
 		"@types/node": "26.6.11",

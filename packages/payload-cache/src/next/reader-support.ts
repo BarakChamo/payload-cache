@@ -3,6 +3,7 @@ import type { Payload } from 'payload'
 import { field, isRecord } from '../core/guards.js'
 import { stableStringify } from '../core/hash.js'
 import { infoOnce, warnOnce } from '../core/logger.js'
+import { readSharedOptions } from '../core/options.js'
 import type { ReadOperation } from '../core/read-tags.js'
 import type { Logger } from '../core/types.js'
 import { READ_CONTEXT_KEY } from '../plugin/reads.js'
@@ -138,6 +139,12 @@ export async function loadUser(
 	const auth: unknown = collection?.auth
 	if (auth === undefined || auth === false) {
 		throw new Error(`[payload-cache] cms.as(): "${user.collection}" is not an auth collection`)
+	}
+	// Signed-in entries depend on the signed-in tag, which writes send only with `read.users` on.
+	if (!readSharedOptions(payload.config).signedInReads) {
+		throw new Error(
+			'[payload-cache] cms.as(): turn on `read.users` in payloadCache() for what these reads touch. Without it, writes do not expire what a signed-in user sees.',
+		)
 	}
 	const depth = field(auth, 'depth')
 	const doc = await payload.findByID({

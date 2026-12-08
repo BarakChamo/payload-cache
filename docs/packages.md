@@ -29,13 +29,17 @@ point is a separate module, so bundles stay small and optional dependencies stay
 
 ## `payload-cache/next`
 
-| Export                                   | Description                                                                                                                                                                                                                                        |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createCache({ config, ... })`           | The cached reader: `find`, `findOne`, `findByID`, `findGlobal`, `count`. See [Reading data](reading.md).                                                                                                                                           |
-| `createRevalidateRoute({ secret, ... })` | A Route Handler that receives `webhookTransport` batches and calls `revalidateTag`.                                                                                                                                                                |
-| `createPublicApiRoute({ config })`       | A Route Handler serving anonymous REST reads (and, with `graphql`, GraphQL queries over GET) of collections and globals with `read.http`, with CDN cache headers and tags. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest). |
-| `createApiRoute({ config })`             | A Route Handler serving REST reads (and GraphQL queries) to anonymous and signed-in callers with their own access, privately, with ETags and 304s. See [Signed-in users](signed-in-users.md#rest-and-graphql-for-signed-in-callers).               |
-| `nextTransport(options?)`                | Same as the root export.                                                                                                                                                                                                                           |
+| Export                                                                                      | Description                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createCache({ config, ... })`                                                              | The cached reader: `find`, `findOne`, `findByID`, `findGlobal`, `count`. See [Reading data](reading.md).                                                                                                                                           |
+| `createRevalidateRoute({ secret, ... })`                                                    | A Route Handler that receives `webhookTransport` batches and calls `revalidateTag`.                                                                                                                                                                |
+| `createPublicApiRoute({ config })`                                                          | A Route Handler serving anonymous REST reads (and, with `graphql`, GraphQL queries over GET) of collections and globals with `read.http`, with CDN cache headers and tags. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest). |
+| `createApiRoute({ config })`                                                                | A Route Handler serving REST reads (and GraphQL queries) to anonymous and signed-in callers with their own access, privately, with ETags and 304s. See [Signed-in users](signed-in-users.md#rest-and-graphql-for-signed-in-callers).               |
+| `nextTransport(options?)`                                                                   | Same as the root export.                                                                                                                                                                                                                           |
+| `PUBLIC_API_PARAMS`, `PUBLIC_API_CACHE_HEADER`, `CACHE_TAGS_HEADER`, `IF_NONE_MATCH_HEADER` | The routes' default query parameters and header names (`X-Payload-Cache`, `X-Payload-Cache-Tags`, `X-Payload-If-None-Match`).                                                                                                                      |
+
+`createCache` and the API routes load Payload on first use. `createRevalidateRoute` and
+`nextTransport` don't, so a frontend without Payload can use them.
 
 ## `payload-cache/vercel`
 
@@ -76,9 +80,9 @@ turn it off with `admin: { panel: false }`.
 
 ## Peer dependencies
 
-| Package             | Version                   | Required                                           |
-| ------------------- | ------------------------- | -------------------------------------------------- |
-| `payload`           | `^3.80.0` or `4.0.0` beta | Yes                                                |
-| `next`              | `>=16 <17`                | For `payload-cache/next` and the default transport |
-| `react`             | `^19`                     | For the admin panel                                |
-| `@vercel/functions` | `>=2`                     | Only for `payload-cache/vercel/runtime-cache`      |
+| Package             | Version                   | Required                                                                                                                                                       |
+| ------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payload`           | `^3.80.0` or `4.0.0` beta | For the plugin, `createCache` and the API routes. Optional, so a frontend that only uses `payload-cache/remote` and `createRevalidateRoute` doesn't install it |
+| `next`              | `>=16 <17`                | For `payload-cache/next`, the default transport, and tagging in `payload-cache/remote`                                                                         |
+| `react`             | `^19`                     | For the admin panel                                                                                                                                            |
+| `@vercel/functions` | `>=2`                     | Only for `payload-cache/vercel/runtime-cache`                                                                                                                  |

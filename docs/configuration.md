@@ -145,6 +145,67 @@ For a separate frontend reading `createApiRoute`. See [A separate frontend](sepa
 `Authorization: JWT <token>`; an expired one (by its `exp` claim) throws, and a kept body never
 outlives it. Errors carry the CMS's error message.
 
+## Revalidate route: `createRevalidateRoute({ secret })`
+
+```ts
+// app/api/payload-cache/route.ts
+import { createRevalidateRoute } from 'payload-cache/next'
+export const POST = createRevalidateRoute({ secret: process.env.PAYLOAD_CACHE_SECRET })
+```
+
+Receives `webhookTransport` batches and calls `revalidateTag`. It doesn't need Payload installed.
+
+| Option         | Type                  | Default                                | Description                                                                                           |
+| -------------- | --------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `secret`       | `string \| undefined` | —                                      | The secret shared with `webhookTransport`. Missing or under 32 characters: every request answers 500. |
+| `tagPrefix`    | `string`              | any                                    | Only accept tags with this prefix, e.g. `'pc:'`.                                                      |
+| `profiles`     | `{ soft?, hard? }`    | `{ soft: 'max', hard: { expire: 0 } }` | Profiles passed to `revalidateTag`.                                                                   |
+| `raceWindowMs` | `number`              | `2000`                                 | Invalidate the same tags once more this long later; `0` disables.                                     |
+
+## Transports
+
+See [Transports](transports.md) for when to use each.
+
+| Transport                               | Import                                  | Options                                                                                                                                                                                                                                                                                              |
+| --------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nextTransport(options?)`               | `payload-cache` or `payload-cache/next` | `useUpdateTag` (default `true`): `updateTag` for immediate batches in Server Actions. `raceWindowMs` (default `2000`, `0` disables).                                                                                                                                                                 |
+| `webhookTransport(options)`             | `payload-cache`                         | `url` and `secret` (32+ characters) are required; `headers`; `timeoutMs` (default `10000`); `retries` (default `3`). A missing `url` or short `secret` doesn't throw: the plugin logs an error at startup and every push fails with it, so the fallback runs.                                        |
+| `vercelTransport(options?)`             | `payload-cache/vercel`                  | `token`, `projectId`, `teamId` (defaults: `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID`) or `teamSlug`; `target` (`'production'` or `'preview'`, default every environment); `retries` (default `4`); `maxRetryWaitMs` (default `5000`); `raceWindowMs` (default `2000`); `apiUrl`; `fetch`. |
+| `vercelRuntimeCacheTransport(options?)` | `payload-cache/vercel/runtime-cache`    | `namespace` (default `'payload-cache'`, the same as the store's); `raceWindowMs` (default `2000`). Works only inside a Vercel Function invocation.                                                                                                                                                   |
+| `combineTransports(...transports)`      | `payload-cache`                         | Sends each batch to every transport. Its name joins theirs with `+`.                                                                                                                                                                                                                                 |
+| `memoryTransport()`                     | `payload-cache/testing`                 | None. Records `batches` and the `soft`, `hard` and `all` tag sets; `clear()` resets them.                                                                                                                                                                                                            |
+
+A custom transport implements `Transport`:
+
+| Field         | Type                         | Description                                                                                                                                   |
+| ------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | `string`                     | Shown in logs and `onInvalidate`. A store names its transport here in `expiredBy`.                                                            |
+| `send`        | `(batch, ctx) => Promise<…>` | Returns `{ ok: true }`, or `{ ok: false, reason: 'error' \| 'no-request-scope' \| 'unavailable', error? }` to hand the batch to the fallback. |
+| `afterCommit` | `boolean`                    | Wait for the database transaction to commit, then send in the background.                                                                     |
+| `problem`     | `string`                     | Why the transport can't send (a missing option). The plugin logs it as an error at startup; `send` should fail with it.                       |
+
+## Stores
+
+A store is an extra key-value cache with tags, for `createCache({ store })`, `createPublicApiRoute`
+and `createApiRoute` (ETags), and `createRemoteClient` (kept bodies).
+
+`vercelRuntimeStore(options?)`, from `payload-cache/vercel/runtime-cache` (needs
+`@vercel/functions`):
+
+| Option      | Type     | Default           | Description                                                                             |
+| ----------- | -------- | ----------------- | --------------------------------------------------------------------------------------- |
+| `ttl`       | `number` | `86400`           | Entry lifetime in seconds. Entries also expire by tag, and never outlive `read.maxAge`. |
+| `namespace` | `string` | `'payload-cache'` | Runtime Cache namespace. Use the same on `vercelRuntimeCacheTransport`.                 |
+
+It's expired only by `vercelRuntimeCacheTransport()` with the same namespace. When the plugin's
+transport lacks it, `createCache` and the API routes warn once (in production too) and leave the
+store unused. `createRemoteClient` doesn't check: its bodies are revalidated with the CMS on every
+read.
+
+A custom store implements `CacheStore`: `name`, `get(key)`, `set(key, value, { tags, ttl })`
+(`ttl` in seconds, the longest it may keep the entry) and, optionally, `expiredBy`, the name of the
+transport whose sends expire its entries. Your transport must expire the same tags in that store.
+
 ## Environment variables
 
 | Variable                                              | Effect                             |

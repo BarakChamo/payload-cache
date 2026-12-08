@@ -18,7 +18,11 @@ let config: SanitizedConfig
 beforeAll(async () => {
 	// Next.js's server runtime installs this global; its work-unit storage needs it to load.
 	Object.assign(globalThis, { AsyncLocalStorage })
-	config = await makeConfig({ name: 'unit_reader' })
+	// `cms.as()` needs read.users on somewhere.
+	config = await makeConfig({
+		collections: { posts: { read: { users: true } } },
+		name: 'unit_reader',
+	})
 })
 
 type LogFn = (msg: string) => void
@@ -379,6 +383,19 @@ describe('cms.as(user)', () => {
 		await expect(
 			cms.as({ collection: 'posts', id: 1 }).find({ collection: 'posts' }),
 		).rejects.toThrow(/not an auth collection/u)
+	})
+
+	// @lat: [[tests#Reader#Reading as a user needs read.users]]
+	it('refuses to read as a user when the plugin has read.users off everywhere', async () => {
+		const { payload } = fakePayload()
+		const custom = { payloadCache: { signedInReads: false } }
+		const cms = createCache(
+			{ payload: { ...payload, config: { ...config, custom } } },
+			scopeModules({ mode: 'scope' }).internals,
+		)
+		await expect(
+			cms.as({ collection: 'users', id: 5 }).find({ collection: 'posts' }),
+		).rejects.toThrow(/read\.users/u)
 	})
 })
 

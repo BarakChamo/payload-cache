@@ -36,7 +36,8 @@ when the package is listed in `serverExternalPackages`.
 
 Each read loads the user fresh by id at the collection's auth depth
 ([[packages/payload-cache/src/next/reader-support.ts#loadUser]]; a missing user reads as an
-anonymous visitor, a collection without auth throws) and runs with `overrideAccess: false` and that
+anonymous visitor; a collection without auth throws, and so does a plugin with `read.users` off
+everywhere, because writes would then never send the signed-in tag) and runs with `overrideAccess: false` and that
 user. Its tags add the user document's tag and the
 [[packages/payload-cache/src/core/read-tags.ts#signedInTags|signed-in tags]] of every collection
 it touched; store and `unstable_cache` keys add the user, so no two users share an entry. See

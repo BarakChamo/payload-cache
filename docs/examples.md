@@ -1,13 +1,16 @@
 # Examples
 
-Two small blogs show payload-cache end to end. Both have the same content model, seed script and
-pages:
+Five example apps show payload-cache end to end: two blogs that differ in how Next.js caches them,
+and a TV catalogue with signed-in viewers, in one app and split into a CMS and a separate frontend.
+To pick a feature first, see [Which feature do I need?](capabilities.md).
+
+The two blogs have the same content model, seed script and pages:
 
 - posts, authors and categories, with drafts and trash;
 - a header global;
 - a home page, post pages and author pages.
 
-They differ in how Next.js caches them.
+How each example caches:
 
 | Example                                                                     | Next.js caching                                                                            | Tags                                    | Pick it when                                              |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------- | --------------------------------------------------------- |
@@ -16,8 +19,8 @@ They differ in how Next.js caches them.
 | [`examples/streaming`](../examples/streaming)                               | Cache Components, Partial Prerendering; a per-viewer part streamed per request, not cached | Precise                                 | Shared content and a small per-user part on one page      |
 | [`examples/streaming-cms` + `-web`](#two-apps-a-separate-frontend)          | Cache Components in a frontend without Payload; the CMS pushes edits by webhook            | Precise                                 | The frontend is a separate app (another project or team)  |
 
-The data-access code is the same in both. Moving from the second to the first takes a config change
-and some `"use cache"` directives.
+The data-access code is the same in both blogs. Moving from the second to the first takes a config
+change and some `"use cache"` directives.
 
 ## Run one
 
@@ -48,22 +51,22 @@ On Vercel the examples also read the `DATABASE_URL` that the Neon integration se
 
 ## `examples/website`
 
-| File                                               | What it shows                                                                                                                                                |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/payload.config.ts`                            | `payloadCache()` with defaults; a webhook fallback for scripts                                                                                               |
-| `src/lib/cms.ts`                                   | `createCache({ config })`: the one reader you import everywhere                                                                                              |
-| `src/lib/queries.ts`                               | `"use cache"` data functions, and a `"use cache: remote"` header read                                                                                        |
-| `src/app/(frontend)/posts/[slug]/page.tsx`         | Static pages per slug; `notFound()` for unpublished posts                                                                                                    |
-| `src/app/(frontend)/posts/[slug]/actions.ts`       | A Server Action with `immediate: true`, so its response shows the new value                                                                                  |
-| `src/app/(frontend)/api/preview/route.ts`          | Draft mode for logged-in editors; drafts never enter the cache                                                                                               |
-| `src/app/(frontend)/api/payload-cache/route.ts`    | `createRevalidateRoute`: receives invalidations from writes outside a request                                                                                |
-| `src/app/(frontend)/plain/page.tsx`                | The home page with plain `payload.find()`, `count()` and `findGlobal()` in `"use cache"`, tagged by the opt-in `read: { tag: true }`                         |
-| `src/app/(frontend)/plain/[slug]/page.tsx`         | The post page with plain `payload.find()` in `"use cache"`, tagged by the opt-in `read: { tag: true }`                                                       |
-| `src/app/(frontend)/plain-render/page.tsx`         | Plain `payload.find()` and `findGlobal()` with no cache directive at all, cached by the experimental `read: { localApi: true }`; Next.js still prerenders it |
-| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads and GraphQL queries (GET) with CDN cache headers (`read: { http: true }`)                                       |
-| `src/app/(frontend)/cms-api/[...slug]/route.ts`    | `createApiRoute`: REST and GraphQL for anonymous and signed-in callers, private, with ETags and 304s from Runtime Cache (`read: { users: true }`)            |
-| `src/app/(frontend)/account/page.tsx`              | A signed-in page split for caching: the shared part cached for everyone, the editor's drafts cached per user with `cms.as(user)` in `"use cache: remote"`    |
-| `next.config.mjs`                                  | `cacheComponents: true`, `partialPrefetching: false`                                                                                                         |
+| File                                               | What it shows                                                                                                                                                                 |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/payload.config.ts`                            | `payloadCache()` with the opt-in `read` options; `combineTransports(nextTransport(), vercelRuntimeCacheTransport())` for the `/cms-api` store; a webhook fallback for scripts |
+| `src/lib/cms.ts`                                   | `createCache({ config })`: the one reader you import everywhere                                                                                                               |
+| `src/lib/queries.ts`                               | `"use cache"` data functions, and a `"use cache: remote"` header read                                                                                                         |
+| `src/app/(frontend)/posts/[slug]/page.tsx`         | Static pages per slug; `notFound()` for unpublished posts                                                                                                                     |
+| `src/app/(frontend)/posts/[slug]/actions.ts`       | A Server Action with `immediate: true`, so its response shows the new value                                                                                                   |
+| `src/app/(frontend)/api/preview/route.ts`          | Draft mode for logged-in editors; drafts never enter the cache                                                                                                                |
+| `src/app/(frontend)/api/payload-cache/route.ts`    | `createRevalidateRoute`: receives invalidations from writes outside a request                                                                                                 |
+| `src/app/(frontend)/plain/page.tsx`                | The home page with plain `payload.find()`, `count()` and `findGlobal()` in `"use cache"`, tagged by the opt-in `read: { tag: true }`                                          |
+| `src/app/(frontend)/plain/[slug]/page.tsx`         | The post page with plain `payload.find()` in `"use cache"`, tagged by the opt-in `read: { tag: true }`                                                                        |
+| `src/app/(frontend)/plain-render/page.tsx`         | Plain `payload.find()` and `findGlobal()` with no cache directive at all, cached by the experimental `read: { localApi: true }`; Next.js still prerenders it                  |
+| `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads and GraphQL queries (GET) with CDN cache headers (`read: { http: true }`)                                                        |
+| `src/app/(frontend)/cms-api/[...slug]/route.ts`    | `createApiRoute`: REST and GraphQL for anonymous and signed-in callers, private, with ETags and 304s from Runtime Cache (`read: { users: true }`)                             |
+| `src/app/(frontend)/account/page.tsx`              | A signed-in page split for caching: the shared part cached for everyone, the editor's drafts cached per user with `cms.as(user)` in `"use cache: remote"`                     |
+| `next.config.mjs`                                  | `cacheComponents: true`, `partialPrefetching: false`                                                                                                                          |
 
 Every cached component renders a `data-rendered-at` timestamp. Reload a page and it stays the same;
 edit something the component shows and it changes. Try these:
@@ -141,7 +144,8 @@ See the frontend's [README](../examples/streaming-web/README.md) for what to cli
 
 ## Tested
 
-Both examples, including the `/plain` pages and `/public-api`, run in CI under
+Both blogs, including the `/plain` pages and `/public-api`, run in CI under
 `next build && next start` on Payload 3, Payload 4 beta (website only), SQLite, Postgres and
 MongoDB, through the [end-to-end suite](../e2e/README.md). Both were also deployed to Vercel with
-Neon Postgres and passed the same suite.
+Neon Postgres and passed the same suite. The streaming examples aren't run in CI; check them with
+their `bun run smoke` scripts.

@@ -154,16 +154,26 @@ import { vercelRuntimeStore } from 'payload-cache/vercel/runtime-cache' // needs
 export const cms = createCache({ config, store: vercelRuntimeStore({ ttl: 86_400 }) })
 ```
 
+```ts
+// payload.config.ts: writes must expire the store's entries
+import { combineTransports, nextTransport, payloadCache } from 'payload-cache'
+import { vercelRuntimeCacheTransport } from 'payload-cache/vercel/runtime-cache'
+
+payloadCache({ transport: combineTransports(nextTransport(), vercelRuntimeCacheTransport()) })
+```
+
 - A hit returns the stored result without touching Payload. Inside `"use cache"` it re-attaches the
   stored tags.
-- On Vercel, `revalidateTag` from the plugin's default transport also expires Runtime Cache entries
-  by tag. So does the Vercel REST transport. See [Deploying on Vercel](vercel.md).
+- The store needs `vercelRuntimeCacheTransport()`, with the same namespace, in the plugin's
+  transport. Without it the reader warns once (in production too) and doesn't use the store, so
+  reads stay correct, only slower. See [Stores](configuration.md#stores).
 - Off Vercel, `getCache()` falls back to an in-memory cache per process.
 - Store errors never fail a read; they're logged as warnings.
 - Keys are SHA-256 hashes of the operation and its arguments.
 
-Implement `CacheStore` (`name`, `get(key)`, `set(key, value, { tags })`) to use another store such
-as Redis. Your transport must then expire the same tags in that store.
+Implement `CacheStore` (`name`, `get(key)`, `set(key, value, { tags, ttl })`, and optionally
+`expiredBy`) to use another store such as Redis. Your transport must then expire the same tags in
+that store.
 
 ## Data the reader doesn't read
 

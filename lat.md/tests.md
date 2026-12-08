@@ -432,6 +432,10 @@ Store and `unstable_cache` entries of different users, and of anonymous reads, n
 
 `cms.as` with a collection that has no auth throws instead of reading as a non-user.
 
+### Reading as a user needs read.users
+
+With the plugin installed and `read.users` off everywhere, `cms.as` throws: writes would not send the signed-in tag its entries depend on, so they would go stale.
+
 ### Reads never outlive read.maxAge
 
 A cache scope stored for longer than `read.maxAge` is lowered to it and a shorter one is left alone; `unstable_cache` revalidation and store entries default to the cap.

@@ -95,8 +95,8 @@ export interface HttpCacheOptions {
 
 export interface LocalApiCacheOptions {
 	/**
-	 * @description `revalidate` for `unstable_cache`, in seconds, or false to rely on tags only. @default
-	 * false.
+	 * @description `revalidate` for `unstable_cache`, in seconds, or false to rely on tags only. Never
+	 * above `read.maxAge`, which is also the default.
 	 */
 	revalidate?: false | number
 }
@@ -203,6 +203,8 @@ export interface ResolvedSharedOptions {
 	maxAge: null | number
 	debug: boolean
 	enabled: boolean
+	/** @description False when the plugin is installed with `read.users` off everywhere. */
+	signedInReads: boolean
 }
 
 export const SHARED_OPTIONS_KEY = 'payloadCache'
@@ -242,6 +244,7 @@ export function readSharedOptions(config: unknown): ResolvedSharedOptions {
 		maxAge: resolveMaxAge(shared?.maxAge),
 		namespace: typeof shared?.namespace === 'string' ? shared.namespace : undefined,
 		prefix: typeof shared?.prefix === 'string' ? shared.prefix : 'pc',
+		signedInReads: shared?.signedInReads !== false,
 		tagBudget: typeof shared?.tagBudget === 'number' ? shared.tagBudget : 32,
 	}
 }

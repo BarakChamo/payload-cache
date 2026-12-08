@@ -16,7 +16,9 @@ The admin panel and Payload's own `/api` are never cached.
 
 ## Turn on `read.users`
 
-Signed-in reads are cached only for collections and globals with `read.users`:
+`createApiRoute` caches signed-in answers only for collections and globals with `read.users`. Turn
+it on for the collections `cms.as` reads too. Writes send the signed-in tag that `cms.as` entries
+depend on only when `read.users` is on somewhere, so with it off everywhere `cms.as` throws.
 
 ```ts
 payloadCache({
