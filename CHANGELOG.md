@@ -3,7 +3,7 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
-## Unreleased (0.4.0)
+## 0.4.0
 
 ### Changed
 
@@ -48,7 +48,8 @@ a minor version adds features or changes behavior, and a patch version only fixe
     stale 304s and reads; the routes add `store unused: no transport expires it` to
     `X-Payload-Cache`.
   - `cms.as({ collection, id })`: the reader, reading as a signed-in user, for
-    `"use cache: remote"` functions keyed by the user's id.
+    `"use cache: remote"` functions keyed by the user's id. It throws when `read.users` is off
+    everywhere, because its entries would never be expired.
 - **`payload-cache/remote`** ([docs](docs/separate-frontend.md)): `createRemoteClient` for a
   separate Next.js app. It reads `createApiRoute` with conditional requests, keeps bodies (in
   Runtime Cache on Vercel), and tags its cache scopes with the CMS's tags so a push from the CMS
@@ -62,6 +63,9 @@ a minor version adds features or changes behavior, and a patch version only fixe
 - New examples of a streaming service: `examples/streaming` (one app) and `examples/streaming-cms`
   with `examples/streaming-web` (a separate frontend). Shows are cached for everyone; each viewer's
   watched episodes render per request.
+- Docs: [Which feature do I need?](docs/capabilities.md), a map from common situations to features,
+  and a [guide for coding agents](docs/agents.md), which ships in the package at
+  `node_modules/payload-cache/docs/agents.md`. The repository has an `llms.txt` index of the docs.
 
 ### Fixed
 
