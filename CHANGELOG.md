@@ -3,7 +3,7 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
-## Unreleased
+## 0.3.1
 
 ### Fixed
 
@@ -13,8 +13,8 @@ a minor version adds features or changes behavior, and a patch version only fixe
 - A bulk operation that throws before reaching its documents (access denied, invalid query) no
   longer defers every later write on the same request object, and an autosave that throws no
   longer hides a later edit to that collection on the same request.
-- `afterTransaction` logs a warning when it stops waiting for a commit (after 30 s) instead of
-  sending silently.
+- After-commit transports (`webhookTransport`, `vercelTransport`) log a warning when they stop
+  waiting for the database commit (after 30 s) instead of invalidating before it silently.
 
 ## 0.3.0
 
