@@ -116,6 +116,7 @@ describe('nextTransport', () => {
 		])
 	})
 
+	// @lat: [[tests#Transports#Immediate batches repeat as immediate expiries]]
 	it('repeats immediate batches as immediate expiries', async () => {
 		__setNextServerModule(fakeAfter)
 		const calls: [string, unknown][] = []
@@ -129,6 +130,7 @@ describe('nextTransport', () => {
 		expect(calls.map(([, p]) => p)).toStrictEqual([{ expire: 0 }, { expire: 0 }, { expire: 0 }])
 	})
 
+	// @lat: [[tests#Transports#The repeat is skipped when it cannot help]]
 	it('no repeat when disabled, when the first invalidation failed, or outside a request', async () => {
 		__setNextServerModule(fakeAfter)
 		__setNextCacheModule({ revalidateTag: () => {} })
@@ -203,6 +205,7 @@ describe('nextTransport', () => {
 		expect(isNoRequestScopeError(new Error('ECONNRESET'))).toBe(false)
 	})
 
+	// @lat: [[tests#Transports#Missing next/cache reports unavailable]]
 	it('reports unavailable when next/cache cannot load', async () => {
 		__setNextCacheModule(null)
 		await expect(nextTransport().send(batch(), ctx)).resolves.toMatchObject({
@@ -226,11 +229,13 @@ describe('webhook', () => {
 		await expect(verifyWebhook(secret, '{"a":1}', old)).resolves.toBe(false)
 	})
 
+	// @lat: [[tests#Transports#Webhook options are validated]]
 	it('validates options', () => {
 		expect(() => webhookTransport({ secret, url: '' })).toThrow(/url/u)
 		expect(() => webhookTransport({ secret: 'short', url: 'https://x' })).toThrow(/32/u)
 	})
 
+	// @lat: [[tests#Transports#The webhook round-trips through the revalidate route]]
 	it('end to end through createRevalidateRoute', async () => {
 		const route = createRevalidateRoute({ secret })
 		const fetchMock = vi.fn<typeof fetch>(async (_url, init) =>
@@ -255,6 +260,7 @@ describe('webhook', () => {
 		}
 	})
 
+	// @lat: [[tests#Transports#The revalidate route repeats after the race window]]
 	it('route repeats the invalidation after the race window', async () => {
 		__setNextServerModule(fakeAfter)
 		const route = createRevalidateRoute({ raceWindowMs: 1, secret })
@@ -296,6 +302,7 @@ describe('webhook', () => {
 		expect(unconfigured.status).toBe(500)
 	})
 
+	// @lat: [[tests#Transports#The webhook retries 5xx then fails]]
 	it('retries 5xx then gives up with an error result', async () => {
 		const fetchMock = vi.fn<typeof fetch>(async () => new Response('boom', { status: 503 }))
 		vi.stubGlobal('fetch', fetchMock)
@@ -373,6 +380,7 @@ describe('vercelTransport', () => {
 		expect(fetch403).toHaveBeenCalledTimes(1)
 	})
 
+	// @lat: [[tests#Transports#The Vercel transport fails fast on long rate limits]]
 	it('fails fast when rate limited for longer than maxRetryWaitMs', async () => {
 		const limited = vi.fn<typeof fetch>(
 			async () =>
@@ -394,6 +402,7 @@ describe('vercelTransport', () => {
 		expect(Date.now() - started).toBeLessThan(1000)
 	})
 
+	// @lat: [[tests#Transports#The Vercel transport repeats after the race window]]
 	it('repeats the purge after raceWindowMs, in the background', async () => {
 		const urls: string[] = []
 		const fetchMock = vi.fn<typeof fetch>(async (url) => {
@@ -421,6 +430,7 @@ describe('vercelTransport', () => {
 		])
 	})
 
+	// @lat: [[tests#Transports#The Vercel transport needs credentials]]
 	it('is unavailable without credentials', async () => {
 		const t = vercelTransport({ projectId: undefined, token: undefined })
 		vi.stubEnv('VERCEL_PROJECT_ID', undefined)
@@ -438,6 +448,7 @@ describe('vercelTransport', () => {
 })
 
 describe('combineTransports', () => {
+	// @lat: [[tests#Transports#Combined transports send inline members and report the first failure]]
 	it('sends to all inline transports and reports the first failure', async () => {
 		const a = memoryTransport()
 		const b = memoryTransport({ result: { ok: false, reason: 'no-request-scope' } })
@@ -451,6 +462,7 @@ describe('combineTransports', () => {
 		expect(b.batches).toHaveLength(1)
 	})
 
+	// @lat: [[tests#Transports#Combined after-commit members run in the background]]
 	it('runs after-commit members in the background', async () => {
 		const inline = memoryTransport()
 		const remote = { ...memoryTransport(), afterCommit: true }
@@ -465,6 +477,7 @@ describe('combineTransports', () => {
 		expect(remote.batches).toHaveLength(1)
 	})
 
+	// @lat: [[tests#Transports#Combining needs at least one transport]]
 	it('requires at least one transport', () => {
 		expect(() => combineTransports()).toThrow(/at least one transport/u)
 	})

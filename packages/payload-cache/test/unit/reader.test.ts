@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { field } from '../../src/core/guards.js'
 import { createTagger } from '../../src/core/tags.js'
+import { probe } from '../../src/next/reader-support.js'
 import type { CacheStore, ReaderInternals, ReadInfo } from '../../src/next/reader.js'
 import { createCache } from '../../src/next/reader.js'
 import { makeConfig } from '../fixtures/config.js'
@@ -86,6 +87,7 @@ function scopeModules(opts: { draft?: boolean; mode: 'disabled' | 'outside' | 's
 }
 
 describe('createCache', () => {
+	// @lat: [[tests#Reader#The reader needs config or payload]]
 	it('requires config or payload', () => {
 		expect(() => createCache({})).toThrow(/config/u)
 	})
@@ -127,6 +129,7 @@ describe('createCache', () => {
 		expect(reads[0]?.mode).toBe('scope')
 	})
 
+	// @lat: [[tests#Reader#Access can be overridden globally or per call]]
 	it('access: override and per-call overrideAccess', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
@@ -147,6 +150,7 @@ describe('createCache', () => {
 		expect(m.tagged).toStrictEqual([t.all()])
 	})
 
+	// @lat: [[tests#Reader#draftMode false ignores draft mode]]
 	it('draftMode: false ignores draft mode', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ draft: true, mode: 'scope' })
@@ -193,6 +197,7 @@ describe('createCache', () => {
 		expect(m.unstable).not.toHaveBeenCalled()
 	})
 
+	// @lat: [[tests#Reader#Missing documents still tag their id]]
 	it('findByID returns null when not found and still tags the id', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
@@ -201,6 +206,7 @@ describe('createCache', () => {
 		expect(m.tagged).toContain(t.doc('posts', 404, 'en'))
 	})
 
+	// @lat: [[tests#Reader#Store misses write tagged entries and hits skip Payload]]
 	it('store backend: miss writes value with tags, hit skips Payload', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ mode: 'outside' })
@@ -235,6 +241,7 @@ describe('createCache', () => {
 		expect(calls).toHaveLength(2)
 	})
 
+	// @lat: [[tests#Reader#Store hits in a cache scope re-attach their tags]]
 	it('store hit inside a cache scope re-attaches the stored tags', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
@@ -272,6 +279,7 @@ describe('createCache', () => {
 		expect(payload.logger.warn).toHaveBeenCalledWith(expect.stringContaining('store broken'))
 	})
 
+	// @lat: [[tests#Reader#The reader works without Next.js]]
 	it('works without Next.js at all', async () => {
 		const { payload } = fakePayload()
 		const cms = createCache(
@@ -282,6 +290,7 @@ describe('createCache', () => {
 		expect(header.nav).toStrictEqual([])
 	})
 
+	// @lat: [[tests#Reader#Tag helpers attach custom tags]]
 	it('tags() and tag() helpers', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
@@ -289,5 +298,22 @@ describe('createCache', () => {
 		const tags = await cms.tags()
 		await cms.tag(tags.custom('navigation'))
 		expect(m.tagged).toContain('pc:x:navigation')
+	})
+})
+
+describe('probe against the installed Next.js', () => {
+	// @lat: [[tests#Reader#Scope detection matches the installed Next.js]]
+	it('classifies the real cacheTag errors: Cache Components off, and outside a cache scope', async () => {
+		const mod = await import('next/cache.js')
+		// Next.js reads this flag on every cacheTag() call to know whether Cache Components is on.
+		const flag = '__NEXT_USE_CACHE'
+		try {
+			vi.stubEnv(flag, undefined)
+			expect(probe(mod, 'pc:all')).toBe('disabled')
+			vi.stubEnv(flag, 'true')
+			expect(probe(mod, 'pc:all')).toBe('outside')
+		} finally {
+			vi.unstubAllEnvs()
+		}
 	})
 })

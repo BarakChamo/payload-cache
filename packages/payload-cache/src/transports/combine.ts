@@ -35,7 +35,7 @@ export function combineTransports(...transports: Transport[]): Transport {
 			if (deferred.length > 0) {
 				void track(
 					(async () => {
-						await afterTransaction(ctx.req)
+						await afterTransaction(ctx.req, undefined, ctx.log)
 						for (const t of deferred) {
 							const r = await safeSend(t, batch, ctx)
 							if (!r.ok) {

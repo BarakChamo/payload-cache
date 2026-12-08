@@ -14,6 +14,7 @@ afterAll(async () => {
 	await t.destroy()
 })
 
+// @lat: [[tests#Write scenarios#Creating and editing a published post emits tags]]
 test('creating and editing a published post emits tags', async () => {
 	const { payload, transport } = t
 	const author = await payload.create({

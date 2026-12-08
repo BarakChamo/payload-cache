@@ -49,8 +49,7 @@ code out of the core.
 - `payload-cache/testing`: [[packages/payload-cache/src/transports/memory.ts#memoryTransport]] and
   [[packages/payload-cache/src/testing/index.ts#isInvalidatedBy]] for users' own tests.
 
-`next`, `react` and `@vercel/functions` are optional peers; `next/*` is loaded dynamically so the
-plugin works in non-Next runtimes.
+`next`, `react` and `@vercel/functions` are optional peers. `next/*` modules are imported dynamically inside try/catch, so the plugin and reader run where Next.js is absent (verified by [[tests#Reader#The reader works without Next.js]]). The Runtime Cache code is a separate entry point because it imports `@vercel/functions` statically: bundlers resolve imports at build time, so keeping it in `payload-cache/vercel` would break builds of apps that only use [[packages/payload-cache/src/vercel/index.ts#vercelTransport]].
 
 ## Repository layout
 
@@ -58,12 +57,11 @@ A bun workspace: the package, two example apps, an end-to-end runner and a Paylo
 workspace.
 
 - [[packages/payload-cache]]: the library and its unit and integration tests.
-- [[examples/website]]: Cache Components (`"use cache"`) example.
-  [[examples/without-cache-components]]: classic ISR example using the `unstable_cache` fallback.
+- [[examples/website]] and [[examples/without-cache-components]]: two blogs with the same content model (posts, authors, categories with drafts and trash; a header global) and the same data-access code. The first uses Cache Components and gets precise tags; the second uses classic ISR with the `unstable_cache` fallback and collection-level tags. Both also exercise plain-read pages and the public API route, and both are the e2e targets. See [[docs/examples.md]].
 - [[e2e]]: real `next build && next start` runner. See [[testing#End-to-end suite]].
 - [[compat/payload4]]: installs separately and runs the same source and tests against Payload 4
   beta.
-- [[spikes]]: throwaway apps behind [[docs/spikes.md]]; not part of the product.
+- The spike apps behind [[docs/spikes.md]] were removed after the plugin shipped; they remain in git history at commit d45e0a7.
 
 ## Supported platforms
 

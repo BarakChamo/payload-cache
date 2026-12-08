@@ -18,6 +18,12 @@ symbol, without importing `@vercel/functions`) and can be awaited with
 [[packages/payload-cache/src/plugin/dispatcher.ts#waitForInvalidations]] in scripts and tests. A
 remote failure never fails the write.
 
+### Commit timeout
+
+[[packages/payload-cache/src/plugin/dispatcher.ts#afterTransaction]] stops waiting after 30 seconds and warns, then the send goes ahead before the commit.
+
+A render in between could cache the old content again, so the warning makes that rare case visible instead of silent.
+
 ## Fallbacks
 
 When a transport reports failure, `fallback` decides what happens: `'log'` (default) warns, `'job'`

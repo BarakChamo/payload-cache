@@ -67,6 +67,7 @@ describe('request context', () => {
 		})
 	})
 
+	// @lat: [[tests#Write scenarios#Immediate context marks the batch]]
 	it('context.payloadCache.immediate marks the batch', async () => {
 		await t.payload.create({
 			overrideAccess: true,
@@ -98,12 +99,14 @@ describe('request context', () => {
 		expect(t.transport.batches).toHaveLength(0)
 	})
 
+	// @lat: [[tests#Write scenarios#extraTags adds custom tags to writes]]
 	it('extraTags adds custom tags to writes', async () => {
 		t.transport.clear()
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'hello' } })
 		expect(t.transport.all.has('pc:x:note-hello')).toBe(true)
 	})
 
+	// @lat: [[tests#Write scenarios#dependsOn adds custom tags to reads]]
 	it('custom.cache.dependsOn adds tags to reads', async () => {
 		const tagged: string[] = []
 		const cms = createCache(
@@ -149,9 +152,78 @@ describe('request context', () => {
 		expect(t.transport.batches).toHaveLength(1)
 		expect(t.transport.batches.at(0)?.events).toHaveLength(2)
 	})
+
+	// @lat: [[tests#Write scenarios#A failed bulk operation does not defer later writes]]
+	it('a bulk operation that throws before its documents does not hold back later writes on the same request', async () => {
+		const note = await t.payload.create({
+			overrideAccess: true,
+			collection: 'notes',
+			data: { title: 'kept' },
+		})
+		// One request object for both calls: the Local API builds its request on it in place.
+		const req: Partial<PayloadRequest> = {}
+		// Anonymous bulk update: access throws after beforeOperation, so afterOperation never runs.
+		await expect(
+			t.payload.update({
+				collection: 'notes',
+				data: { title: 'denied' },
+				overrideAccess: false,
+				req,
+				where: { title: { equals: 'kept' } },
+			}),
+		).rejects.toThrow(/not allowed/iu)
+		t.transport.clear()
+		await t.payload.update({
+			collection: 'notes',
+			data: { title: 'edited' },
+			id: note.id,
+			overrideAccess: true,
+			req,
+		})
+		expect(t.transport.batches).toHaveLength(1)
+	})
+
+	// @lat: [[tests#Write scenarios#A failed autosave does not hide later edits]]
+	it('an autosave that throws does not hide a later edit to that collection on the same request', async () => {
+		const post = await t.payload.create({
+			overrideAccess: true,
+			collection: 'posts',
+			data: { _status: 'published', slug: 'autosave-leak', title: 'before' },
+		})
+		// A real id of a deleted post: "not found" on every database adapter.
+		const gone = await t.payload.create({
+			overrideAccess: true,
+			collection: 'posts',
+			data: { slug: 'autosave-gone', title: 'gone' },
+		})
+		await t.payload.delete({ collection: 'posts', id: gone.id, overrideAccess: true })
+		// One request object for both calls: the Local API builds its request on it in place.
+		const req: Partial<PayloadRequest> = {}
+		await expect(
+			t.payload.update({
+				autosave: true,
+				collection: 'posts',
+				data: { title: 'draft' },
+				draft: true,
+				id: gone.id,
+				overrideAccess: true,
+				req,
+			}),
+		).rejects.toThrow(/not found/iu)
+		t.transport.clear()
+		await t.payload.update({
+			collection: 'posts',
+			data: { title: 'after' },
+			id: post.id,
+			overrideAccess: true,
+			req,
+		})
+		expect(t.transport.batches).toHaveLength(1)
+	})
 })
 
 describe('collection options', () => {
+	// @lat: [[tests#Write scenarios#Immediate collections send every tag hard]]
 	it('immediate: true sends every tag of that collection with the hard profile', async () => {
 		const t = await start('immediatecol', {
 			collections: { notes: { extraTags: ['notes-feed'], immediate: true } },
@@ -170,6 +242,7 @@ describe('collection options', () => {
 		expect(t.transport.soft.has('pc:m:authors')).toBe(true)
 	})
 
+	// @lat: [[tests#Write scenarios#Untracked collections send nothing]]
 	it('collections: { slug: false } stops tracking it', async () => {
 		const t = await start('untracked', { collections: { notes: false } })
 		await t.payload.create({ overrideAccess: true, collection: 'notes', data: { title: 'quiet' } })
@@ -245,6 +318,7 @@ describe('purge endpoint and purgeCache()', () => {
 		await expect(statusOf(handler, req({ nope: 1 }))).resolves.toBe(400)
 	})
 
+	// @lat: [[tests#Write scenarios#The purge endpoint purges each scope]]
 	it('purges each scope', async () => {
 		const cases: [unknown, string[], 'hard' | 'soft'][] = [
 			[{ all: true }, ['pc:all'], 'soft'],
@@ -265,6 +339,7 @@ describe('purge endpoint and purgeCache()', () => {
 		}
 	})
 
+	// @lat: [[tests#Write scenarios#purgeCache works from server code]]
 	it('purgeCache() from server code', async () => {
 		t.transport.clear()
 		await expect(
@@ -273,6 +348,7 @@ describe('purge endpoint and purgeCache()', () => {
 		expect(t.transport.hard.has('pc:p:authors')).toBe(true)
 	})
 
+	// @lat: [[tests#Write scenarios#The status endpoint is admin-only]]
 	it('status endpoint', async () => {
 		const status = endpointHandler(t.payload, '/payload-cache/status')
 		const res = await status(req(undefined))
@@ -351,6 +427,7 @@ describe('transports and fallbacks', () => {
 		expect(fallback.all.has('pc:m:notes')).toBe(true)
 	})
 
+	// @lat: [[tests#Write scenarios#The job fallback invalidates later]]
 	it("fallback 'job' queues a job that later invalidates", async () => {
 		const { enterRequest, sent, transport } = flakyTransport()
 		const t = await start('jobfallback', { fallback: 'job', transport })

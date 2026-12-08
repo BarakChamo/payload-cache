@@ -42,6 +42,8 @@ jobs:
         run: bun run check:lint
       - name: Markdown
         run: bun run check:docs
+      - name: Knowledge graph and test specs
+        run: bun run check:lat
       - name: Unused files, exports and dependencies
         run: bun run check:knip
       - name: Types

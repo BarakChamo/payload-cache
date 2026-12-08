@@ -79,6 +79,7 @@ describe('computeWriteTags', () => {
 		expect(r.event?.locales.toSorted()).toStrictEqual(['de', 'fr'])
 	})
 
+	// @lat: [[tests#Write tags#Default-locale edits reach every fallback locale]]
 	it('editing the default locale reaches every locale that falls back to it', () => {
 		const r = run(post(), post({ title: { de: null, en: 'Hi', fr: 'Bonjour' } }))
 		for (const l of ['en', 'fr', 'de']) {
@@ -86,6 +87,7 @@ describe('computeWriteTags', () => {
 		}
 	})
 
+	// @lat: [[tests#Write tags#Non-localized edits reach every locale]]
 	it('non-localized edit reaches every locale', () => {
 		const r = run(post(), post({ slug: 'hello-2' }))
 		for (const l of ['en', 'fr', 'de']) {
@@ -95,6 +97,7 @@ describe('computeWriteTags', () => {
 		expect(r.soft.has(t.value('posts', 'slug', 'hello-2'))).toBe(true)
 	})
 
+	// @lat: [[tests#Write tags#hasMany edits emit only added and removed values]]
 	it('hasMany only emits values that were added or removed', () => {
 		const r = run(post({ categories: [1, 2] }), post({ categories: [2, 3] }))
 		expect(r.soft.has(t.value('posts', 'categories', '1'))).toBe(true)
@@ -102,6 +105,7 @@ describe('computeWriteTags', () => {
 		expect(r.soft.has(t.value('posts', 'categories', '2'))).toBe(false)
 	})
 
+	// @lat: [[tests#Write tags#Array rows emit child paths and row count]]
 	it('array rows: child paths and row count', () => {
 		const r = run(
 			post(),
@@ -148,6 +152,7 @@ describe('computeWriteTags', () => {
 		expect(run(null, post({ _status: 'draft' })).event).toBeNull()
 	})
 
+	// @lat: [[tests#Write tags#Identical snapshots emit nothing]]
 	it('identical snapshots emit nothing', () => {
 		const r = run(post(), post())
 		expect(r.event).toBeNull()
@@ -163,6 +168,7 @@ describe('computeWriteTags', () => {
 		expect([...hidden.soft]).toStrictEqual([t.existence('posts', 10), t.existence('posts')])
 	})
 
+	// @lat: [[tests#Write tags#Trash and restore change visibility]]
 	it('trash and restore', () => {
 		const trashed = run(post(), post({ deletedAt: '2026-01-02T00:00:00.000Z' }))
 		expect(trashed.event?.kind).toBe('trash')
@@ -172,6 +178,7 @@ describe('computeWriteTags', () => {
 		expect(restored.soft.has(t.membership('posts'))).toBe(true)
 	})
 
+	// @lat: [[tests#Write tags#Unpublishing one locale is a takedown for that locale]]
 	it('per-locale status (Payload 4): unpublishing one locale', () => {
 		const before = post({ _status: { de: 'published', en: 'published', fr: 'published' } })
 		const after = post({ _status: { de: 'published', en: 'published', fr: 'draft' } })
@@ -181,6 +188,7 @@ describe('computeWriteTags', () => {
 		expect(r.event?.kind).toBe('unpublish')
 	})
 
+	// @lat: [[tests#Write tags#Globals never emit membership]]
 	it('globals use the global tag and never membership', () => {
 		const r = run(
 			{ nav: [{ id: 'a', label: { en: 'Home', fr: 'Accueil', de: null }, page: 1 }] },
@@ -198,6 +206,7 @@ describe('computeWriteTags', () => {
 		expect([...r.soft].some((x) => /^pc:[mf]:/u.test(x))).toBe(false)
 	})
 
+	// @lat: [[tests#Write tags#Disabled locale tags emit locale-neutral tags]]
 	it('localeTags: false emits only locale-neutral tags', () => {
 		const r = computeWriteTags(
 			{ ...ctx, localeTags: false },
@@ -213,6 +222,7 @@ describe('computeWriteTags', () => {
 })
 
 describe('visibilityOf', () => {
+	// @lat: [[tests#Write tags#Collections without drafts are always visible]]
 	it('collections without drafts are always visible', () => {
 		expect(visibilityOf(entityOf('authors'), { id: 1 }, index)).toStrictEqual({ all: true })
 		expect(visibilityOf(entityOf('authors'), null, index)).toStrictEqual({

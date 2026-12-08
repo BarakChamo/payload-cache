@@ -21,7 +21,7 @@ precision, coarser kinds keep correctness.
 - **Membership** `m:<col>`: the result is a list whose members can change.
 - **Existence** `e:<col>:<id>`: the read held this document only as an unpopulated ID.
 - **Collection** `c:<col>`: document tags collapsed because of the [[tags#Tag budget]].
-- **Purge scope** `p:<col>` and **all**: on every read, only invalidated by explicit purges.
+- **Purge scope** `p:<col>` and **all**: on every read; invalidated by explicit purges, and `p:<col>` also by a write whose snapshot could not be read ([[write-side#Public snapshots#Unreadable snapshots]]).
 - **Custom** `x:<name>`: user-declared dependencies (`dependsOn`, `extraTags`, `cms.tag`).
 
 Overlong tags (over [[packages/payload-cache/src/core/tags.ts#MAX_TAG_LENGTH]]) and unusual

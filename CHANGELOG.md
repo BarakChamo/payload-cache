@@ -3,6 +3,19 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
+## Unreleased
+
+### Fixed
+
+- A write whose before/after snapshot cannot be read now expires every read it could affect.
+  Previously equality reads that did not contain the document (`where: { slug: { equals } }`) and
+  reads of a localized global in a non-default locale were missed and could stay stale.
+- A bulk operation that throws before reaching its documents (access denied, invalid query) no
+  longer defers every later write on the same request object, and an autosave that throws no
+  longer hides a later edit to that collection on the same request.
+- `afterTransaction` logs a warning when it stops waiting for a commit (after 30 s) instead of
+  sending silently.
+
 ## 0.3.0
 
 ### Changed

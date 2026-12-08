@@ -4,6 +4,7 @@ import { hash, stableStringify } from '../../src/core/hash.js'
 import { createTagger, MAX_TAG_LENGTH } from '../../src/core/tags.js'
 
 describe('hash', () => {
+	// @lat: [[tests#Tags#Hashes are deterministic and short]]
 	it('is deterministic and short', () => {
 		expect(hash('hello')).toBe(hash('hello'))
 		expect(hash('hello')).not.toBe(hash('hellp'))
@@ -11,6 +12,7 @@ describe('hash', () => {
 		expect(hash('')).toMatch(/^[0-9a-z]+$/u)
 	})
 
+	// @lat: [[tests#Tags#Stable stringify ignores key order]]
 	it('stableStringify ignores key order and handles dates', () => {
 		expect(stableStringify({ a: 1, b: { c: 2, d: [1, 2] } })).toBe(
 			stableStringify({ b: { d: [1, 2], c: 2 }, a: 1 }),
@@ -24,6 +26,7 @@ describe('hash', () => {
 describe('createTagger', () => {
 	const t = createTagger()
 
+	// @lat: [[tests#Tags#Tags are readable]]
 	it('builds readable tags', () => {
 		expect(t.all()).toBe('pc:all')
 		expect(t.doc('posts', 12)).toBe('pc:d:posts:12')
@@ -56,6 +59,7 @@ describe('createTagger', () => {
 		expect(long.length).toBeLessThanOrEqual(MAX_TAG_LENGTH)
 	})
 
+	// @lat: [[tests#Tags#Namespaces keep apps apart]]
 	it('namespaces and owns', () => {
 		const ns = createTagger({ namespace: 'site-a', prefix: 'cms' })
 		expect(ns.doc('posts', 1)).toBe('cms:site-a:d:posts:1')
@@ -66,6 +70,7 @@ describe('createTagger', () => {
 		)
 	})
 
+	// @lat: [[tests#Tags#Invalid prefixes are rejected]]
 	it('rejects invalid prefixes', () => {
 		expect(() => createTagger({ prefix: 'has space' })).toThrow(/prefix/u)
 		expect(() => createTagger({ prefix: '' })).toThrow(/prefix/u)

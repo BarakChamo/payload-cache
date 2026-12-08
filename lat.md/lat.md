@@ -16,3 +16,4 @@ anchors source code to these definitions. Install the `lat` command with `npm i 
 - [[testing]] — unit, integration, oracle and end-to-end test intent
 - [[tests]] — specs for the tests that guard invalidation and safety rules, each tied to its test by
   an `@lat:` comment
+- [[schema]] — the schema index: field paths, value normalization, locale fallbacks, joins
