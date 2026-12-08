@@ -9,7 +9,6 @@ import type {
 	PayloadHandler,
 	PayloadRequest,
 } from 'payload'
-import { createLocalReq } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { InvalidationBatch, Transport } from '../../src/core/types.js'
@@ -161,7 +160,8 @@ describe('request context', () => {
 			collection: 'notes',
 			data: { title: 'kept' },
 		})
-		const req = await createLocalReq({}, t.payload)
+		// One request object for both calls: the Local API builds its request on it in place.
+		const req: Partial<PayloadRequest> = {}
 		// Anonymous bulk update: access throws after beforeOperation, so afterOperation never runs.
 		await expect(
 			t.payload.update({
@@ -197,7 +197,8 @@ describe('request context', () => {
 			data: { slug: 'autosave-gone', title: 'gone' },
 		})
 		await t.payload.delete({ collection: 'posts', id: gone.id, overrideAccess: true })
-		const req = await createLocalReq({}, t.payload)
+		// One request object for both calls: the Local API builds its request on it in place.
+		const req: Partial<PayloadRequest> = {}
 		await expect(
 			t.payload.update({
 				autosave: true,
