@@ -58,3 +58,8 @@ examples/*/package-lock.json
 
 # Claude Code agent worktrees
 .claude/worktrees/
+.lat-build
+.mcp.json
+.pi
+.opencode
+.codex

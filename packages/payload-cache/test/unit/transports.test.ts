@@ -91,6 +91,7 @@ afterEach(() => {
 })
 
 describe('nextTransport', () => {
+	// @lat: [[tests#Transports#The next transport repeats after the race window]]
 	it('repeats the invalidation after the race window (inside after())', async () => {
 		// A render that started before the write and is stored after revalidateTag would count as
 		// fresh (Next.js stamps ISR entries when they are stored); the repeat expires it.
@@ -151,6 +152,7 @@ describe('nextTransport', () => {
 		await expect(nextTransport().send(batch(), ctx)).resolves.toStrictEqual({ ok: true })
 	})
 
+	// @lat: [[tests#Transports#Soft tags use the soft profile and hard tags expire]]
 	it('soft tags use the soft profile, hard tags expire immediately', async () => {
 		const calls: [string, unknown][] = []
 		__setNextCacheModule({ revalidateTag: record(calls) })
@@ -162,6 +164,7 @@ describe('nextTransport', () => {
 		])
 	})
 
+	// @lat: [[tests#Transports#Immediate batches use updateTag]]
 	it('immediate batches use updateTag, falling back to an immediate expiry', async () => {
 		const updated: string[] = []
 		const expired: string[] = []
@@ -179,6 +182,7 @@ describe('nextTransport', () => {
 		expect(expired).toStrictEqual(['pc:m:posts'])
 	})
 
+	// @lat: [[tests#Transports#No-request-scope errors trigger the fallback]]
 	it('classifies "no request scope" errors so the fallback runs', async () => {
 		__setNextCacheModule({
 			revalidateTag: (tag) => {
@@ -211,6 +215,7 @@ describe('nextTransport', () => {
 describe('webhook', () => {
 	const secret = 's'.repeat(40)
 
+	// @lat: [[tests#Transports#Webhook signatures reject tampering and staleness]]
 	it('sign and verify, rejecting tampering and stale signatures', async () => {
 		const sig = await signWebhook(secret, '{"a":1}')
 		await expect(verifyWebhook(secret, '{"a":1}', sig)).resolves.toBe(true)
@@ -271,6 +276,7 @@ describe('webhook', () => {
 		])
 	})
 
+	// @lat: [[tests#Transports#The revalidate route rejects bad signatures and foreign tags]]
 	it('route rejects bad signatures, missing secrets and foreign tags', async () => {
 		const route = createRevalidateRoute({ secret, tagPrefix: 'pc:' })
 		const body = JSON.stringify({ events: [], hard: [], soft: ['other:tag', 'pc:m:posts'], v: 1 })
@@ -307,6 +313,7 @@ describe('webhook', () => {
 })
 
 describe('vercelTransport', () => {
+	// @lat: [[tests#Transports#The Vercel transport chunks and splits by profile]]
 	it('chunks tags by 16, deletes hard tags, invalidates soft ones', async () => {
 		const calls: { body: unknown; url: string }[] = []
 		const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
@@ -339,6 +346,7 @@ describe('vercelTransport', () => {
 		expect(headers.get('authorization')).toBe('Bearer tok')
 	})
 
+	// @lat: [[tests#Transports#The Vercel transport backs off on 429]]
 	it('backs off on 429 and fails fast on 4xx', async () => {
 		const fetch429 = vi
 			.fn<typeof fetch>()

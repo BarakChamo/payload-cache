@@ -29,6 +29,9 @@
 		"**/payload-types.ts",
 		"**/importMap.js",
 		"examples/*/src/app/(payload)/**",
-		"skills-lock.json"
+		"skills-lock.json",
+		"AGENTS.md",
+		".github/copilot-instructions.md",
+		".vscode/**"
 	]
 }

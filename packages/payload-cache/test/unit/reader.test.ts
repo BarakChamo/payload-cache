@@ -90,6 +90,7 @@ describe('createCache', () => {
 		expect(() => createCache({})).toThrow(/config/u)
 	})
 
+	// @lat: [[tests#Reader#Cache-scope reads run anonymously and tag exactly]]
 	it('inside a cache scope: reads as an anonymous visitor and tags exactly', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ mode: 'scope' })
@@ -135,6 +136,7 @@ describe('createCache', () => {
 		expect(calls.map((c) => field(c.args, 'overrideAccess'))).toStrictEqual([true, false])
 	})
 
+	// @lat: [[tests#Reader#Draft mode reads attach no tags]]
 	it('draft mode reads drafts with access override and attaches no tags', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ draft: true, mode: 'scope' })
@@ -153,6 +155,7 @@ describe('createCache', () => {
 		expect(field(calls[0]?.args, 'draft')).toBe(false)
 	})
 
+	// @lat: [[tests#Reader#Without Cache Components reads use unstable_cache]]
 	it('without Cache Components: wraps in unstable_cache with up-front tags', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'disabled' })
@@ -179,6 +182,7 @@ describe('createCache', () => {
 		expect(payload.logger.info).toHaveBeenCalledWith(expect.stringContaining('Cache Components'))
 	})
 
+	// @lat: [[tests#Reader#Reads outside a cache scope warn once]]
 	it('outside a cache scope: plain read plus a one-time warning', async () => {
 		const { calls, payload } = fakePayload()
 		const m = scopeModules({ mode: 'outside' })
@@ -249,6 +253,7 @@ describe('createCache', () => {
 		expect(m.tagged).toContain(t.doc('posts', 1, 'en'))
 	})
 
+	// @lat: [[tests#Reader#A failing store never breaks reads]]
 	it('a failing store never breaks reads', async () => {
 		const { payload } = fakePayload()
 		const m = scopeModules({ mode: 'outside' })
