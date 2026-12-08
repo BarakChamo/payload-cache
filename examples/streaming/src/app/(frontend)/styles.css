@@ -1,0 +1,39 @@
+body {
+	font-family: system-ui, sans-serif;
+	max-width: 48rem;
+	margin: 2rem auto;
+	padding: 0 1rem;
+	line-height: 1.5;
+}
+header {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	border-bottom: 1px solid #ddd;
+	padding-bottom: 0.5rem;
+	margin-bottom: 1.5rem;
+}
+.site-name {
+	font-weight: 700;
+	text-decoration: none;
+	color: inherit;
+}
+.rendered-at {
+	color: #888;
+	font-size: 0.75rem;
+	display: block;
+}
+.code {
+	color: #888;
+	font-variant-numeric: tabular-nums;
+}
+.mark {
+	display: inline;
+}
+button[data-watched='true'] {
+	color: #176f2c;
+}
+.login label {
+	display: block;
+	margin-bottom: 0.5rem;
+}

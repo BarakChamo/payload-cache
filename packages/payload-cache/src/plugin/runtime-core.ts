@@ -4,7 +4,7 @@ import { envFlag } from '../core/env.js'
 import { isRecord } from '../core/guards.js'
 import { createLogger } from '../core/logger.js'
 import type { CollectionCacheOptions, PayloadCacheOptions } from '../core/options.js'
-import { isTrackedByDefault } from '../core/options.js'
+import { isTrackedByDefault, usesSignedInReads } from '../core/options.js'
 import { getSchemaIndex } from '../core/schema.js'
 import type { Tagger } from '../core/tags.js'
 import { createTagger } from '../core/tags.js'
@@ -242,6 +242,11 @@ export class RuntimeCore {
 		const localeTags = this.options.localeTags ?? Boolean(index.locales)
 		const log = this.log(payload)
 		const name = `${input.kind} ${input.entity}${input.id === undefined ? '' : `:${input.id}`}`
+
+		// @lat: [[write-side#Signed-in reads]]
+		if (usesSignedInReads(this.options)) {
+			s.hard.add(this.tagger.signedIn(input.kind, input.entity))
+		}
 
 		if (input.before === undefined || input.after === undefined) {
 			// @lat: [[write-side#Public snapshots#Unreadable snapshots]]

@@ -3,7 +3,7 @@ import type { Config, Payload, Plugin } from 'payload'
 import { envFlag } from '../core/env.js'
 import { field } from '../core/guards.js'
 import type { PayloadCacheOptions, ResolvedSharedOptions } from '../core/options.js'
-import { SHARED_OPTIONS_KEY } from '../core/options.js'
+import { resolveMaxAge, SHARED_OPTIONS_KEY, usesSignedInReads } from '../core/options.js'
 import { coarseTags } from '../core/read-tags.js'
 import { getSchemaIndex } from '../core/schema.js'
 import { purgeEndpoint, statusEndpoint } from './endpoints.js'
@@ -57,11 +57,13 @@ export function payloadCache(options: PayloadCacheOptions = {}): Plugin {
 			debug: options.debug ?? envFlag('PAYLOAD_CACHE_DEBUG'),
 			enabled,
 			localeTags: options.localeTags ?? Boolean(incoming.localization),
+			maxAge: resolveMaxAge(options.read?.maxAge),
 			namespace: options.namespace,
 			prefix: options.prefix ?? 'pc',
 			readOptions: (kind, slug) => reads.readOptions(kind, slug),
 			runtime: () => runtime,
 			tagBudget: options.read?.tagBudget ?? 32,
+			signedInReads: usesSignedInReads(options),
 		}
 
 		const config: Config = {

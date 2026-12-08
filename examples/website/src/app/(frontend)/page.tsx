@@ -10,7 +10,8 @@ import { getLatestPosts } from '@/lib/queries'
  */
 async function LatestPosts() {
 	'use cache'
-	cacheLife('max')
+	// Wraps a cached query: read.maxAge caps only the scope that reads, so keep this ≤ a day.
+	cacheLife('days')
 	const posts = await getLatestPosts()
 	return (
 		<section>

@@ -23,6 +23,62 @@
         "payload-cache": "workspace:*",
       },
     },
+    "examples/streaming": {
+      "name": "payload-cache-example-streaming",
+      "dependencies": {
+        "@payloadcms/db-sqlite": "3.94.2",
+        "@payloadcms/next": "3.94.2",
+        "@payloadcms/ui": "3.94.2",
+        "graphql": "^16.8.1",
+        "next": "16.5.0",
+        "payload": "3.94.2",
+        "payload-cache": "workspace:*",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "sharp": "^0.35.6",
+      },
+      "devDependencies": {
+        "@types/node": "^26.6.11",
+        "@types/react": "^19.3.3",
+        "@types/react-dom": "^19.2.3",
+        "typescript": "7.0.2",
+      },
+    },
+    "examples/streaming-cms": {
+      "name": "payload-cache-example-streaming-cms",
+      "dependencies": {
+        "@payloadcms/db-sqlite": "3.94.2",
+        "@payloadcms/next": "3.94.2",
+        "@payloadcms/ui": "3.94.2",
+        "graphql": "^16.8.1",
+        "next": "16.5.0",
+        "payload": "3.94.2",
+        "payload-cache": "workspace:*",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+      },
+      "devDependencies": {
+        "@types/node": "^26.6.11",
+        "@types/react": "^19.3.3",
+        "@types/react-dom": "^19.2.3",
+        "typescript": "7.0.2",
+      },
+    },
+    "examples/streaming-web": {
+      "name": "payload-cache-example-streaming-web",
+      "dependencies": {
+        "next": "16.5.0",
+        "payload-cache": "workspace:*",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+      },
+      "devDependencies": {
+        "@types/node": "^26.6.11",
+        "@types/react": "^19.3.3",
+        "@types/react-dom": "^19.2.3",
+        "typescript": "7.0.2",
+      },
+    },
     "examples/website": {
       "name": "payload-cache-example-website",
       "dependencies": {
@@ -31,6 +87,7 @@
         "@payloadcms/db-sqlite": "3.94.2",
         "@payloadcms/next": "3.94.2",
         "@payloadcms/ui": "3.94.2",
+        "@vercel/functions": "3.12.1",
         "graphql": "^16.8.1",
         "next": "16.5.0",
         "payload": "3.94.2",
@@ -71,7 +128,7 @@
     },
     "packages/payload-cache": {
       "name": "payload-cache",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "devDependencies": {
         "@payloadcms/db-mongodb": "3.94.2",
         "@payloadcms/db-postgres": "3.94.2",
@@ -100,6 +157,7 @@
       "optionalPeers": [
         "@vercel/functions",
         "next",
+        "payload",
         "react",
       ],
     },
@@ -1540,6 +1598,12 @@
     "payload-cache": ["payload-cache@workspace:packages/payload-cache"],
 
     "payload-cache-e2e": ["payload-cache-e2e@workspace:e2e"],
+
+    "payload-cache-example-streaming": ["payload-cache-example-streaming@workspace:examples/streaming"],
+
+    "payload-cache-example-streaming-cms": ["payload-cache-example-streaming-cms@workspace:examples/streaming-cms"],
+
+    "payload-cache-example-streaming-web": ["payload-cache-example-streaming-web@workspace:examples/streaming-web"],
 
     "payload-cache-example-website": ["payload-cache-example-website@workspace:examples/website"],
 

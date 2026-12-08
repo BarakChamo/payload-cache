@@ -23,6 +23,7 @@ precision, coarser kinds keep correctness.
 - **Collection** `c:<col>`: document tags collapsed because of the [[tags#Tag budget]].
 - **Purge scope** `p:<col>` and **all**: on every read; invalidated by explicit purges, and `p:<col>` also by a write whose snapshot could not be read ([[write-side#Public snapshots#Unreadable snapshots]]).
 - **Custom** `x:<name>`: user-declared dependencies (`dependsOn`, `extraTags`, `cms.tag`).
+- **Signed-in** `a:<c|g>:<slug>`: a signed-in read touched the collection or global; every write to it expires the tag. See [[write-side#Signed-in reads]].
 
 Overlong tags (over [[packages/payload-cache/src/core/tags.ts#MAX_TAG_LENGTH]]) and unusual
 characters are hashed with [[packages/payload-cache/src/core/hash.ts#hash]], so any id or value is

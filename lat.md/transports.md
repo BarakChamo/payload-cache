@@ -52,17 +52,37 @@ several.
   to [[packages/payload-cache/src/vercel/index.ts#VERCEL_TAGS_PER_CALL]] with 429 backoff; meant for
   rare out-of-request writes because Vercel rate-limits it.
 - [[packages/payload-cache/src/vercel/runtime-cache.ts#vercelRuntimeCacheTransport]]: expires tags
-  in the Vercel Runtime Cache.
+  in the Vercel Runtime Cache, for `vercelRuntimeStore` entries (the reader's store and the API
+  routes' ETag store).
+
+## Store expiry check
+
+A `CacheStore` may name, in `expiredBy`, the transport whose sends expire its entries; a store used
+without that transport would serve stale reads and 304s until each entry's lifetime ends.
+
+[[packages/payload-cache/src/next/store-check.ts#storeProblem]] looks the name up in the plugin's
+transport name, split on the `+` that
+[[packages/payload-cache/src/transports/combine.ts#combineTransports]] joins names with, so nested
+combinations are found. [[packages/payload-cache/src/next/store-check.ts#usableStore]] runs it on
+every read of `createCache` and the API routes; on a mismatch it warns once per process (in
+production too: it is a correctness problem) and returns no store, so answers stay correct and only
+lose the shortcut. The routes then add `store unused: no transport expires it` to `X-Payload-Cache`.
+
+`vercelRuntimeStore` sets `expiredBy` to the transport's name, which carries the namespace when it
+is not the default (`vercel-runtime-cache:<namespace>`), so a store and a transport on different
+namespaces are a mismatch too. Without the plugin, or for stores without `expiredBy`, nothing is
+checked.
 
 ## Renders in flight
 
-The in-process transport, the revalidate route and the Vercel transport send every batch a second
-time [[packages/payload-cache/src/core/race.ts#DEFAULT_RACE_WINDOW_MS|raceWindowMs]] later, to
-expire pages whose render started before the write.
+The in-process transport, the revalidate route, the Vercel transport and the Runtime Cache transport
+send every batch a second time [[packages/payload-cache/src/core/race.ts#DEFAULT_RACE_WINDOW_MS|raceWindowMs]]
+later, to expire entries whose read started before the write.
 
 Next.js stamps an entry with the time it is stored, not when its render began, so a render that read
 old data and finished just after the invalidation would be served as fresh until the next write. The
 e2e race hammer reproduced this; see [[testing#End-to-end suite]]. The repeat runs inside Next.js
 `after()` via [[packages/payload-cache/src/transports/next.ts#repeatAfter]], because a plain timer's
 `revalidateTag` is silently dropped. Cost: one more stale serve for soft edits and about two seconds
-of extra function lifetime.
+of extra function lifetime. Store entries race the same way: an ETag computed from the old content
+and stored after the expiry would answer 304 until the next write.

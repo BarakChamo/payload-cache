@@ -1,7 +1,7 @@
 /**
- * @description Request-scoped collector for CDN caching of REST responses. `createPublicApiRoute` runs Payload's
- * REST handler inside `runHttpScope`; the plugin's read hooks record the tags of every read into
- * the active scope, and mark it uncacheable when a read must not be shared.
+ * @description Request-scoped collector for caching REST and GraphQL responses. `createPublicApiRoute` and
+ * `createApiRoute` run Payload's handler inside `runHttpScope`; the plugin's read hooks record the
+ * tags of every read into the active scope, and mark it uncacheable when a read must not be cached.
  *
  * The storage lives on globalThis so the route (in `payload-cache/next`) and the plugin (in the
  * Payload config) share it even when a bundler loads the package twice.
@@ -18,6 +18,13 @@ export interface HttpScope {
 	reasons: string[]
 	/** @description The most restrictive HTTP options among the reads, null until the first read. */
 	http: NonNullable<ResolvedReadOptions['http']> | null
+	/** @description `createApiRoute`: signed-in reads are cached per caller (`read.users`). */
+	allowUsers: boolean
+	/**
+	 * @description The signed-in caller (`collection:id`), whose own lookups during auth are
+	 * expected.
+	 */
+	caller?: string
 }
 
 const KEY = Symbol.for('payload-cache.http-scope')
@@ -32,8 +39,18 @@ function storage(): AsyncLocalStorage<HttpScope> {
 	return s
 }
 
-export async function runHttpScope<T>(fn: (scope: HttpScope) => Promise<T>): Promise<T> {
-	const scope: HttpScope = { cacheable: true, http: null, reasons: [], tags: new Set() }
+export async function runHttpScope<T>(
+	fn: (scope: HttpScope) => Promise<T>,
+	options: { allowUsers?: boolean; caller?: string } = {},
+): Promise<T> {
+	const scope: HttpScope = {
+		allowUsers: options.allowUsers === true,
+		...(options.caller === undefined ? {} : { caller: options.caller }),
+		cacheable: true,
+		http: null,
+		reasons: [],
+		tags: new Set(),
+	}
 	return storage().run(scope, async () => fn(scope))
 }
 
@@ -49,13 +66,17 @@ export function recordHttpRead(
 	scope: HttpScope,
 	read: { http: ResolvedReadOptions['http']; reason?: string; tags: string[] },
 ): void {
-	if ((read.reason !== undefined && read.reason !== '') || !read.http) {
+	// Only the per-caller route caches reads without CDN options (`read.users`).
+	if ((read.reason !== undefined && read.reason !== '') || (!read.http && !scope.allowUsers)) {
 		scope.cacheable = false
 		scope.reasons.push(read.reason ?? 'read of a collection or global without `read.http`')
 		return
 	}
 	for (const t of read.tags) {
 		scope.tags.add(t)
+	}
+	if (!read.http) {
+		return
 	}
 	const prev = scope.http
 	scope.http = prev

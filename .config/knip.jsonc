@@ -11,6 +11,7 @@
 				"src/next/index.ts!",
 				"src/vercel/index.ts!",
 				"src/vercel/runtime-cache.ts!",
+				"src/remote/index.ts!",
 				"src/client/index.tsx!",
 				"src/testing/index.ts!",
 				"scripts/*.mjs",

@@ -1,9 +1,13 @@
 import type { Payload } from 'payload'
 
+import { field, isRecord } from '../core/guards.js'
 import { stableStringify } from '../core/hash.js'
+import { infoOnce, warnOnce } from '../core/logger.js'
+import { readSharedOptions } from '../core/options.js'
 import type { ReadOperation } from '../core/read-tags.js'
+import type { Logger } from '../core/types.js'
 import { READ_CONTEXT_KEY } from '../plugin/reads.js'
-import type { NextCacheModule, NextHeadersModule, ReaderPayload } from './reader-types.js'
+import type { NextCacheModule, NextHeadersModule, ReaderPayload, UserRef } from './reader-types.js'
 
 /** @description Marks reads made by the reader so the plugin's opt-in read hooks leave them alone. */
 export const READER_CONTEXT = { [READ_CONTEXT_KEY]: 'reader' }
@@ -121,3 +125,54 @@ export function localApiResult<T>(value: unknown): T {
 	return value as T
 }
 /* oxlint-enable typescript/no-unnecessary-type-parameters, typescript/no-unsafe-type-assertion */
+
+/**
+ * @description The user a `cms.as()` read runs as, loaded fresh by id the way Payload's auth loads it (at the
+ * collection's auth depth, with `collection` set). Null when the user no longer exists: the read
+ * then runs as an anonymous visitor, and the user document's tag expires it once the user appears.
+ */
+export async function loadUser(
+	payload: ReaderPayload,
+	user: UserRef,
+): Promise<null | Record<string, unknown>> {
+	const collection = payload.config.collections.find((c) => c.slug === user.collection)
+	const auth: unknown = collection?.auth
+	if (auth === undefined || auth === false) {
+		throw new Error(`[payload-cache] cms.as(): "${user.collection}" is not an auth collection`)
+	}
+	// Signed-in entries depend on the signed-in tag, which writes send only with `read.users` on.
+	if (!readSharedOptions(payload.config).signedInReads) {
+		throw new Error(
+			'[payload-cache] cms.as(): turn on `read.users` in payloadCache() for what these reads touch. Without it, writes do not expire what a signed-in user sees.',
+		)
+	}
+	const depth = field(auth, 'depth')
+	const doc = await payload.findByID({
+		collection: user.collection,
+		context: READER_CONTEXT,
+		depth: typeof depth === 'number' ? depth : 0,
+		disableErrors: true,
+		id: user.id,
+		overrideAccess: true,
+	})
+	return isRecord(doc) ? { ...doc, collection: user.collection } : null
+}
+
+export function noticeCacheComponentsOff(log: Logger, wantUnstable: boolean): void {
+	infoOnce(
+		log,
+		'cache-components-off',
+		`cacheTag() reports that Cache Components is off, so reads use ${wantUnstable ? 'unstable_cache with collection-level tags' : 'no cache'}. ` +
+			`If next.config enables cacheComponents, make sure 'payload-cache' is NOT listed in serverExternalPackages: ` +
+			`externalized packages cannot see the flag and their tags would be lost.`,
+	)
+}
+
+export function warnOutsideScope(log: Logger, op: ReadOperation): void {
+	warnOnce(
+		log,
+		'outside-scope',
+		`${describe(op)} ran outside a "use cache" scope, so it was not cached. ` +
+			`Call cms.* from a function or component marked "use cache" (or "use cache: remote").`,
+	)
+}

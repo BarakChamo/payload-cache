@@ -15,6 +15,7 @@
 
 <p>
   <a href="#quick-start">Quick start</a> &bull;
+  <a href="docs/capabilities.md">Which feature?</a> &bull;
   <a href="#documentation">Docs</a> &bull;
   <a href="docs/examples.md">Examples</a> &bull;
   <a href="docs/packages.md">Packages</a> &bull;
@@ -108,6 +109,13 @@ The [getting started guide](docs/getting-started.md) walks through each step, an
 [Caching your pages](docs/caching-pages.md) has recipes for lists, layouts, personal parts and
 classic ISR.
 
+**Not sure which feature you need?** [Which feature do I need?](docs/capabilities.md) maps common
+situations (signed-in pages, REST at a CDN, a separate frontend, Vercel) to the right option.
+
+**Using a coding agent?** Point it at `node_modules/payload-cache/docs/agents.md`. That guide ships
+in the package for your installed version: rules for choosing a feature, minimal code, wiring
+checklists, common mistakes and how to verify a setup.
+
 ## How it works
 
 payload-cache has two halves that share one vocabulary of **tags**:
@@ -145,8 +153,14 @@ Not ready to switch to `cms`? These are off until you turn them on, globally or 
 | `tag`                     | your existing `payload.find()` calls inside `"use cache"`, tagged precisely                                   |
 | `http`                    | anonymous REST reads and GraphQL queries (over GET) at the CDN, through `createPublicApiRoute`, purged by tag |
 | `localApi` (experimental) | `payload.find()` while a page renders, without `"use cache"`                                                  |
+| `users`                   | signed-in reads: per caller through `createApiRoute` (ETags, 304s), per user with `cms.as(user)`              |
 
-→ [Reading data](docs/reading.md) · [Caching without `cms`](docs/without-the-reader.md)
+Every `"use cache"` scope that reads through the plugin is refreshed at least once a day
+(`read.maxAge`), so a missed purge can't leave it stale for longer. A wrapping scope keeps its own
+`cacheLife`: give wrappers `'days'` or less.
+
+→ [Reading data](docs/reading.md) · [Caching without `cms`](docs/without-the-reader.md) ·
+[Signed-in users](docs/signed-in-users.md) · [A separate frontend](docs/separate-frontend.md)
 
 ### Invalidation
 
@@ -169,6 +183,7 @@ Where invalidations go:
 | `nextTransport()` (default)                      | Payload runs inside the Next.js app that serves your pages                     |
 | `webhookTransport()` + `createRevalidateRoute()` | Payload and the frontend are separate deployments                              |
 | `vercelTransport()`                              | Rare writes from scripts and jobs, as a fallback. Vercel rate-limits this API. |
+| `vercelRuntimeCacheTransport()`                  | You use `vercelRuntimeStore()`: it expires the store's entries                 |
 | `combineTransports()`                            | Several caches at once                                                         |
 
 Writes outside a request, such as seeds, migrations and scheduled publishing, fall back to a job, a
@@ -185,8 +200,8 @@ invalidated with the locale they fall back to.
 
 ### Vercel
 
-One tag reaches the CDN, ISR, `"use cache: remote"` and the Runtime Cache. Both examples were
-deployed to Vercel and passed the full test suite there.
+One tag reaches the CDN, ISR, `"use cache: remote"` and the Runtime Cache. The two blog examples
+were deployed to Vercel and passed the full test suite there.
 
 → [Deploying on Vercel](docs/vercel.md)
 
@@ -194,11 +209,14 @@ deployed to Vercel and passed the full test suite there.
 
 | Guide                                                               | What's in it                                                                                |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Which feature do I need?](docs/capabilities.md)                    | Your situation mapped to a feature, entry points, guarantees and limits                     |
 | [Getting started](docs/getting-started.md)                          | Install, Cache Components setup, your first cached read                                     |
 | [How it works](docs/concepts.md)                                    | Tags, soft and hard invalidation, renders in flight, the tag budget                         |
 | [Reading data](docs/reading.md)                                     | `createCache`, cache scopes, access, without Cache Components, key-value stores             |
 | [Caching your pages](docs/caching-pages.md)                         | Recipes: pages per document, lists, layouts, personal parts, classic ISR, checking it works |
 | [Caching without `cms`](docs/without-the-reader.md)                 | Opt-in: tag plain Local API reads, CDN caching for REST, experimental Local API caching     |
+| [Signed-in users](docs/signed-in-users.md)                          | Split pages, per-user data with `cms.as`, `createApiRoute` with ETags                       |
+| [A separate frontend](docs/separate-frontend.md)                    | `payload-cache/remote`: conditional requests, cache tags, push or timer                     |
 | [Invalidation](docs/invalidation.md)                                | Request flags, custom tags, `dependsOn`, purging, the admin panel                           |
 | [Transports](docs/transports.md)                                    | In-process, webhook, Vercel API, fallbacks and jobs                                         |
 | [Drafts, preview and localization](docs/drafts-and-localization.md) | Draft mode, preview, per-locale tags                                                        |
@@ -208,8 +226,9 @@ deployed to Vercel and passed the full test suite there.
 | [Testing and debugging](docs/testing-and-debugging.md)              | Debug logs, common problems, testing your app                                               |
 | [Migrating](docs/migrating.md)                                      | From the website template, `revalidatePath` hooks or other plugins                          |
 | [Limits and FAQ](docs/faq.md)                                       | Known limits and answers                                                                    |
-| [Examples](docs/examples.md)                                        | The two example apps and what each shows                                                    |
+| [Examples](docs/examples.md)                                        | The five example apps and what each shows                                                   |
 | [Packages](docs/packages.md)                                        | Every entry point and what it exports                                                       |
+| [Guide for coding agents](docs/agents.md)                           | One self-contained page for AI agents; ships in the package                                 |
 
 Background reading: the [design proposal](docs/proposal.md) and the
 [Vercel platform spike report](docs/spikes.md).
@@ -224,17 +243,17 @@ Background reading: the [design proposal](docs/proposal.md) and the
 ## Tested
 
 Every pull request runs unit tests, integration tests on Payload 3 and 4 × SQLite, Postgres and
-MongoDB, and the end-to-end suite on both examples under `next build && next start`. The integration
-tests include a randomized **invalidation oracle**, which checks that no cached read goes stale
-across thousands of random writes. The end-to-end suite includes a concurrency "race hammer". Both
-examples also passed the end-to-end suite on Vercel. Details are in [`e2e/`](e2e/README.md) and the
-[verified matrix](docs/payload-versions.md).
+MongoDB, and the end-to-end suite on the two blog examples under `next build && next start`. The
+integration tests include a randomized **invalidation oracle**, which checks that no cached read
+goes stale across thousands of random writes. The end-to-end suite includes a concurrency "race
+hammer". Both blog examples also passed the end-to-end suite on Vercel. Details are in
+[`e2e/`](e2e/README.md) and the [verified matrix](docs/payload-versions.md).
 
 ## Development
 
 The repository is a [bun](https://bun.sh) workspace (bun 1.4.5, Node.js 22.18+): the package in
-`packages/payload-cache`, the two examples and the end-to-end runner. `compat/payload4` installs
-separately and runs the same source and tests against Payload 4.
+`packages/payload-cache`, the five example apps and the end-to-end runner. `compat/payload4`
+installs separately and runs the same source and tests against Payload 4.
 
 ```bash
 bun run setup                     # install, and turn on the pre-commit hook

@@ -187,6 +187,14 @@ Every collection an up-front read covers gets an existence tag, so permanently d
 
 Relationships (populated or not), dates and primitives normalize to one string, so a value tag from a query matches the one from a write.
 
+### Signed-in reads carry the signed-in tag of every touched collection
+
+A signed-in read gets the signed-in tag of its collection, of every populated collection, and of the global it read, so a write to any of them expires it.
+
+### Collapsing keeps signed-in tags
+
+A response collapsed to collection tags keeps its signed-in tags, or signed-in answers would survive non-public changes.
+
 ## Write tags
 
 A write must emit exactly the tags its public change affects, soft for edits and hard for takedowns.
@@ -305,6 +313,10 @@ When one collection opts in, read hooks are installed but do nothing for the oth
 
 A collection the plugin does not track never gets read caching.
 
+### read.users alone adds the read hooks
+
+With only `read.users` set, the read hooks are installed so signed-in reads in `createApiRoute` are recorded.
+
 ## Read options
 
 Read caching options must resolve to safe defaults and per-entity overrides. See [[read-options]].
@@ -327,7 +339,15 @@ On Vercel, `read.http` uses the Vercel-specific header names so the Vercel CDN h
 
 ### Local API caching implies tagging
 
-`read.localApi` turns on tagging too and never revalidates by time by default.
+`read.localApi` turns on tagging too, and revalidates by time only at `read.maxAge` by default.
+
+### Lifetimes are capped by read.maxAge
+
+`read.maxAge` lowers longer CDN and `unstable_cache` lifetimes and keeps shorter ones; `false` lifts the cap.
+
+### Signed-in caching is opt-in per entity
+
+`read.users` resolves per key like the other modes: plugin-wide on, one entity off, off by default.
 
 ## Reader
 
@@ -358,6 +378,11 @@ than silently caching nothing.
 
 When the key-value store throws on get or set, the reader logs and reads through Payload; caching is
 best-effort, reads are not.
+
+### A store no transport expires is not used
+
+A store whose `expiredBy` transport is missing from the plugin's transport is skipped: reads go to
+Payload, nothing is stored, and one warning names the fix.
 
 ### The reader needs config or payload
 
@@ -395,6 +420,34 @@ With no `next/cache` available, reads run uncached instead of failing.
 
 Against the real `next/cache`, the probe classifies "Cache Components off" and "outside a cache scope" correctly, so rewording in a Next.js upgrade fails here.
 
+### Reading as a user applies that user's access and tags
+
+`cms.as` loads the user fresh, reads with `overrideAccess: false` and that user even when the reader overrides access, and adds the user's document tag and the signed-in tags.
+
+### Reading as a user keys caches by user
+
+Store and `unstable_cache` entries of different users, and of anonymous reads, never share a key.
+
+### Reading as a non-auth collection is refused
+
+`cms.as` with a collection that has no auth throws instead of reading as a non-user.
+
+### Reading as a user needs read.users
+
+With the plugin installed and `read.users` off everywhere, `cms.as` throws: writes would not send the signed-in tag its entries depend on, so they would go stale.
+
+### Reads never outlive read.maxAge
+
+A cache scope stored for longer than `read.maxAge` is lowered to it and a shorter one is left alone; `unstable_cache` revalidation and store entries default to the cap.
+
+### An unreadable scope lifetime warns once
+
+When Next.js no longer exposes a cache scope's `revalidate`, reads skip the cap without calling `cacheLife` and log a single warning, so the lost cap is visible.
+
+### Scope lifetime reads what the installed Next.js writes
+
+Inside a real Next.js work-unit storage, the scope revalidate reads the default and then the value the real `cacheLife()` records, so a renamed private field fails here.
+
 ## Dispatcher
 
 Invalidation delivery must never fail or slow down the write itself, and must not purge before the
@@ -418,6 +471,11 @@ If the fallback fails too, the error is logged with the tags and the write still
 
 A transaction Promise that resolves to nothing (SQLite without transactions) means there is nothing
 to wait for, so dispatch proceeds at once.
+
+### A leftover that is not a transaction id does not delay the push
+
+On SQLite, Payload's dataloader replaces the request's leftover transaction Promise with `{}` when a
+write populates a relationship; that is no transaction either, so dispatch proceeds at once.
 
 ### Empty batches are not sent
 
@@ -505,7 +563,7 @@ When `next/cache` cannot load, the transport reports `unavailable` so the fallba
 
 ### Webhook options are validated
 
-A webhook transport needs a URL and a secret of at least 32 characters, checked at construction.
+A webhook transport without a URL or a secret of at least 32 characters does not throw (tools load the config without its env): it carries a `problem`, combined transports pass it on, and every send fails with it.
 
 ### The webhook round-trips through the revalidate route
 
@@ -530,6 +588,19 @@ The Vercel purge is repeated in the background after the race window.
 ### The Vercel transport needs credentials
 
 Without a token and project, the transport reports `unavailable` instead of calling the API.
+
+### Runtime Cache expiry repeats after the race window
+
+The Runtime Cache transport expires its tags again after `raceWindowMs`, in the background, so an ETag or read stored from old content during the write is expired too.
+
+### Runtime Cache entries never outlive read.maxAge
+
+`vercelRuntimeStore` keeps an entry no longer than both its own `ttl` and the one its caller passes (`read.maxAge`).
+
+### Runtime Cache stores need a matching transport
+
+The store-transport check finds `vercel-runtime-cache` inside nested `combineTransports`, reports a
+missing transport or another namespace, and ignores stores without `expiredBy`.
 
 ### Combined transports send inline members and report the first failure
 
@@ -800,6 +871,100 @@ With the plugin disabled, read options tag nothing and the public route marks no
 ### All three modes coexist on one collection
 
 `tag`, `http` and `localApi` on one collection each apply only in their own context.
+
+## Remote client
+
+`payload-cache/remote` reads `createApiRoute` from a separate app; the routes' conditional-request helpers are tested alongside. See [[read-options#Signed-in reads and conditional requests]].
+
+### A 304 reuses the kept body
+
+The client sends the kept ETag as `If-None-Match` and `X-Payload-If-None-Match` and returns the kept body on a 304, and a new body once the CMS changes.
+
+### Signed-in reads are kept per token
+
+The visitor's token goes out as `Authorization: JWT`, and each token's body is kept apart from the others and from anonymous reads.
+
+### Reads tag the cache scope with the CMS tags
+
+The tags from `X-Payload-Cache-Tags` are attached to the surrounding cache scope, on 304s too, so a push expires the pages that read them.
+
+### Errors throw
+
+Any status other than 200 or 304 throws instead of returning a body; the error carries the CMS's
+error message.
+
+### Untagged answers warn once with the CMS reason
+
+A 200 without cache tags (here `skipped; collection authors has no read.users`) warns once per path
+and reason through `onWarn`, quoting the CMS's `X-Payload-Cache` value.
+
+### Tags beyond the cacheTag limit warn
+
+When the CMS sends more tags than one `cacheTag` call keeps, the client warns instead of silently
+dropping the rest.
+
+### Expired tokens throw and kept bodies end with the token
+
+A token whose `exp` has passed throws before any request; a kept body's ttl is bounded by the
+token's remaining lifetime, and a token without `exp` keeps the client's ttl.
+
+### ETags compare weakly
+
+`If-None-Match` matches weakly (Vercel weakens strong ETags), in lists and with `*`.
+
+### Request keys ignore query order and separate callers
+
+The ETag store's key is the same for reordered query parameters and differs per caller.
+
+## Signed-in reads
+
+`read.users` with `createApiRoute` and `cms.as`, against a real Payload. See [[read-options#Signed-in reads and conditional requests]] and [[write-side#Signed-in reads]].
+
+### Visitors and signed-in callers get their own private answers
+
+A visitor and a signed-in editor get different answers (the editor sees drafts), both private with an ETag and no CDN headers; the editor's carry the signed-in tag and the user's document tag.
+
+### A matching If-None-Match answers 304 from the store without querying
+
+A repeat request with the kept ETag (weakened, as Vercel sends it) in `X-Payload-If-None-Match`, the header Vercel passes on, answers 304, repeating `Cache-Control`, without a database query.
+
+### A visitor's ETag does not answer a signed-in request
+
+Entries are per caller: a visitor's ETag sent with a signed-in session gets a full answer.
+
+### A draft-only edit expires signed-in answers and keeps visitors'
+
+An edit that leaves a post a draft sends the signed-in tag: the editor's next request gets the new body, a visitor's still gets a 304.
+
+### Signed-in reads of collections without read.users are not cached
+
+A signed-in read of a `read.http`-only collection is answered but marked `private, no-store`, without an ETag, and says why.
+
+### Collections without read.users or read.http answer 404
+
+The route serves only opted-in collections and globals, whoever asks; the 404's `X-Payload-Cache` says which option the collection lacks, or that no such collection exists.
+
+### A store no transport expires is not used for 304s
+
+With a store whose `expiredBy` transport the plugin lacks, the route stores nothing, still answers
+a matching `If-None-Match` with 304 after running the query, and says `store unused` in
+`X-Payload-Cache`.
+
+### Signed-in GraphQL queries are cached per caller
+
+A signed-in GraphQL query over GET includes drafts and is cacheable per caller.
+
+### cms.as reads with the user's access
+
+Against a real Payload, `cms.as` returns what the user may read (drafts included) with the signed-in tags, and an unknown user reads as a visitor.
+
+### Writes expire signed-in tags only when read.users is on
+
+With `read.users` on one collection, writes to another collection also expire its signed-in tag, because signed-in reads carry the tags of the collections they populate.
+
+### Without read.users writes carry no signed-in tags
+
+With `read.users` off everywhere, writes send no signed-in tags, so existing setups send nothing new.
 
 ## Correctness
 

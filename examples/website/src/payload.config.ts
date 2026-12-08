@@ -5,7 +5,9 @@ import { mongooseAdapter } from '@payloadcms/db-mongodb'
 import { postgresAdapter } from '@payloadcms/db-postgres'
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { buildConfig } from 'payload'
-import { payloadCache, webhookTransport } from 'payload-cache'
+import { combineTransports, payloadCache, webhookTransport } from 'payload-cache'
+import { nextTransport } from 'payload-cache/next'
+import { vercelRuntimeCacheTransport } from 'payload-cache/vercel/runtime-cache'
 
 import { Authors } from './collections/Authors'
 import { Categories } from './collections/Categories'
@@ -36,6 +38,8 @@ function databaseAdapter(uri: string) {
 	return sqliteAdapter({ client: { url: uri } })
 }
 
+const transport = combineTransports(nextTransport(), vercelRuntimeCacheTransport())
+
 export default buildConfig({
 	admin: {
 		user: Users.slug,
@@ -52,6 +56,8 @@ export default buildConfig({
 		// `revalidateTag` in the same process; edits are served stale-while-revalidate ('max'),
 		// take-downs (unpublish, delete, trash) expire immediately.
 		payloadCache({
+			// RevalidateTag for pages, plus the ETag entries /cms-api keeps in Runtime Cache.
+			transport,
 			// Writes outside a request (seed scripts, migrations, jobs) cannot call revalidateTag.
 			// When the deployed site's URL and a shared secret are configured, they send their tags
 			// to its /api/payload-cache route instead; otherwise they are only logged.
@@ -63,14 +69,16 @@ export default buildConfig({
 			// Opt-in caching for reads that do not go through `cms` (all off by default):
 			// - tag: plain `payload.find()` inside "use cache" is tagged too (see /plain/[slug]);
 			// - http: /public-api serves anonymous REST reads with CDN cache headers;
+			// - users: /cms-api caches signed-in reads per caller (ETags and 304s), and cms.as()
+			//   reads as a signed-in user;
 			// - localApi (experimental): plain reads outside "use cache" are cached while a page
 			//   renders, with collection-level tags (see /plain-render). It implies tag.
 			collections: {
-				authors: { read: { http: true, tag: true } },
-				categories: { read: { http: true, tag: true } },
-				posts: { read: { http: true, localApi: true, tag: true } },
+				authors: { read: { http: true, tag: true, users: true } },
+				categories: { read: { http: true, tag: true, users: true } },
+				posts: { read: { http: true, localApi: true, tag: true, users: true } },
 			},
-			globals: { header: { read: { http: true, localApi: true, tag: true } } },
+			globals: { header: { read: { http: true, localApi: true, tag: true, users: true } } },
 		}),
 	],
 })

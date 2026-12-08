@@ -19,6 +19,7 @@
 		"@payloadcms/db-sqlite": "3.94.2",
 		"@payloadcms/next": "3.94.2",
 		"@payloadcms/ui": "3.94.2",
+		"@vercel/functions": "3.12.1",
 		"graphql": "^16.8.1",
 		"next": "16.5.0",
 		"payload": "3.94.2",

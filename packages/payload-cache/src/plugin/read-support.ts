@@ -147,24 +147,30 @@ export function localReadOperation(
 }
 
 /**
- * @description Why a read inside a public API route must not be cached by a CDN, or undefined when
- * it may be.
+ * @description Why a read inside an API route must not be cached, or undefined when it may be.
+ * `createPublicApiRoute` (`allowUsers` false) caches anonymous reads of `read.http` entities for a
+ * CDN. `createApiRoute` (`allowUsers` true) caches privately, per caller: signed-in reads of
+ * `read.users` entities, and anonymous reads of `read.users` or `read.http` entities.
  */
 export function uncachedReason(
 	event: ReadEvent,
 	opts: null | ResolvedReadOptions,
+	allowUsers = false,
 ): string | undefined {
 	const name = `${event.kind} ${event.slug}`
 	if (event.draft) {
 		return `draft read of ${name}`
 	}
 	if (event.req.user) {
-		return `read of ${name} with a user`
+		if (!allowUsers) {
+			return `read of ${name} with a user`
+		}
+		return opts?.users === true ? undefined : `${name} has no read.users`
 	}
-	if (opts?.http) {
+	if (opts?.http || (allowUsers && opts?.users === true)) {
 		return undefined
 	}
-	return `${name} has no read.http`
+	return allowUsers ? `${name} has no read.users or read.http` : `${name} has no read.http`
 }
 
 export function readTagContext(tagger: Tagger, payload: Payload, locale: unknown): ReadTagContext {

@@ -10,6 +10,12 @@ import type { CacheRuntime } from '../plugin/runtime.js'
 /** @description Response header saying whether, and why not, the response may be cached. */
 export const PUBLIC_API_CACHE_HEADER = 'X-Payload-Cache'
 
+/**
+ * @description Response header listing a cacheable response's cache tags, for a consumer that tags its own
+ * cache with them (`payload-cache/remote`).
+ */
+export const CACHE_TAGS_HEADER = 'X-Payload-Cache-Tags'
+
 /** @description Vercel accepts at most this many cache tags per response. */
 const MAX_RESPONSE_TAGS = 128
 
@@ -43,13 +49,13 @@ export function sharedFrom(config: SanitizedConfig): Shared {
 export const hasText = (value: string | undefined): value is string =>
 	value !== undefined && value !== ''
 
-export function refuse(status: number, message: string): Response {
+export function refuse(status: number, message: string, why = `status ${status}`): Response {
 	return Response.json(
 		{ errors: [{ message }] },
 		{
 			headers: {
 				'Cache-Control': 'private, no-store',
-				[PUBLIC_API_CACHE_HEADER]: `skipped; status ${status}`,
+				[PUBLIC_API_CACHE_HEADER]: `skipped; ${why}`,
 			},
 			status,
 		},
@@ -84,6 +90,7 @@ function skipReason(
 	response: Response,
 	scope: HttpScope,
 	uncacheable: string | undefined,
+	perCaller: boolean,
 ): string | undefined {
 	if (response.status !== 200) {
 		return `status ${response.status}`
@@ -94,7 +101,7 @@ function skipReason(
 	if (!scope.cacheable) {
 		return scope.reasons[0] ?? 'not cacheable'
 	}
-	if (scope.http === null || scope.tags.size === 0) {
+	if ((scope.http === null && !perCaller) || scope.tags.size === 0) {
 		return 'no tagged read'
 	}
 	return undefined
@@ -104,6 +111,11 @@ export interface FinishInput {
 	body: BodyInit | null
 	config: SanitizedConfig
 	label: string
+	/**
+	 * @description `createApiRoute`: the response belongs to one caller. Never stored by a CDN or a
+	 * shared cache; cacheable means the route keeps its ETag to answer conditional requests.
+	 */
+	perCaller?: boolean
 	payloadInstanceCacheKey: string | undefined
 	response: Response
 	scope: HttpScope
@@ -117,13 +129,14 @@ export async function finish({
 	config,
 	label,
 	payloadInstanceCacheKey,
+	perCaller = false,
 	response,
 	scope,
 	shared,
 	uncacheable,
 }: FinishInput): Promise<Response> {
 	const out = new Headers(response.headers)
-	let reason = skipReason(response, scope, uncacheable)
+	let reason = skipReason(response, scope, uncacheable, perCaller)
 
 	let tags = [...scope.tags]
 	let collapsed = false
@@ -136,12 +149,24 @@ export async function finish({
 		}
 	}
 
-	if (!hasText(reason) && scope.http) {
+	if (perCaller) {
+		// Answers depend on the caller's credentials: no CDN or shared cache may keep them.
+		out.set('Vary', 'Cookie, Authorization')
+	}
+	if (!hasText(reason) && perCaller) {
+		out.set('Cache-Control', 'private, no-cache')
+		out.set(
+			PUBLIC_API_CACHE_HEADER,
+			collapsed ? 'cacheable; per caller; collapsed to collection tags' : 'cacheable; per caller',
+		)
+		out.set(CACHE_TAGS_HEADER, tags.join(','))
+	} else if (!hasText(reason) && scope.http) {
 		out.set(
 			scope.http.headers.cacheControl,
 			`max-age=${scope.http.maxAge}, stale-while-revalidate=${scope.http.staleWhileRevalidate}`,
 		)
 		out.set(scope.http.headers.tags, tags.join(','))
+		out.set(CACHE_TAGS_HEADER, tags.join(','))
 		// Browsers revalidate every time; the CDN holds the copy.
 		out.set('Cache-Control', 'public, max-age=0, must-revalidate')
 		out.set(

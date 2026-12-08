@@ -40,7 +40,10 @@ code out of the core.
   [[packages/payload-cache/src/index.ts#getTags]], core transports.
 - `payload-cache/next` ([[packages/payload-cache/src/next/index.ts]]): the reader,
   [[packages/payload-cache/src/next/public-api.ts#createPublicApiRoute]],
+  [[packages/payload-cache/src/next/public-api.ts#createApiRoute]],
   [[packages/payload-cache/src/next/route.ts#createRevalidateRoute]].
+- `payload-cache/remote`: [[packages/payload-cache/src/remote/index.ts#createRemoteClient]], for a
+  separate Next.js app reading `createApiRoute`; it imports nothing from Payload.
 - `payload-cache/vercel` and `/vercel/runtime-cache`:
   [[packages/payload-cache/src/vercel/index.ts#vercelTransport]],
   [[packages/payload-cache/src/vercel/runtime-cache.ts#vercelRuntimeStore]].
@@ -49,15 +52,19 @@ code out of the core.
 - `payload-cache/testing`: [[packages/payload-cache/src/transports/memory.ts#memoryTransport]] and
   [[packages/payload-cache/src/testing/index.ts#isInvalidatedBy]] for users' own tests.
 
+The tarball also ships [[docs/agents.md]], a self-contained guide for coding agents in users' projects, at `node_modules/payload-cache/docs/agents.md`: [[packages/payload-cache/scripts/prepack.mjs]] copies it with absolute links. [[docs/capabilities.md]] is its human counterpart, and [[llms.txt]] indexes the docs.
+
 `next`, `react` and `@vercel/functions` are optional peers. `next/*` modules are imported dynamically inside try/catch, so the plugin and reader run where Next.js is absent (verified by [[tests#Reader#The reader works without Next.js]]). The Runtime Cache code is a separate entry point because it imports `@vercel/functions` statically: bundlers resolve imports at build time, so keeping it in `payload-cache/vercel` would break builds of apps that only use [[packages/payload-cache/src/vercel/index.ts#vercelTransport]].
 
 ## Repository layout
 
-A bun workspace: the package, two example apps, an end-to-end runner and a Payload 4 compatibility
+A bun workspace: the package, example apps, an end-to-end runner and a Payload 4 compatibility
 workspace.
 
 - [[packages/payload-cache]]: the library and its unit and integration tests.
 - [[examples/website]] and [[examples/without-cache-components]]: two blogs with the same content model (posts, authors, categories with drafts and trash; a header global) and the same data-access code. The first uses Cache Components and gets precise tags; the second uses classic ISR with the `unstable_cache` fallback and collection-level tags. Both also exercise plain-read pages and the public API route, and both are the e2e targets. See [[docs/examples.md]].
+- [[examples/streaming]]: one app with a TV catalogue cached once for everyone and each viewer's watched marks streamed per request, uncached (the `watched` collection is untracked); [[examples/streaming/scripts/smoke.mjs]] checks it over HTTP. Not an e2e target.
+- [[examples/streaming-cms]] and [[examples/streaming-web]]: the same catalogue as two apps, Payload in the CMS and none in the frontend, which reads it with [[packages/payload-cache/src/remote/index.ts#createRemoteClient]] in `"use cache"`, receives the CMS's webhook pushes with [[packages/payload-cache/src/next/route.ts#createRevalidateRoute]], and reads each viewer's watched marks per request from Payload's `/api`; [[examples/streaming-web/scripts/smoke.ts]] checks it over HTTP. Not an e2e target.
 - [[e2e]]: real `next build && next start` runner. See [[testing#End-to-end suite]].
 - [[compat/payload4]]: installs separately and runs the same source and tests against Payload 4
   beta.

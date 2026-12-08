@@ -33,6 +33,25 @@ export function anonymousRequest(request: Request): Request {
 	return new Request(request.url, { headers, method: 'GET' })
 }
 
+/**
+ * @description The request as a GET carrying the caller's credentials (`createApiRoute`), without the admin's
+ * method override.
+ */
+/** @description Why a path answers 404, for `X-Payload-Cache` (the body stays a plain 404). */
+export function notServed(
+	target: null | undefined | { kind: string; slug: string },
+	perCaller: boolean,
+): string {
+	const needs = perCaller ? 'read.http or read.users' : 'read.http'
+	return target ? `${target.kind} ${target.slug} has no ${needs}` : 'no such collection or global'
+}
+
+export function callerRequest(request: Request): Request {
+	const headers = new Headers(request.headers)
+	headers.delete('x-payload-http-method-override')
+	return new Request(request.url, { headers, method: 'GET' })
+}
+
 export function checkRestQuery(
 	params: URLSearchParams,
 	limits: { allowed: ReadonlySet<string>; maxDepth: number; maxLimit: number },

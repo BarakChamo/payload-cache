@@ -23,6 +23,7 @@ describe('resolveReadOptions', () => {
 			http: null,
 			localApi: null,
 			tag: false,
+			users: false,
 		})
 	})
 
@@ -53,11 +54,34 @@ describe('resolveReadOptions', () => {
 	})
 
 	// @lat: [[tests#Read options#Local API caching implies tagging]]
-	it('Given localApi, when resolved, then tagging is implied and revalidate defaults to false', () => {
+	it('Given localApi, when resolved, then tagging is implied and revalidate defaults to read.maxAge', () => {
 		expect(resolveReadOptions(undefined, { localApi: true })).toMatchObject({
-			localApi: { revalidate: false },
+			localApi: { revalidate: 86_400 },
 			tag: true,
 		})
+	})
+
+	// @lat: [[tests#Read options#Lifetimes are capped by read.maxAge]]
+	it('Given read.maxAge, when resolved, then CDN and unstable_cache lifetimes never exceed it, and false lifts the cap', () => {
+		const capped = resolveReadOptions(
+			{ maxAge: 600 },
+			{ http: { maxAge: 3600 }, localApi: { revalidate: 1200 } },
+		)
+		expect(capped.http?.maxAge).toBe(600)
+		expect(capped.localApi?.revalidate).toBe(600)
+		const shorter = resolveReadOptions({ maxAge: 600 }, { http: { maxAge: 60 }, localApi: true })
+		expect(shorter.http?.maxAge).toBe(60)
+		expect(shorter.localApi?.revalidate).toBe(600)
+		expect(resolveReadOptions({ maxAge: false }, { localApi: true }).localApi?.revalidate).toBe(
+			false,
+		)
+	})
+
+	// @lat: [[tests#Read options#Signed-in caching is opt-in per entity]]
+	it('Given read.users plugin-wide, when an entity turns it off, then only that entity is off', () => {
+		expect(resolveReadOptions({ users: true }, undefined).users).toBe(true)
+		expect(resolveReadOptions({ users: true }, { users: false }).users).toBe(false)
+		expect(resolveReadOptions(undefined, { tag: true }).users).toBe(false)
 	})
 })
 
@@ -84,6 +108,16 @@ describe('installed hooks', () => {
 		expect(readOptions('collection', 'posts')?.tag).toBe(true)
 		expect(readOptions('collection', 'categories')?.tag).toBe(false)
 		expect(readOptions('global', 'header')?.tag).toBe(false)
+	})
+
+	// @lat: [[tests#Plugin wiring#read.users alone adds the read hooks]]
+	it('Given only read.users, when the plugin runs, then read hooks are added so signed-in reads are recorded', () => {
+		const config = applyPlugin(
+			payloadCache({ collections: { posts: { read: { users: true } } } }),
+			base(),
+		)
+		expect(config.collections?.[0]?.hooks?.afterOperation).toHaveLength(2)
+		expect(readOptionsOf(config)('collection', 'posts')?.users).toBe(true)
 	})
 
 	// @lat: [[tests#Plugin wiring#Untracked collections have no read options]]

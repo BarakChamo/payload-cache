@@ -66,8 +66,28 @@ export type CacheBackend = 'auto' | 'none' | 'unstable_cache'
  */
 export interface CacheStore {
 	name: string
+	/**
+	 * @description The name of the transport whose sends expire this store's entries by tag, e.g.
+	 * `'vercel-runtime-cache'`. When set, `createCache` and the API routes check once that the
+	 * plugin's transport includes it, and otherwise warn and leave the store unused (its entries
+	 * would stay stale until their lifetime ends).
+	 */
+	expiredBy?: string
 	get: (key: string) => Promise<unknown>
-	set: (key: string, value: unknown, options: { tags: string[] }) => Promise<void>
+	/**
+	 * @description Store `value` under `key`. `ttl`, in seconds, is the longest it may be kept (`read.maxAge`);
+	 * entries also expire by tag. A store may keep entries for less.
+	 */
+	set: (key: string, value: unknown, options: { tags: string[]; ttl?: number }) => Promise<void>
+}
+
+/**
+ * @description A signed-in user to read as with `cms.as()`: Payload's `req.user`, or the collection
+ * and id of a user document.
+ */
+export interface UserRef {
+	collection: string
+	id: number | string
 }
 
 /**
@@ -148,6 +168,7 @@ export interface ReadInfo {
 }
 
 export interface NextCacheModule {
+	cacheLife?: (profile: { revalidate?: number }) => void
 	cacheTag?: (...tags: string[]) => void
 	unstable_cache?: <T>(
 		fn: () => Promise<T>,
@@ -195,4 +216,39 @@ export interface Cache {
 	tags: () => Promise<Tagger>
 	/** @description The Payload instance. */
 	payload: () => Promise<Payload>
+	/**
+	 * @description The same reader, reading as a signed-in user (`overrideAccess: false` with that
+	 * user, loaded fresh by id on every read), for content that depends on who is signed in. Use
+	 * it inside `"use cache: remote"` (or `"use cache"`) functions that take the user's id as an
+	 * argument, so the id is part of the cache key:
+	 *
+	 * ```ts
+	 * async function myOrders(userId: string) {
+	 * 	'use cache: remote'
+	 * 	return cms.as({ collection: 'users', id: userId }).find({ collection: 'orders' })
+	 * }
+	 * ```
+	 *
+	 * Take the id from a verified session, never from a raw cookie. Results are tagged like
+	 * other reads, plus the user document's tag (a change to the user expires them) and the
+	 * signed-in tags that every write expires (`read.users`).
+	 */
+	as: (user: UserRef) => Cache
+}
+
+interface ReadExtra {
+	draft: boolean
+	overrideAccess: boolean
+	/** @description The user a `cms.as()` read runs as; null when that user no longer exists. */
+	user?: null | Record<string, unknown>
+}
+
+/** @description Runs one Local API read against the Payload instance. */
+export type Exec = (payload: ReaderPayload, extra: ReadExtra) => Promise<unknown>
+
+/** @description The arguments of a read that decide how it is run and tagged. */
+export interface RunArgs {
+	depth?: number
+	locale?: string
+	overrideAccess?: boolean
 }

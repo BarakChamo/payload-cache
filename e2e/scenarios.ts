@@ -15,6 +15,11 @@ export interface ScenarioOptions {
 	/** @description The example serves /public-api (createPublicApiRoute). */
 	publicApi: boolean
 	/**
+	 * @description The example serves /cms-api (createApiRoute) and /account (signed-in data cached per
+	 * user with cms.as), with read.users on.
+	 */
+	signedIn: boolean
+	/**
 	 * @description The example serves /plain-render: plain reads with no directive, cached by read.localApi
 	 * under Cache Components.
 	 */
@@ -422,6 +427,138 @@ async function publicApi(c: Ctx) {
 		)
 	}
 	await publicGraphql(c, post, title)
+}
+
+// ---------------------------------------------------------------- signed-in reads (read.users)
+async function conditionalGet(c: Ctx, path: string, etag: null | string, cookie?: string) {
+	return get(c.base, path, {
+		// Only the header Vercel passes on: a 304 can then only come from the route itself (Vercel
+		// answers a standard If-None-Match on its own, after the function ran the query).
+		headers: etag === null ? {} : { 'x-payload-if-none-match': etag },
+		...(cookie === undefined ? {} : { cookie }),
+	})
+}
+
+async function apiRoute(c: Ctx) {
+	const { R, api, g } = c
+	const path = '/cms-api/posts?depth=0&limit=20&sort=slug'
+	const anon = await g(path)
+	const anonTag = anon.headers.get('etag')
+	R.check(
+		'API route answers visitors without drafts, with an ETag',
+		anon.status === 200 && !anon.html.includes('draft-post') && anonTag !== null,
+		`status ${anon.status} etag ${anonTag}`,
+	)
+	R.check(
+		'API route answers privately (no CDN headers)',
+		(anon.headers.get('cache-control') ?? '').startsWith('private') &&
+			anon.headers.get('cdn-cache-control') === null &&
+			anon.headers.get('vercel-cdn-cache-control') === null,
+		`cache-control ${anon.headers.get('cache-control')}`,
+	)
+	const repeat = await conditionalGet(c, path, anonTag)
+	R.check(
+		'a repeat request answers 304 from the store',
+		// Vercel drops X-Payload-Cache from a 304.
+		repeat.status === 304 && ['not-modified', null].includes(repeat.headers.get('x-payload-cache')),
+		`status ${repeat.status} ${repeat.headers.get('x-payload-cache')}`,
+	)
+	const mine = await g(path, api.cookie)
+	const mineTag = mine.headers.get('etag')
+	R.check(
+		'API route shows a signed-in editor the drafts',
+		mine.status === 200 && mine.html.includes('draft-post') && mineTag !== null,
+		`status ${mine.status} ${mine.headers.get('x-payload-cache')}`,
+	)
+	const crossed = await conditionalGet(c, path, anonTag, api.cookie)
+	R.check("a visitor's ETag does not answer a signed-in request", crossed.status === 200)
+	const mineAgain = await conditionalGet(c, path, mineTag, api.cookie)
+	R.check(
+		'a signed-in repeat request answers 304',
+		mineAgain.status === 304,
+		`status ${mineAgain.status}`,
+	)
+	const users = await g('/cms-api/users', api.cookie)
+	R.check('API route refuses collections without read.users or read.http', users.status === 404)
+	return { anonTag, mineTag, path }
+}
+
+/**
+ * @description The text of a streamed Suspense boundary's content: the last element with the test
+ * id (the fallback comes first in the HTML).
+ */
+function streamed(html: string, testid: string): string {
+	const all = [...html.matchAll(new RegExp(`data-testid="${testid}"[^>]*>([^<]*)<`, 'gu'))]
+	return all.at(-1)?.[1] ?? ''
+}
+
+async function signedIn(c: Ctx) {
+	const { R, api, g } = c
+	R.scenario = 'signed-in'
+	const draft = await api.findBySlug('posts', 'draft-post')
+	const { anonTag, mineTag, path } = await apiRoute(c)
+
+	// Earlier scenarios' edits may still be refreshing the shared part.
+	const visitor = snapshotOf(await settle(c, ['/account']), '/account')
+	R.check(
+		'account page: visitors are signed out',
+		streamed(visitor.html, 'account-mine') === 'signed out',
+		`mine ${streamed(visitor.html, 'account-mine')}`,
+	)
+	const first = await g('/account', api.cookie)
+	const second = await g('/account', api.cookie)
+	// The seeded draft (examples/website/src/seed.ts).
+	const draftTitle = 'Unpublished draft'
+	R.check(
+		"account page lists the editor's drafts",
+		streamed(first.html, 'account-mine').includes(draftTitle),
+		`mine ${streamed(first.html, 'account-mine')}`,
+	)
+	R.check(
+		"the editor's drafts are cached per user",
+		first.markers['account-mine'] !== undefined &&
+			first.markers['account-mine'] === second.markers['account-mine'],
+		`${fmt(first.markers)} vs ${fmt(second.markers)}`,
+	)
+	R.check(
+		'the shared part is the same for visitors and the editor',
+		visitor.markers['account-shared'] !== undefined &&
+			visitor.markers['account-shared'] === first.markers['account-shared'],
+		`${fmt(visitor.markers)} vs ${fmt(first.markers)}`,
+	)
+
+	// A draft edit changes nothing public: signed-in answers refresh, visitors' stay cached.
+	const title = `Unpublished draft (edited ${Date.now()})`
+	// Saved without ?draft=true, so the post's own document changes; it stays a draft.
+	await api.req('PATCH', `/api/posts/${draft.id}`, { _status: 'draft', title })
+	R.eventually(
+		'a draft edit refreshes the signed-in API answer',
+		await poll(
+			async () => conditionalGet(c, path, mineTag, api.cookie),
+			(p) => p.status === 200 && p.html.includes(title),
+		),
+		(p) => `status ${p.status}`,
+	)
+	const anonAfter = await conditionalGet(c, path, anonTag)
+	R.check(
+		"a draft edit keeps visitors' answers (304)",
+		anonAfter.status === 304,
+		`status ${anonAfter.status}`,
+	)
+	R.eventually(
+		"a draft edit refreshes the editor's drafts on the account page",
+		await poll(
+			async () => g('/account', api.cookie),
+			(p) => streamed(p.html, 'account-mine').includes(title),
+		),
+		(p) => `mine ${streamed(p.html, 'account-mine')}`,
+	)
+	const after = await g('/account')
+	R.check(
+		'a draft edit keeps the shared part cached',
+		after.markers['account-shared'] === visitor.markers['account-shared'],
+		`${fmt(after.markers)} vs ${fmt(visitor.markers)}`,
+	)
 }
 
 // ---------------------------------------------------------------- edit author name
@@ -951,6 +1088,9 @@ export async function runScenarios(base: string, api: Api, R: Results, opts: Sce
 	await plainReads(c)
 	if (opts.publicApi) {
 		await publicApi(c)
+	}
+	if (opts.signedIn) {
+		await signedIn(c)
 	}
 	await editAuthor(c)
 	const fresh = await publish(c)

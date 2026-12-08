@@ -35,6 +35,12 @@ A snapshot that cannot be read yields `undefined` (distinct from `null`, "does n
 
 For a collection that means the purge-scope tag, which every read of the collection carries (equality reads carry no collection or membership tag), existence tags for reads holding the document as a bare ID, and document tags in every locale; for a global, its tag in every locale. Hard because the unknown change may be a takedown. See [[tests#Write scenarios#Unreadable collection snapshots expire every affected read]].
 
+## Signed-in reads
+
+Signed-in readers may see state the public snapshots never diff (drafts, documents their access allows), so with `read.users` on anywhere every tracked write also expires its entity's signed-in tag, hard.
+
+[[packages/payload-cache/src/core/read-options.ts#usesSignedInReads]] decides it from the plugin options on each write. The tag goes out before the snapshot check, so even a write that changes nothing public (a draft edit) expires signed-in entries, and it goes for every entity, not just those with `read.users`, because signed-in reads also carry the signed-in tags of the collections they populate. Anonymous entries never carry it, so they keep their precise invalidation. Autosaves record nothing, which is safe: they write versions only, never what a read without `draft=true` returns. See [[tests#Signed-in reads#A draft-only edit expires signed-in answers and keeps visitors']].
+
 ## Per-request batching
 
 Tags accumulate in per-request state and are flushed once when the operation finishes, so a bulk

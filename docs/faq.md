@@ -20,10 +20,14 @@
 
 ## FAQ
 
-**Does it cache the admin panel or authenticated API requests?** No. By default only reads through
-`cms`, and the pages that contain them, are cached. Admin, `/api` and `/api/graphql` are untouched.
-The opt-in [`read.http`](without-the-reader.md#cdn-caching-for-rest) caches anonymous REST reads and
-GraphQL queries on a separate route, never `/api` itself.
+**Does it cache the admin panel or Payload's `/api`?** No. The admin, `/api` and `/api/graphql`
+are never cached. By default only reads through `cms`, and the pages that contain them, are cached.
+REST and GraphQL are cached only on routes you mount: anonymous reads at the CDN with
+[`read.http`](without-the-reader.md#cdn-caching-for-rest) and `createPublicApiRoute`, and signed-in
+reads per caller with [`read.users`](signed-in-users.md#rest-and-graphql-for-signed-in-callers) and
+`createApiRoute`.
+
+**Which feature do I need?** See [Which feature do I need?](capabilities.md).
 
 **Do I have to replace my `payload.find()` calls with `cms`?** No. Turn on
 [`read.tag`](without-the-reader.md#tag-plain-local-api-reads) and keep them inside `"use cache"`,

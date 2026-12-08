@@ -1,0 +1,193 @@
+/**
+ * @description `payload-cache/remote`: the client a separate Next.js app reads `createApiRoute` with, and the
+ * conditional-request helpers the routes share.
+ */
+import { describe, expect, it, vi } from 'vitest'
+
+import { etagMatches, requestKey } from '../../src/next/public-api-conditional.js'
+import type { CacheStore } from '../../src/remote/index.js'
+import { createRemoteClient } from '../../src/remote/index.js'
+
+/** @description An unsigned JWT that expires `seconds` from now: the client only reads `exp`. */
+function jwt(seconds: number): string {
+	const exp = Math.floor(Date.now() / 1000) + seconds
+	const claims = btoa(JSON.stringify({ exp }))
+	return `e30.${claims.replaceAll('=', '')}.sig`
+}
+
+const tagged: string[][] = []
+vi.mock('next/cache.js', () => ({
+	cacheTag: (...tags: string[]) => {
+		tagged.push(tags)
+	},
+}))
+
+/** @description A CMS that answers 304 when `If-None-Match` names the current ETag of a URL. */
+function fakeCms() {
+	const seen: { auth: null | string; inm: null | string; url: string }[] = []
+	let version = 1
+	const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+		const headers = new Headers(init?.headers)
+		const url = input instanceof Request ? input.url : String(input)
+		seen.push({
+			auth: headers.get('authorization'),
+			inm: headers.get('x-payload-if-none-match'),
+			url,
+		})
+		if (url.endsWith('/broken')) {
+			return Response.json({ errors: [{ message: 'db down' }] }, { status: 500 })
+		}
+		if (url.includes('/authors')) {
+			return Response.json(
+				{ docs: [] },
+				{ headers: { 'X-Payload-Cache': 'skipped; collection authors has no read.users' } },
+			)
+		}
+		if (url.endsWith('/many')) {
+			const tags = Array.from({ length: 130 }, (_, i) => `pc:d:posts:${i}`).join(',')
+			return Response.json({}, { headers: { ETag: '"m"', 'X-Payload-Cache-Tags': tags } })
+		}
+		const etag = `"v${version}"`
+		if (headers.get('if-none-match') === etag) {
+			return new Response(null, { headers: { ETag: etag }, status: 304 })
+		}
+		return Response.json(
+			{ docs: [{ title: `v${version}` }] },
+			{ headers: { ETag: etag, 'X-Payload-Cache-Tags': 'pc:all,pc:d:posts:1' } },
+		)
+	})
+	return {
+		bump: () => {
+			version += 1
+		},
+		fetchMock,
+		seen,
+	}
+}
+
+describe('createRemoteClient', () => {
+	// @lat: [[tests#Remote client#A 304 reuses the kept body]]
+	it('sends If-None-Match and reuses the kept body on a 304', async () => {
+		const cms = fakeCms()
+		const client = createRemoteClient({ fetch: cms.fetchMock, url: 'https://cms.test/cms-api/' })
+		const first = await client.get('/posts?depth=0')
+		const second = await client.get('/posts?depth=0')
+		expect(second).toStrictEqual(first)
+		expect(cms.seen.map((s) => s.inm)).toStrictEqual([null, '"v1"'])
+		expect(cms.seen[0]?.url).toBe('https://cms.test/cms-api/posts?depth=0')
+		cms.bump()
+		await expect(client.get('/posts?depth=0')).resolves.toStrictEqual({ docs: [{ title: 'v2' }] })
+	})
+
+	// @lat: [[tests#Remote client#Signed-in reads are kept per token]]
+	it("sends the visitor's token and keeps each token's body apart", async () => {
+		const cms = fakeCms()
+		const client = createRemoteClient({ fetch: cms.fetchMock, url: 'https://cms.test/cms-api' })
+		await client.get('/posts')
+		await client.get('/posts', { token: 'alice' })
+		await client.get('/posts', { token: 'bob' })
+		await client.get('/posts', { token: 'alice' })
+		expect(cms.seen.map((s) => [s.auth, s.inm])).toStrictEqual([
+			[null, null],
+			['JWT alice', null],
+			['JWT bob', null],
+			['JWT alice', '"v1"'],
+		])
+	})
+
+	// @lat: [[tests#Remote client#Reads tag the cache scope with the CMS tags]]
+	it("tags the surrounding cache scope with the response's tags, on a 304 too", async () => {
+		tagged.length = 0
+		const cms = fakeCms()
+		const client = createRemoteClient({ fetch: cms.fetchMock, url: 'https://cms.test/cms-api' })
+		await client.get('/posts')
+		await client.get('/posts')
+		expect(tagged).toStrictEqual([
+			['pc:all', 'pc:d:posts:1'],
+			['pc:all', 'pc:d:posts:1'],
+		])
+	})
+
+	// @lat: [[tests#Remote client#Errors throw]]
+	it('throws on any other status', async () => {
+		const cms = fakeCms()
+		const client = createRemoteClient({ fetch: cms.fetchMock, url: 'https://cms.test/cms-api' })
+		await expect(client.get('/broken')).rejects.toThrow('answered 500: db down')
+	})
+
+	// @lat: [[tests#Remote client#Untagged answers warn once with the CMS reason]]
+	it('warns once per path and reason when the CMS answers without cache tags', async () => {
+		const cms = fakeCms()
+		const onWarn = vi.fn<(message: string) => void>()
+		const client = createRemoteClient({
+			fetch: cms.fetchMock,
+			onWarn,
+			url: 'https://cms.test/cms-api',
+		})
+		await client.get('/authors?depth=0', { token: jwt(3600) })
+		await client.get('/authors?depth=1', { token: jwt(3600) })
+		expect(onWarn).toHaveBeenCalledTimes(1)
+		expect(onWarn).toHaveBeenCalledWith(
+			expect.stringContaining(
+				'GET /cms-api/authors: answered without cache tags (X-Payload-Cache: skipped; collection authors has no read.users)',
+			),
+		)
+	})
+
+	// @lat: [[tests#Remote client#Tags beyond the cacheTag limit warn]]
+	it('warns when the CMS sends more tags than one cacheTag call keeps', async () => {
+		const cms = fakeCms()
+		const onWarn = vi.fn<(message: string) => void>()
+		const client = createRemoteClient({
+			fetch: cms.fetchMock,
+			onWarn,
+			url: 'https://cms.test/cms-api',
+		})
+		await client.get('/many')
+		expect(onWarn).toHaveBeenCalledWith(
+			expect.stringContaining('the CMS sent 130 cache tags; Next.js keeps 128'),
+		)
+	})
+
+	// @lat: [[tests#Remote client#Expired tokens throw and kept bodies end with the token]]
+	it('refuses an expired token and keeps a body no longer than its token lives', async () => {
+		const cms = fakeCms()
+		const set = vi.fn<CacheStore['set']>()
+		const store: CacheStore = { get: async () => null, name: 'spy', set }
+		const client = createRemoteClient({
+			fetch: cms.fetchMock,
+			store,
+			url: 'https://cms.test/cms-api',
+		})
+		await expect(client.get('/posts', { token: jwt(-5) })).rejects.toThrow('the token expired')
+		expect(cms.seen).toHaveLength(0)
+		await client.get('/posts', { token: jwt(600) })
+		await client.get('/posts', { token: 'not-a-jwt' })
+		const [signedIn, unknown] = set.mock.calls.map((c) => c[2].ttl)
+		// Whole seconds left, rounded down: 599 or 600.
+		expect(signedIn).toBeGreaterThanOrEqual(599)
+		expect(signedIn).toBeLessThanOrEqual(600)
+		expect(unknown).toBe(86_400)
+	})
+})
+
+describe('conditional requests', () => {
+	// @lat: [[tests#Remote client#ETags compare weakly]]
+	it('compares ETags weakly, in lists and with *', () => {
+		expect(etagMatches('W/"abc"', '"abc"')).toBe(true)
+		expect(etagMatches('"x", "abc"', '"abc"')).toBe(true)
+		expect(etagMatches('*', '"abc"')).toBe(true)
+		expect(etagMatches('"abd"', '"abc"')).toBe(false)
+		expect(etagMatches(null, '"abc"')).toBe(false)
+	})
+
+	// @lat: [[tests#Remote client#Request keys ignore query order and separate callers]]
+	it('keys requests by path, query (in any order) and caller', async () => {
+		const a = await requestKey('pc', new URL('http://x/api/posts?b=2&a=1'), 'anonymous')
+		const b = await requestKey('pc', new URL('http://x/api/posts?a=1&b=2'), 'anonymous')
+		const c = await requestKey('pc', new URL('http://x/api/posts?a=1&b=2'), 'users:1')
+		expect(a).toBe(b)
+		expect(c).not.toBe(a)
+		expect(a.startsWith('pc:etag:')).toBe(true)
+	})
+})

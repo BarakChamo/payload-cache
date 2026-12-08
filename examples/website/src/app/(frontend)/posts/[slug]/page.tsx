@@ -23,7 +23,8 @@ export async function generateMetadata({ params }: PageProps<'/posts/[slug]'>): 
 
 async function PostView({ slug }: { slug: string }) {
 	'use cache'
-	cacheLife('max')
+	// Wraps a cached query: read.maxAge caps only the scope that reads, so keep this ≤ a day.
+	cacheLife('days')
 	const post = await getPostBySlug(slug)
 	if (!post) {
 		return null

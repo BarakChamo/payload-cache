@@ -93,8 +93,11 @@ export async function afterTransaction(
 			if (transactionOf(req) === id) {
 				await sleep(5)
 			}
-		} else {
+		} else if (typeof id === 'string' || typeof id === 'number') {
 			await sleep(5)
+		} else {
+			// Not a transaction id: Payload's dataloader replaces SQLite's leftover Promise with `{}`.
+			return
 		}
 	}
 	// @lat: [[transports#Dispatcher#Commit timeout]]

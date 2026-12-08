@@ -52,6 +52,11 @@ export interface Transport {
 	 * route handler or Server Action finishes, which is after Payload commits).
 	 */
 	afterCommit?: boolean
+	/**
+	 * @description Why this transport cannot send (a missing option), if so. The plugin logs it as an
+	 * error at startup; the transport fails each send with it, so the fallback runs.
+	 */
+	problem?: string
 	send: (batch: InvalidationBatch, ctx: TransportContext) => Promise<TransportResult>
 }
 

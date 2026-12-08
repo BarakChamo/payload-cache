@@ -45,6 +45,7 @@ next-env.d.ts
 packages/payload-cache/README.md
 packages/payload-cache/LICENSE
 packages/payload-cache/CHANGELOG.md
+packages/payload-cache/docs
 
 # e2e harness work dirs
 e2e/.work

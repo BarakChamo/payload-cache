@@ -4,7 +4,8 @@ import { cms } from './cms'
 
 // Each function below is its own cache entry, keyed by its arguments and tagged by `cms`.
 // payload-cache invalidates them on every relevant write, so the time-based profile is only a
-// safety net: 'max' keeps entries for as long as Next.js allows.
+// safety net: these scopes read through `cms`, which lowers 'max' to read.maxAge (one day).
+// Components that wrap them keep their own cacheLife, so those use 'days'.
 
 export async function getLatestPosts(limit = 10) {
 	'use cache'

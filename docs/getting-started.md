@@ -2,8 +2,8 @@
 
 This guide assumes a Payload app running inside Next.js 16 (the standard `create-payload-app`
 layout, with Payload's admin and your frontend in one Next app). For a separate CMS and frontend,
-read the [webhook transport](transports.md#webhook-separate-cms-and-frontend) section after this
-one.
+see [A separate frontend](separate-frontend.md). To find the feature for another situation, see
+[Which feature do I need?](capabilities.md).
 
 ## 1. Install
 
