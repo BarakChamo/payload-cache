@@ -38,11 +38,23 @@ export class CacheRuntime extends RuntimeCore {
 		// BeforeOperation reports 'update'/'delete' for both single and bulk operations; only bulk
 		// ones have a `where` and no `id`. afterOperation reports 'updateByID'/'deleteByID' for single.
 		const hasWhere = Boolean(a?.where)
-		if (BULK_OPERATIONS.has(operation) && (a?.id === undefined || a.id === null) && hasWhere) {
+		const bulk =
+			BULK_OPERATIONS.has(operation) && (a?.id === undefined || a.id === null) && hasWhere
+		// @lat: [[write-side#Per-request batching#Failed operations]]
+		if (bulk) {
 			s.bulkDepth += 1
+		} else if (operation === 'create' || BULK_OPERATIONS.has(operation)) {
+			// A single write. A bulk operation that threw before its documents never ran
+			// afterOperation; without this reset its count would defer this request's writes forever.
+			s.bulkDepth = 0
 		}
-		if (isAutosave(a, req) && (operation === 'update' || operation === 'updateByID')) {
-			s.autosave.add(collection.slug)
+		if (operation === 'update' || operation === 'updateByID') {
+			// Set or clear per operation, so a failed autosave cannot hide a later real edit.
+			if (isAutosave(a, req)) {
+				s.autosave.add(collection.slug)
+			} else {
+				s.autosave.delete(collection.slug)
+			}
 		}
 		return args
 	}

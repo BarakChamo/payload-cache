@@ -2,7 +2,6 @@
 lat:
   require-code-mention: true
 ---
-
 # Tests
 
 Specs for the tests that pin down domain rules: tagging, invalidation, delivery and safety. Each
@@ -25,6 +24,66 @@ segments; overlong tags are hashed instead of truncated, so two tags never colli
 
 Values and id segments with characters outside the safe set are hashed, so arbitrary content can
 never break the tag syntax or inject a separator.
+
+### Hashes are deterministic and short
+
+The same input always hashes to the same short base-36 string, however long, so hashed tags stay stable across processes and deployments.
+
+### Stable stringify ignores key order
+
+Cache keys built from read arguments ignore object key order and serialize dates consistently, so equal reads share one entry.
+
+### Tags are readable
+
+Each tag kind has its documented readable form (`pc:d:posts:12`, `pc:v:…`, `@locale` suffix), which users rely on when tagging by hand and debugging.
+
+### Namespaces keep apps apart
+
+A prefix and namespace are part of every tag, and a tagger only claims its own tags, so apps sharing a cache never purge each other.
+
+### Invalid prefixes are rejected
+
+Empty prefixes or prefixes with unsafe characters throw at construction instead of producing tags a platform would reject.
+
+## Schema index
+
+The schema index must describe fields the way queries and stored documents address them, or read and write tags would not match. See [[schema]].
+
+### Collections and globals are indexed
+
+Every collection and global in the config appears in the index, which both halves use instead of per-collection configuration.
+
+### Nested paths match where clauses
+
+Groups, tabs, arrays and blocks map to the dot paths `where` clauses use, so query tags and write diffs name the same fields.
+
+### Paths carry localized, indexable and relational flags
+
+Each path records whether it is localized, indexable for value tags, and which collections it relates to; these flags drive tag precision.
+
+### Block definitions include Lexical blocks
+
+Blocks defined inline, by reference and inside Lexical rich text are collected, so documents nested in blocks are tagged.
+
+### Fallback dependents follow chains
+
+The locale graph lists every locale affected by a change in another, following multi-step fallback chains, so localized edits reach all of them.
+
+### The index is cached per config
+
+The index is built once per config object, since read and write paths ask for it on every operation.
+
+### Local paths stay in the collection
+
+A path on a plain field resolves to the queried collection only.
+
+### Paths follow relationships
+
+A path through a relationship resolves into the related collection, so traversal queries depend on fields there.
+
+### Resolution stops at polymorphic and unknown paths
+
+Polymorphic relationships and unknown sub-paths end resolution, leaving broader fallback tags to keep the read correct.
 
 ## Read tags
 
@@ -72,6 +131,62 @@ Vercel never refuses to store the entry.
 The `unstable_cache` fallback computes tags before reading; when there are too many it collapses to
 collection tags rather than truncating the list, which would lose correctness.
 
+### In and AND-ed equality tag every value
+
+`in` yields one value tag per value and AND-ed equalities tag each constraint, keeping multi-value lookups precise.
+
+### Numbers and numeric strings normalize alike
+
+A numeric id queried as a string and stored as a number produce the same value tag, so reads and writes agree.
+
+### Multi-branch or is not equality-only
+
+An `or` with several branches falls back to membership and field tags; a single-branch `or` is treated as plain equality.
+
+### Empty where is a list query
+
+A read without `where` depends on membership, and on the collection default sort field.
+
+### Too many equality values degrade to a list query
+
+Above the value-tag limit, an equality query switches to membership and field tags rather than emitting an unbounded tag list.
+
+### Trash reads depend on membership
+
+Reads that include trashed documents depend on membership, since trashing and restoring change their result.
+
+### Joins depend on the joined collection
+
+A join field depends on the joined collection through its `on` field, so adding a related document refreshes the owner.
+
+### Polymorphic relationships record the right collections
+
+Each value of a polymorphic relationship is tagged in its own collection.
+
+### Find tags the query and every document
+
+A list read carries its query tags plus a document tag for each returned document.
+
+### Globals carry their global tag
+
+A global read carries its global tag and the tags of documents it embeds.
+
+### Up-front tags reach the requested depth
+
+The `unstable_cache` fallback tags every collection reachable at the requested depth, since it cannot see the result.
+
+### Up-front tags include join fields at depth 0
+
+Join fields depend on their collection even at depth 0, because they still return IDs.
+
+### Up-front tags include existence tags
+
+Every collection an up-front read covers gets an existence tag, so permanently deleting a trashed document still refreshes it.
+
+### Values normalize across representations
+
+Relationships (populated or not), dates and primitives normalize to one string, so a value tag from a query matches the one from a write.
+
 ## Write tags
 
 A write must emit exactly the tags its public change affects, soft for edits and hard for takedowns.
@@ -106,6 +221,114 @@ When neither snapshot is publicly visible (draft saves, autosave), nothing is in
 Deleting a visible document emits hard document tags; deleting an invisible one still emits
 existence tags, since reads may hold it as a bare ID.
 
+### Default-locale edits reach every fallback locale
+
+Editing the default locale reaches every locale that falls back to it, since their visible value changes too.
+
+### Non-localized edits reach every locale
+
+A non-localized field is shown in every locale, so its edit emits tags for all of them.
+
+### hasMany edits emit only added and removed values
+
+Only values added to or removed from a hasMany field emit value tags; unchanged values keep their lists cached.
+
+### Array rows emit child paths and row count
+
+Changing array rows emits tags for the changed child paths and for the array itself.
+
+### Identical snapshots emit nothing
+
+A save that changes nothing public, even if published, invalidates nothing.
+
+### Trash and restore change visibility
+
+Trashing takes a document down (hard) and restoring brings it back, each emitting membership and value tags.
+
+### Unpublishing one locale is a takedown for that locale
+
+With per-locale status (Payload 4), unpublishing one locale expires that locale hard and leaves the others soft.
+
+### Globals never emit membership
+
+A global write emits its global tag; globals cannot join or leave lists.
+
+### Disabled locale tags emit locale-neutral tags
+
+With `localeTags: false`, writes emit only tags without a locale suffix, matching reads tagged the same way.
+
+### Collections without drafts are always visible
+
+A document in a collection without drafts is public whenever it exists, and invisible only when absent.
+
+## Plugin wiring
+
+The plugin must add itself to a Payload config without disturbing user hooks, and only install what the options ask for. See [[write-side]].
+
+### The plugin runs last and is named
+
+The plugin is ordered after other plugins, so it hooks the collections they add, and carries its slug.
+
+### Hooks are added around existing ones
+
+The plugin appends its hooks after user hooks on every collection and global, leaving user hooks first.
+
+### Endpoints, panel and shared options are registered
+
+The plugin registers the purge and status endpoints, the dashboard panel, and the shared options readers use to build matching tags.
+
+### The panel is optional and the job fallback adds a task
+
+`admin.panel: false` removes the panel, and `fallback: job` registers the invalidation job task.
+
+### A disabled plugin only stores shared options
+
+With `enabled: false` no hooks or endpoints are added, but shared options remain so readers keep working uncached.
+
+### Collection and global options resolve
+
+Per-collection and per-global options resolve to settings or `null` (untracked); Payload internal collections are untracked by default.
+
+### Shared options have defaults without the plugin
+
+Reading shared options from a config without the plugin returns the defaults, so the reader works on its own.
+
+### Without read options only write hooks are added
+
+Read hooks are installed only when some read caching is on, so the default costs nothing on reads.
+
+### Read hooks act only on opted-in collections
+
+When one collection opts in, read hooks are installed but do nothing for the others.
+
+### Untracked collections have no read options
+
+A collection the plugin does not track never gets read caching.
+
+## Read options
+
+Read caching options must resolve to safe defaults and per-entity overrides. See [[read-options]].
+
+### Read caching is off without options
+
+Resolving no `read` options turns off every mode, so upgrading never starts caching reads unasked.
+
+### Entity options override plugin-wide ones per key
+
+A collection read option overrides the plugin-wide value key by key, not wholesale.
+
+### HTTP caching uses generic CDN headers off Vercel
+
+Off Vercel, `read.http` uses `CDN-Cache-Control` and `Cache-Tag` with default lifetimes.
+
+### HTTP caching uses Vercel headers on Vercel
+
+On Vercel, `read.http` uses the Vercel-specific header names so the Vercel CDN honors them.
+
+### Local API caching implies tagging
+
+`read.localApi` turns on tagging too and never revalidates by time by default.
+
 ## Reader
 
 The reader must cache only public data, tag exactly inside cache scopes, and degrade to a working
@@ -136,6 +359,42 @@ than silently caching nothing.
 When the key-value store throws on get or set, the reader logs and reads through Payload; caching is
 best-effort, reads are not.
 
+### The reader needs config or payload
+
+Creating a reader without either fails immediately with a clear message.
+
+### Access can be overridden globally or per call
+
+`access: override` and a per-call `overrideAccess` switch reads to bypass access rules, for data that is public despite them.
+
+### draftMode false ignores draft mode
+
+With `draftMode: false` the reader always reads published content, even when Next.js draft mode is on.
+
+### Missing documents still tag their id
+
+`findByID` returns null for a missing document and still tags its id, so creating it later refreshes the read.
+
+### Store misses write tagged entries and hits skip Payload
+
+A store miss reads Payload and stores the value with its tags; a hit returns the stored value without touching Payload.
+
+### Store hits in a cache scope re-attach their tags
+
+A store hit inside `"use cache"` re-attaches the stored tags, so the outer entry is still invalidated precisely.
+
+### The reader works without Next.js
+
+With no `next/cache` available, reads run uncached instead of failing.
+
+### Tag helpers attach custom tags
+
+`cms.tags()` returns the tagger and `cms.tag()` attaches tags to the current scope, for dependencies the reader cannot see.
+
+### Scope detection matches the installed Next.js
+
+Against the real `next/cache`, the probe classifies "Cache Components off" and "outside a cache scope" correctly, so rewording in a Next.js upgrade fails here.
+
 ## Dispatcher
 
 Invalidation delivery must never fail or slow down the write itself, and must not purge before the
@@ -159,6 +418,34 @@ If the fallback fails too, the error is logged with the tags and the write still
 
 A transaction Promise that resolves to nothing (SQLite without transactions) means there is nothing
 to wait for, so dispatch proceeds at once.
+
+### Empty batches are not sent
+
+A batch with no tags never reaches the transport.
+
+### Successes are reported to onInvalidate
+
+Each successful send is reported through `onInvalidate`, for observability.
+
+### The log fallback warns with the tags
+
+With `fallback: log`, a failed send logs a warning that lists the tags and how to configure a real fallback.
+
+### The job fallback queues inside the write request
+
+With `fallback: job`, the batch is queued as a Payload job on the same request as the write, so it commits or rolls back with it.
+
+### A throwing transport counts as a failure
+
+A transport that throws is treated like one that reports failure, so the fallback runs.
+
+### onInvalidate errors are contained
+
+An error thrown by `onInvalidate` is logged and never fails the write.
+
+### The commit wait times out with a warning
+
+Waiting for the commit ends when the transaction id is removed, or after the timeout with a warning that the send happens before the commit.
 
 ## Transports
 
@@ -204,6 +491,58 @@ are deleted and soft ones invalidated.
 
 Rate-limited calls wait for the reset and retry; other 4xx fail fast without retrying.
 
+### Immediate batches repeat as immediate expiries
+
+The race-window repeat of an immediate batch expires everything immediately again.
+
+### The repeat is skipped when it cannot help
+
+No repeat when the race window is 0, when the first send failed, or outside a request where `after()` is unavailable.
+
+### Missing next/cache reports unavailable
+
+When `next/cache` cannot load, the transport reports `unavailable` so the fallback runs.
+
+### Webhook options are validated
+
+A webhook transport needs a URL and a secret of at least 32 characters, checked at construction.
+
+### The webhook round-trips through the revalidate route
+
+A signed webhook received by the revalidate route applies each tag with its profile.
+
+### The revalidate route repeats after the race window
+
+The route also repeats the invalidation after the race window, like the in-process transport.
+
+### The webhook retries 5xx then fails
+
+Server errors are retried with backoff, then reported as a failure so the fallback can run.
+
+### The Vercel transport fails fast on long rate limits
+
+When the rate-limit reset is further away than `maxRetryWaitMs`, the transport fails instead of holding the function.
+
+### The Vercel transport repeats after the race window
+
+The Vercel purge is repeated in the background after the race window.
+
+### The Vercel transport needs credentials
+
+Without a token and project, the transport reports `unavailable` instead of calling the API.
+
+### Combined transports send inline members and report the first failure
+
+Inline members all receive the batch; the combined result is the first failure, so the fallback still runs.
+
+### Combined after-commit members run in the background
+
+After-commit members run after the inline ones, in the background.
+
+### Combining needs at least one transport
+
+Calling `combineTransports()` with nothing throws.
+
 ## Write scenarios
 
 Against a real Payload and database, a write must invalidate once, only after it succeeds, and only
@@ -241,6 +580,62 @@ transaction.
 A Local API write outside any request makes the real `next/cache` throw, and the configured fallback
 takes over.
 
+### Unreadable collection snapshots expire every affected read
+
+When a collection snapshot cannot be read, the write expires every read it could affect, hard: equality reads it was not in, bare-ID references and locale-scoped reads.
+
+### Unreadable global snapshots expire every locale
+
+When a localized global snapshot cannot be read, its tags are expired in every locale, not only the locale-neutral one.
+
+### A failed bulk operation does not defer later writes
+
+A bulk operation that throws before reaching its documents (access, bad query) must not hold back later writes on the same request.
+
+### A failed autosave does not hide later edits
+
+An autosave that throws must not make the plugin skip a later real edit to that collection on the same request.
+
+### Immediate context marks the batch
+
+`context.payloadCache.immediate` marks the batch immediate, so transports expire everything at once.
+
+### extraTags adds custom tags to writes
+
+A collection `extraTags` function adds custom tags to its writes, derived from the document.
+
+### dependsOn adds custom tags to reads
+
+`custom.cache.dependsOn` on a collection adds custom tags to its reads, for data Payload cannot see.
+
+### Immediate collections send every tag hard
+
+A collection with `immediate: true` never serves stale: every tag goes to the hard profile.
+
+### Untracked collections send nothing
+
+`collections: { slug: false }` stops tracking that collection entirely.
+
+### The purge endpoint purges each scope
+
+The endpoint maps each scope to its tags (all, collection scope, document, global, own literal tags only) and honours `hard`.
+
+### purgeCache works from server code
+
+`purgeCache()` purges a scope from scripts and Server Actions and returns the tags it sent.
+
+### The status endpoint is admin-only
+
+The status endpoint reports prefix and transport to admins and refuses others.
+
+### The job fallback invalidates later
+
+With `fallback: job`, a write outside a request queues a job, and running it sends the batch.
+
+### Creating and editing a published post emits tags
+
+Smoke test on a real database: create emits document and membership tags, and an edit emits document and field tags but not membership.
+
 ## Read caching scenarios
 
 Opt-in read caching must stay off by default and never put credentialed, draft or mutation results
@@ -277,6 +672,134 @@ collection's writes would not purge it.
 
 With `read.localApi`, reads in Server Actions and route handlers bypass the cache, because they may
 depend on who asks.
+
+### Safe reads do not warn
+
+Reads with `overrideAccess: false`, or of collections anyone may read, produce no access warning.
+
+### Local API caching warns about overridden access too
+
+The access warning also covers `read.localApi` renders that read with access overridden.
+
+### Opted-in reads get document and query tags
+
+With `read.tag` on a collection, its reads in a cache scope carry the same document and query tags the reader would attach.
+
+### Collections not opted in are not tagged
+
+Reads of a collection without `read.tag` are left untagged.
+
+### Reads outside a scope are untouched
+
+Outside a cache scope, read hooks tag nothing and leave results unchanged.
+
+### Uncached page renders get one notice
+
+A page render reading an opted-in collection outside `"use cache"` logs one notice per route and collection.
+
+### Server actions and admin renders get no notice
+
+Reads from Server Actions and admin renders are expected to be uncached, so they produce no notice.
+
+### Missing documents are tagged anyway
+
+A `findByID` for a missing document still carries its document tag, so creating it refreshes the read.
+
+### Globals without read options are not tagged
+
+A global without read options is never tagged by the read hooks.
+
+### Anonymous lists get CDN headers and tags
+
+An opted-in collection listed anonymously gets CDN cache headers and its tags in the response.
+
+### Over-limit queries are refused before reading
+
+Query parameters beyond the limits get a 400 before Payload runs, so the route cannot be used for expensive uncached reads.
+
+### Custom limits and parameters apply
+
+Custom route limits and allowed parameters take effect.
+
+### Collections without read.http answer 404
+
+The public route serves only opted-in collections.
+
+### Non-read endpoints answer 404
+
+Custom endpoints under an opted-in collection are not exposed through the public route.
+
+### Opted-in globals are cacheable over REST
+
+A global with `read.http` is served cacheable, tagged with its global tag.
+
+### Missing documents give an uncacheable 404
+
+A 404 for a missing document is not cached, so creating it later is visible at once.
+
+### Large REST lists collapse and stay cacheable
+
+A list with too many documents collapses to collection tags and remains cacheable instead of being refused.
+
+### GraphQL over GET is cacheable and purged by related edits
+
+A GraphQL query of opted-in collections sent over GET is cacheable, and editing a related document purges it.
+
+### GraphQL respects anonymous access
+
+GraphQL queries run as an anonymous visitor, so drafts stay hidden.
+
+### Opted-in globals are cacheable over GraphQL
+
+A global queried over GraphQL is cacheable with its global tag.
+
+### Invalid GraphQL is not cacheable
+
+Invalid queries and extra parameters produce uncacheable responses.
+
+### GraphQL is off unless configured
+
+Without the `graphql` option, `/graphql` on the public route answers 404.
+
+### Repeated render reads hit unstable_cache
+
+With `read.localApi`, a second identical read during a render is served by `unstable_cache` with collection tags.
+
+### Reads with req bypass Local API caching
+
+A read that passes `req` runs inside another operation and may depend on its user, so it bypasses the cache.
+
+### Admin renders bypass Local API caching
+
+Admin panel renders never use the Local API cache.
+
+### Collections without localApi bypass the cache
+
+Only collections with `read.localApi` are wrapped during renders.
+
+### Cache scopes tag instead of wrapping
+
+Inside a cache scope, `read.localApi` reads are tagged like `read.tag` instead of being wrapped in `unstable_cache`.
+
+### Per-collection opt-out overrides plugin-wide read.tag
+
+With `read.tag` plugin-wide and one collection opted out, only the opted-in collections are tagged.
+
+### Custom prefix and namespace reach every tag
+
+Tags from read hooks and the public route all use the configured prefix and namespace.
+
+### Public route locales scope tags
+
+A locale on the public route scopes the tags of localized collections to that locale.
+
+### A disabled plugin caches no reads
+
+With the plugin disabled, read options tag nothing and the public route marks nothing cacheable.
+
+### All three modes coexist on one collection
+
+`tag`, `http` and `localApi` on one collection each apply only in their own context.
 
 ## Correctness
 

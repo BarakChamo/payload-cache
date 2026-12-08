@@ -67,8 +67,9 @@ export interface Tagger {
 	existence: (collection: string, id?: number | string) => string
 	collection: (collection: string) => string
 	/**
-	 * @description Attached to every read that touches a collection; never emitted by writes. Used only to
-	 * purge everything derived from one collection (admin panel, `purge({ collection })`).
+	 * @description Attached to every read that touches a collection. Used to purge everything derived
+	 * from one collection (admin panel, `purge({ collection })`), and by a write only when its
+	 * snapshot could not be read, so what changed is unknown.
 	 */
 	scope: (collection: string) => string
 	/**

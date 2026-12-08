@@ -515,6 +515,11 @@ Recommendations:
 - For the directive backend with plain `'use cache'` and ISR, the budget can be generous; 64 is
   fine.
 
+What shipped differs: one `tagBudget` (default 32; plugin-wide as `read.tagBudget`, or per reader
+with `createCache({ tagBudget })`) replaced `maxDocTags` and the `remote: true` hint, and every read
+is capped at 64 tags in total, so a single `cacheTag()` call never needs chunking. See
+[tag budget](concepts.md#tag-budget).
+
 **4. Rate limits.** Next flushes **one batched call per profile group per request**, not one per
 tag.
 

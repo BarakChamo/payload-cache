@@ -32,6 +32,7 @@
 		"skills-lock.json",
 		"AGENTS.md",
 		".github/copilot-instructions.md",
-		".vscode/**"
+		".vscode/**",
+		"lat.md/**"
 	]
 }

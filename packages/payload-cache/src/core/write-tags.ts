@@ -1,4 +1,6 @@
 import { prop } from './guards.js'
+import type { SchemaIndex } from './schema.js'
+import type { Tagger } from './tags.js'
 import { isVisible, lostLocales, visibilityEqual, visibilityOf } from './visibility.js'
 import type { Diff, Touched, WriteInput, WriteTagContext } from './write-diff.js'
 import { addExistenceTags, changedLeaves, emitChangedLeaves } from './write-diff.js'
@@ -177,4 +179,33 @@ export function computeWriteTags(ctx: WriteTagContext, input: WriteInput): Write
 		hard: d.hard,
 		soft: d.soft,
 	}
+}
+
+/**
+ * @description What to expire when a write's snapshot cannot be read, so its change is unknown:
+ * every read it could affect. The scope tag is on every read of the collection (equality reads
+ * carry no collection or membership tag); existence tags cover reads holding the document as a
+ * bare ID; per-locale tags cover locale-scoped reads. Callers send them all hard, since the change
+ * may be a takedown.
+ */
+export function unknownWriteTags(
+	tagger: Tagger,
+	kind: 'collection' | 'global',
+	slug: string,
+	id: string | undefined,
+	index: SchemaIndex,
+): string[] {
+	const locales = index.locales?.codes ?? []
+	if (kind === 'global' || id === undefined) {
+		return [tagger.global(slug), ...locales.map((l) => tagger.global(slug, l))]
+	}
+	return [
+		tagger.scope(slug),
+		tagger.collection(slug),
+		tagger.membership(slug),
+		tagger.existence(slug),
+		tagger.existence(slug, id),
+		tagger.doc(slug, id),
+		...locales.map((l) => tagger.doc(slug, id, l)),
+	]
 }

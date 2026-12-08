@@ -25,6 +25,7 @@ const failing = (reason: 'error' | 'no-request-scope' = 'no-request-scope'): Tra
 })
 
 describe('Dispatcher', () => {
+	// @lat: [[tests#Dispatcher#Empty batches are not sent]]
 	it('ignores empty batches', async () => {
 		const t = memoryTransport()
 		await new Dispatcher({ fallback: 'log', log: log(), profiles, transport: t }).dispatch(
@@ -34,6 +35,7 @@ describe('Dispatcher', () => {
 		expect(t.batches).toHaveLength(0)
 	})
 
+	// @lat: [[tests#Dispatcher#Successes are reported to onInvalidate]]
 	it('reports successes to onInvalidate', async () => {
 		const reports: InvalidationReport[] = []
 		await new Dispatcher({
@@ -48,6 +50,7 @@ describe('Dispatcher', () => {
 		expect(reports[0]).toMatchObject({ result: { ok: true }, transport: 'memory' })
 	})
 
+	// @lat: [[tests#Dispatcher#The log fallback warns with the tags]]
 	it("fallback 'log' warns with the tags", async () => {
 		const l = log()
 		await new Dispatcher({ fallback: 'log', log: l, profiles, transport: failing() }).dispatch(
@@ -96,6 +99,7 @@ describe('Dispatcher', () => {
 		expect(remote.batches).toHaveLength(1)
 	})
 
+	// @lat: [[tests#Dispatcher#The job fallback queues inside the write request]]
 	it("fallback 'job' queues the batch inside the write's request", async () => {
 		const queue = vi.fn<(args: object) => Promise<object>>(async () => ({}))
 		const req = fakeReq({ context: { id: 'req' } })
@@ -121,6 +125,7 @@ describe('Dispatcher', () => {
 		expect(l.error).toHaveBeenCalledWith(expect.stringContaining('failed too'), expect.anything())
 	})
 
+	// @lat: [[tests#Dispatcher#A throwing transport counts as a failure]]
 	it('a throwing transport counts as a failure', async () => {
 		const l = log()
 		const throwing: Transport = {
@@ -139,6 +144,7 @@ describe('Dispatcher', () => {
 		)
 	})
 
+	// @lat: [[tests#Dispatcher#onInvalidate errors are contained]]
 	it('onInvalidate errors are contained', async () => {
 		const l = log()
 		await new Dispatcher({
@@ -160,16 +166,20 @@ describe('Dispatcher', () => {
 		expect(Date.now() - start).toBeLessThan(100)
 	})
 
+	// @lat: [[tests#Dispatcher#The commit wait times out with a warning]]
 	it('afterTransaction: waits for a real transaction id to be removed, with a timeout', async () => {
 		const req = fakeReq({ transactionID: 'tx' })
 		setTimeout(() => {
 			delete req.transactionID
 		}, 40)
 		const start = Date.now()
-		await afterTransaction(req, 5000)
+		const l = log()
+		await afterTransaction(req, 5000, l)
 		expect(Date.now() - start).toBeGreaterThanOrEqual(35)
+		expect(l.warn).not.toHaveBeenCalled()
 		const stuck = Date.now()
-		await afterTransaction({ transactionID: 'never' }, 60)
+		await afterTransaction({ transactionID: 'never' }, 60, l)
 		expect(Date.now() - stuck).toBeLessThan(500)
+		expect(l.warn).toHaveBeenCalledWith(expect.stringContaining('still open after 60 ms'))
 	})
 })

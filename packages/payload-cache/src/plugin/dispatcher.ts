@@ -63,8 +63,16 @@ function transactionOf(req: unknown): unknown {
 	return field(req, 'transactionID')
 }
 
-/** @description Wait until Payload has committed (or rolled back) the transaction on `req`. */
-export async function afterTransaction(req: unknown, timeoutMs = 30_000): Promise<void> {
+/**
+ * @description Wait until Payload has committed (or rolled back) the transaction on `req`. After
+ * `timeoutMs` it gives up and returns, warning through `log`: the caller then sends anyway, and a
+ * render before the commit could cache the old content again.
+ */
+export async function afterTransaction(
+	req: unknown,
+	timeoutMs = 30_000,
+	log?: Pick<Logger, 'warn'>,
+): Promise<void> {
 	if (req === null || req === undefined) {
 		return
 	}
@@ -88,6 +96,12 @@ export async function afterTransaction(req: unknown, timeoutMs = 30_000): Promis
 		} else {
 			await sleep(5)
 		}
+	}
+	// @lat: [[transports#Dispatcher#Commit timeout]]
+	if (transactionOf(req) !== undefined && transactionOf(req) !== null) {
+		log?.warn(
+			`the write's transaction was still open after ${timeoutMs} ms; invalidating before its commit`,
+		)
 	}
 }
 
@@ -164,7 +178,7 @@ export class Dispatcher {
 			// Background: the write's response must not wait for, nor fail because of, a remote call.
 			void track(
 				(async () => {
-					await afterTransaction(req)
+					await afterTransaction(req, undefined, this.options.log)
 					const result = await run(transport)
 					await this.finish(batch, transport.name, result, payload, req)
 				})(),
@@ -225,7 +239,7 @@ export class Dispatcher {
 		const fb = fallback
 		const runFallback = async () => {
 			if (fb.afterCommit === true) {
-				await afterTransaction(req)
+				await afterTransaction(req, undefined, log)
 			}
 			let fbResult: TransportResult
 			try {

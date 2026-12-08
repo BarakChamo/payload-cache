@@ -29,9 +29,11 @@ request, because Payload's `createLocalReq` mutates the request it is given; the
 exposed publicly through hooks is not missed. The "before" snapshot is taken once per document per
 request ([[packages/payload-cache/src/plugin/runtime-core.ts#snapshotOnce]]).
 
-A snapshot that cannot be read yields `undefined` (distinct from `null`, "does not exist"), and the
-write is invalidated coarsely (collection, membership and a hard document tag) rather than risk
-serving stale data.
+### Unreadable snapshots
+
+A snapshot that cannot be read yields `undefined` (distinct from `null`, "does not exist"); the change is then unknown, so every read it could affect is expired, hard.
+
+For a collection that means the purge-scope tag, which every read of the collection carries (equality reads carry no collection or membership tag), existence tags for reads holding the document as a bare ID, and document tags in every locale; for a global, its tag in every locale. Hard because the unknown change may be a takedown. See [[tests#Write scenarios#Unreadable collection snapshots expire every affected read]].
 
 ## Per-request batching
 
@@ -44,6 +46,12 @@ with `where` raise a depth counter in `beforeOperation` and the flush waits unti
 brings it back to zero. Autosave writes are recognised up front and skipped entirely. Flushing is
 awaited inside the hook, never from detached work, because [[docs/spikes.md]] found Next.js silently
 drops `revalidateTag` from un-awaited continuations.
+
+### Failed operations
+
+Payload skips `afterOperation` when an operation throws, so per-request state set in `beforeOperation` is reset by the next operation instead of being trusted to clear.
+
+Payload catches per-document errors inside bulk operations and still runs `afterOperation`; only errors before the document loop (missing `where`, access denied, bad query) skip it. [[packages/payload-cache/src/plugin/runtime.ts#CacheRuntime]] therefore resets the bulk depth at the start of every single-document write, and sets or clears the autosave marker on every update. Both are only optimizations (one batch per bulk operation; no snapshots for autosaves, whose draft-only changes emit nothing anyway), so resetting costs at most extra batches when a hook writes during a bulk operation. Without it, a later write on the same request object would be deferred forever or skipped. See [[tests#Write scenarios#A failed bulk operation does not defer later writes]].
 
 ## Soft and hard profiles
 

@@ -17,12 +17,14 @@ const base = () => ({
 })
 
 describe('payloadCache plugin', () => {
+	// @lat: [[tests#Plugin wiring#The plugin runs last and is named]]
 	it('is ordered last and named', () => {
 		const plugin = payloadCache()
 		expect(plugin.order).toBe(1000)
 		expect(plugin.slug).toBe('payload-cache')
 	})
 
+	// @lat: [[tests#Plugin wiring#Hooks are added around existing ones]]
 	it('adds hooks around existing ones', () => {
 		const config = applyPlugin(payloadCache(), base())
 		const hooks = config.collections?.[0]?.hooks
@@ -38,6 +40,7 @@ describe('payloadCache plugin', () => {
 		expect(config.globals?.[0]?.hooks?.beforeChange).toHaveLength(1)
 	})
 
+	// @lat: [[tests#Plugin wiring#Endpoints, panel and shared options are registered]]
 	it('registers endpoints, the dashboard panel and shared options', () => {
 		const config = applyPlugin(
 			payloadCache({ namespace: 'site', prefix: 'cms', read: { tagBudget: 10 } }),
@@ -62,6 +65,7 @@ describe('payloadCache plugin', () => {
 		expect(getRuntime(config)).toBeDefined()
 	})
 
+	// @lat: [[tests#Plugin wiring#The panel is optional and the job fallback adds a task]]
 	it('panel can be disabled; job fallback registers a task', () => {
 		const config = applyPlugin(payloadCache({ admin: { panel: false }, fallback: 'job' }), base())
 		expect(config.admin?.components?.beforeDashboard).toBeUndefined()
@@ -70,6 +74,7 @@ describe('payloadCache plugin', () => {
 		])
 	})
 
+	// @lat: [[tests#Plugin wiring#A disabled plugin only stores shared options]]
 	it('disabled: only stores shared options', () => {
 		const config = applyPlugin(payloadCache({ enabled: false }), base())
 		expect(config.collections?.[0]?.hooks?.afterChange).toHaveLength(1)
@@ -77,6 +82,7 @@ describe('payloadCache plugin', () => {
 		expect(readSharedOptions(config).enabled).toBe(false)
 	})
 
+	// @lat: [[tests#Plugin wiring#Collection and global options resolve]]
 	it('collection and global options', () => {
 		const config = applyPlugin(
 			payloadCache({
@@ -94,6 +100,7 @@ describe('payloadCache plugin', () => {
 		expect(must(getRuntime(off), 'the runtime').collectionOptions('posts')).toBeNull()
 	})
 
+	// @lat: [[tests#Plugin wiring#Shared options have defaults without the plugin]]
 	it('readSharedOptions defaults without the plugin', () => {
 		expect(readSharedOptions({})).toMatchObject({
 			enabled: true,

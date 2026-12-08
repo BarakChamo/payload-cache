@@ -25,6 +25,7 @@ describe('queryTags', () => {
 		expect(tags).toContain(t.field('posts', 'createdAt'))
 	})
 
+	// @lat: [[tests#Read tags#In and AND-ed equality tag every value]]
 	it('`in` yields one value tag per value; AND-ed equality tags every constraint', () => {
 		const tags = queryTags(
 			ctx,
@@ -42,6 +43,7 @@ describe('queryTags', () => {
 		expect(tags).not.toContain(t.membership('posts'))
 	})
 
+	// @lat: [[tests#Read tags#Numbers and numeric strings normalize alike]]
 	it('numbers and numeric strings normalize alike', () => {
 		expect(queryTags(ctx, 'posts', { author: { equals: 3 } }, [])).toStrictEqual(
 			queryTags(ctx, 'posts', { author: { equals: '3' } }, []),
@@ -69,6 +71,7 @@ describe('queryTags', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Multi-branch or is not equality-only]]
 	it('`or` with several branches is not equality-only; single-branch `or` is', () => {
 		const multi = queryTags(
 			ctx,
@@ -96,6 +99,7 @@ describe('queryTags', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Empty where is a list query]]
 	it('empty where is a list query; default sort from the collection', () => {
 		const tags = queryTags(ctx, 'posts', undefined, undefined)
 		expect(tags).toStrictEqual(
@@ -103,6 +107,7 @@ describe('queryTags', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Too many equality values degrade to a list query]]
 	it('too many equality values degrade to a list query', () => {
 		const tags = queryTags(
 			{ ...ctx, maxValueTags: 3 },
@@ -114,6 +119,7 @@ describe('queryTags', () => {
 		expect(tags.some((x) => x.startsWith('pc:v:'))).toBe(false)
 	})
 
+	// @lat: [[tests#Read tags#Trash reads depend on membership]]
 	it('trash reads depend on membership', () => {
 		expect(queryTags(ctx, 'posts', { slug: { equals: 'a' } }, [], { trash: true })).toContain(
 			t.membership('posts'),
@@ -184,6 +190,7 @@ describe('computeReadTags', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Joins depend on the joined collection]]
 	it('joins depend on the joined collection via the `on` field', () => {
 		const result = {
 			id: 4,
@@ -204,6 +211,7 @@ describe('computeReadTags', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Polymorphic relationships record the right collections]]
 	it('polymorphic relationships record the right collections', () => {
 		const result = {
 			highlights: [
@@ -223,6 +231,7 @@ describe('computeReadTags', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Find tags the query and every document]]
 	it('find tags query membership plus every document', () => {
 		const result = { docs: [{ id: 1 }, { id: 2 }], totalDocs: 2 }
 		const { tags } = computeReadTags(
@@ -239,6 +248,7 @@ describe('computeReadTags', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Globals carry their global tag]]
 	it('globals', () => {
 		const result = { nav: [{ label: 'Home', page: { id: 1, parent: 2, title: 'Home' } }] }
 		const { tags } = computeReadTags(ctx, { kind: 'findGlobal', slug: 'header' }, result)
@@ -299,6 +309,7 @@ describe('computeReadTags', () => {
 })
 
 describe('preReadTags (unstable_cache backend)', () => {
+	// @lat: [[tests#Read tags#Up-front tags reach the requested depth]]
 	it('tags reachable collections at the requested depth', () => {
 		const depth0 = preReadTags(ctx, { collection: 'authors', id: 1, kind: 'findByID' }, 0)
 		expect(depth0).toStrictEqual(expect.arrayContaining([t.doc('authors', 1), t.scope('authors')]))
@@ -313,6 +324,7 @@ describe('preReadTags (unstable_cache backend)', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Up-front tags include join fields at depth 0]]
 	it('join fields depend on their collection even at depth 0 (they return IDs)', () => {
 		// Authors has a join to posts: unpublishing a post changes every author list.
 		expect(preReadTags(ctx, { collection: 'authors', kind: 'find' }, 0)).toContain(
@@ -320,6 +332,7 @@ describe('preReadTags (unstable_cache backend)', () => {
 		)
 	})
 
+	// @lat: [[tests#Read tags#Up-front tags include existence tags]]
 	it('every covered collection gets its existence tag (permanent deletes of trashed documents)', () => {
 		const tags = preReadTags(ctx, { collection: 'posts', kind: 'find' }, 1)
 		expect(tags).toStrictEqual(
@@ -345,6 +358,7 @@ describe('preReadTags (unstable_cache backend)', () => {
 })
 
 describe('normalizeValue', () => {
+	// @lat: [[tests#Read tags#Values normalize across representations]]
 	it('relationships, dates and primitives', () => {
 		expect(normalizeValue({ id: 3, title: 'x' })).toBe('3')
 		expect(normalizeValue({ relationTo: 'posts', value: { id: 3 } })).toBe('posts:3')

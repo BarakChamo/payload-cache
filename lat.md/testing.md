@@ -3,7 +3,13 @@
 Tests target correctness of invalidation above all: no cached read may stay stale after a write that
 changed it, measured against real Payload and real Next.js.
 
-The key tests have specs in [[tests]], each tied to its test by a `// @lat:` comment.
+Every test has a spec in [[tests]] and references it with a `// @lat:` comment on the line above.
+
+## Spec enforcement
+
+`bun run check:lat` (in `bun run check` and CI's quality job) fails unless specs and tests match in both directions.
+
+`lat check` requires every spec in [[tests]] to be referenced by one test; it scans only files git tracks, so a new test file counts once it is added. [[.config/check-test-specs.mjs]] requires the reverse, a spec comment above every `it`/`test` in the unit and integration suites, reading the filesystem so untracked files are caught too. `lat.md/` is excluded from oxfmt and rumdl because `lat check` validates it.
 
 How to run them: [[docs/testing-and-debugging.md]] and the Development section of [[README.md]].
 

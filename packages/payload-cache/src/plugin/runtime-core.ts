@@ -10,7 +10,7 @@ import type { Tagger } from '../core/tags.js'
 import { createTagger } from '../core/tags.js'
 import type { InvalidationBatch, Logger } from '../core/types.js'
 import type { ChangeEvent, WriteInput } from '../core/write-tags.js'
-import { computeWriteTags } from '../core/write-tags.js'
+import { computeWriteTags, unknownWriteTags } from '../core/write-tags.js'
 import { nextTransport } from '../transports/next.js'
 import { Dispatcher } from './dispatcher.js'
 import type { RequestFields } from './hook-types.js'
@@ -244,15 +244,12 @@ export class RuntimeCore {
 		const name = `${input.kind} ${input.entity}${input.id === undefined ? '' : `:${input.id}`}`
 
 		if (input.before === undefined || input.after === undefined) {
-			// A snapshot could not be read. Invalidate coarsely rather than risk serving stale data.
+			// @lat: [[write-side#Public snapshots#Unreadable snapshots]]
 			log.warn(`could not read the ${input.kind} ${input.entity} snapshot; invalidating coarsely`)
-			if (input.kind === 'collection') {
-				s.soft.add(this.tagger.collection(input.entity))
-				s.soft.add(this.tagger.membership(input.entity))
-				// The tagger stringifies the id; a collection write always carries one.
-				s.hard.add(this.tagger.doc(input.entity, String(input.id)))
-			} else {
-				s.hard.add(this.tagger.global(input.entity))
+			// The tagger stringifies the id; a collection write always carries one.
+			const id = input.id === undefined ? undefined : String(input.id)
+			for (const t of unknownWriteTags(this.tagger, input.kind, input.entity, id, index)) {
+				s.hard.add(t)
 			}
 			return
 		}
