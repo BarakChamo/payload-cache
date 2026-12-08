@@ -1,7 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import type { ReadTagContext } from '../../src/core/read-tags.js'
-import { computeReadTags, preReadTags, queryTags } from '../../src/core/read-tags.js'
+import {
+	coarseTags,
+	computeReadTags,
+	preReadTags,
+	queryTags,
+	signedInTags,
+} from '../../src/core/read-tags.js'
 import { getSchemaIndex } from '../../src/core/schema.js'
 import { createTagger } from '../../src/core/tags.js'
 import { normalizeValue } from '../../src/core/values.js'
@@ -305,6 +311,33 @@ describe('computeReadTags', () => {
 				t.collection('categories'),
 			]),
 		)
+	})
+})
+
+describe('signedInTags (read.users)', () => {
+	// @lat: [[tests#Read tags#Signed-in reads carry the signed-in tag of every touched collection]]
+	it('adds the signed-in tag of the read collection, populated collections and read globals', () => {
+		const op = { collection: 'posts', kind: 'find' as const }
+		const result = { docs: [{ author: { id: 7, name: 'a' }, id: 1, slug: 's' }] }
+		const tags = computeReadTags(ctx, op, result).tags
+		const own = signedInTags(t, ctx.index.collections.keys(), op, tags)
+		expect(own).toContain(t.signedIn('collection', 'posts'))
+		expect(own).toContain(t.signedIn('collection', 'authors'))
+		expect(own).not.toContain(t.signedIn('collection', 'categories'))
+		expect(
+			signedInTags(t, ctx.index.collections.keys(), { kind: 'findGlobal', slug: 'header' }, []),
+		).toStrictEqual([t.signedIn('global', 'header')])
+	})
+
+	// @lat: [[tests#Read tags#Collapsing keeps signed-in tags]]
+	it('keeps signed-in tags when a response collapses to collection tags', () => {
+		const collapsed = coarseTags(
+			t,
+			ctx.index.collections.keys(),
+			new Set([t.doc('posts', 1), t.scope('posts'), t.signedIn('collection', 'posts')]),
+		)
+		expect(collapsed).toContain(t.signedIn('collection', 'posts'))
+		expect(collapsed).toContain(t.collection('posts'))
 	})
 })
 

@@ -57,6 +57,9 @@ export default async function PostPage({ params }: PageProps<'/posts/[slug]'>) {
 - A cached "not found" carries the slug query's tags, so publishing a post with that slug replaces
   the 404.
 - Unpublishing, trashing or deleting expires the page immediately.
+- `getPost` reads through `cms`, so its `'max'` is lowered to `read.maxAge` (a day). A component
+  that wraps `getPost` in its own `"use cache"` keeps the `cacheLife` it sets: use `'days'` or less
+  there, or a missed purge can outlive the cap.
 
 With plain Local API calls and `read.tag`, write `getPost` the same way with
 `(await getPayload({ config })).find(...)` and `overrideAccess: false`.
@@ -117,7 +120,7 @@ export default async function PostPage({ params }: PageProps<'/posts/[slug]'>) {
 ```
 
 With Partial Prerendering the cached parts are served as a static shell and the dynamic parts stream
-in.
+in. To cache the personal part too, per user, see [Signed-in users](signed-in-users.md).
 
 ### Drafts and preview
 

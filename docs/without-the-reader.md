@@ -10,6 +10,7 @@ too, invalidated by the same writes. **All of them are off by default.**
 | [`read.tag`](#tag-plain-local-api-reads)                            | `payload.find()` & co. inside `"use cache"`                        | Cache Components                         |
 | [`read.http`](#cdn-caching-for-rest)                                | anonymous REST reads, and GraphQL queries over GET, at the CDN     | a route you mount, a CDN with cache tags |
 | [`read.localApi`](#local-api-caching-experimental) **experimental** | `payload.find()` & co. while a page renders, without `"use cache"` | nothing else                             |
+| [`read.users`](signed-in-users.md)                                  | signed-in reads, per caller or per user                            | `createApiRoute` or `cms.as(user)`       |
 
 ## Turning them on
 
@@ -154,8 +155,8 @@ Every response carries `X-Payload-Cache`:
   documents, so it's tagged per collection instead. Any write to those collections purges it. Lower
   `depth` or `limit` for precise purges.
 - `skipped; <reason>`: not cached, with the reason. For example `status 404`,
-  `draft read of collection posts`, `collection categories has no read.http`, or
-  `the GraphQL response has errors`.
+  `draft read of collection posts`, `collection categories has no read.http` (also on the 404 of a
+  collection the route doesn't serve), or `the GraphQL response has errors`.
 
 In development the plugin also logs, once, every reason a 200 response wasn't cached precisely.
 

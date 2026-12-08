@@ -44,6 +44,7 @@ export interface TagOptions {
  * | `existence`  | a result holds a document's bare ID (not populated)  | a document was deleted or changed visibility |
  * | `collection` | over-budget results and the `unstable_cache` backend | always                                       |
  * | `scope`      | every read touching the collection                   | never (manual purge only)                    |
+ * | `signedIn`   | a signed-in read touches the collection or global    | every write, when `read.users` is on         |
  * | `all`        | always                                               | only when everything is purged               |
  */
 export interface Tagger {
@@ -72,6 +73,12 @@ export interface Tagger {
 	 * snapshot could not be read, so what changed is unknown.
 	 */
 	scope: (collection: string) => string
+	/**
+	 * @description Attached to signed-in reads (`read.users`), which may see drafts and documents an
+	 * anonymous visitor cannot. The public snapshots do not diff that state, so every write to the
+	 * collection or global expires it.
+	 */
+	signedIn: (kind: 'collection' | 'global', slug: string) => string
 	/**
 	 * @description A tag in this library's namespace for your own use, e.g.
 	 * `tags.custom('navigation')`.
@@ -128,6 +135,8 @@ export function createTagger(options: TagOptions = {}): Tagger {
 			),
 		collection: (collection) => finalize(`${base}:c:${segment(collection)}`),
 		scope: (collection) => finalize(`${base}:p:${segment(collection)}`),
+		signedIn: (kind, slug) =>
+			finalize(`${base}:a:${kind === 'global' ? 'g' : 'c'}:${segment(slug)}`),
 		custom: (name) => finalize(`${base}:x:${segment(name)}`),
 		owns: (tag) => tag.startsWith(`${base}:`),
 	}

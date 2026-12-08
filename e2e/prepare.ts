@@ -76,6 +76,11 @@ function injectFixtures(dir: string) {
 	cfg =
 		`import { e2eDelay } from './e2e-delay'\nimport { nextTransport as e2eNextTransport } from 'payload-cache'\n${cfg}`
 			.replace('plugins: [', 'plugins: [\n    e2eDelay(),')
+			// The website example names its transport: override the window inside it.
+			.replace(
+				'combineTransports(nextTransport(),',
+				'combineTransports(e2eNextTransport(process.env.E2E_RACE_WINDOW_MS ? { raceWindowMs: Number(process.env.E2E_RACE_WINDOW_MS) } : {}),',
+			)
 			.replace(
 				'payloadCache({',
 				'payloadCache({\n      ...(process.env.E2E_RACE_WINDOW_MS ? { transport: e2eNextTransport({ raceWindowMs: Number(process.env.E2E_RACE_WINDOW_MS) }) } : {}),',

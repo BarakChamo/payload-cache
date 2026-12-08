@@ -145,8 +145,14 @@ Not ready to switch to `cms`? These are off until you turn them on, globally or 
 | `tag`                     | your existing `payload.find()` calls inside `"use cache"`, tagged precisely                                   |
 | `http`                    | anonymous REST reads and GraphQL queries (over GET) at the CDN, through `createPublicApiRoute`, purged by tag |
 | `localApi` (experimental) | `payload.find()` while a page renders, without `"use cache"`                                                  |
+| `users`                   | signed-in reads: per caller through `createApiRoute` (ETags, 304s), per user with `cms.as(user)`              |
 
-→ [Reading data](docs/reading.md) · [Caching without `cms`](docs/without-the-reader.md)
+Every `"use cache"` scope that reads through the plugin is refreshed at least once a day
+(`read.maxAge`), so a missed purge can't leave it stale for longer. A wrapping scope keeps its own
+`cacheLife`: give wrappers `'days'` or less.
+
+→ [Reading data](docs/reading.md) · [Caching without `cms`](docs/without-the-reader.md) ·
+[Signed-in users](docs/signed-in-users.md) · [A separate frontend](docs/separate-frontend.md)
 
 ### Invalidation
 
@@ -199,6 +205,8 @@ deployed to Vercel and passed the full test suite there.
 | [Reading data](docs/reading.md)                                     | `createCache`, cache scopes, access, without Cache Components, key-value stores             |
 | [Caching your pages](docs/caching-pages.md)                         | Recipes: pages per document, lists, layouts, personal parts, classic ISR, checking it works |
 | [Caching without `cms`](docs/without-the-reader.md)                 | Opt-in: tag plain Local API reads, CDN caching for REST, experimental Local API caching     |
+| [Signed-in users](docs/signed-in-users.md)                          | Split pages, per-user data with `cms.as`, `createApiRoute` with ETags                       |
+| [A separate frontend](docs/separate-frontend.md)                    | `payload-cache/remote`: conditional requests, cache tags, push or timer                     |
 | [Invalidation](docs/invalidation.md)                                | Request flags, custom tags, `dependsOn`, purging, the admin panel                           |
 | [Transports](docs/transports.md)                                    | In-process, webhook, Vercel API, fallbacks and jobs                                         |
 | [Drafts, preview and localization](docs/drafts-and-localization.md) | Draft mode, preview, per-locale tags                                                        |

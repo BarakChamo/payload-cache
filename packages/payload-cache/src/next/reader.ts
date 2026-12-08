@@ -13,7 +13,13 @@ import {
 	pick,
 	READER_CONTEXT,
 } from './reader-support.js'
-import type { Cache, CreateCacheOptions, ReaderInternals, ReaderPayload } from './reader-types.js'
+import type {
+	Cache,
+	CreateCacheOptions,
+	ReaderInternals,
+	ReaderPayload,
+	UserRef,
+} from './reader-types.js'
 
 export type {
 	Cache,
@@ -26,6 +32,7 @@ export type {
 	FindGlobalArgs,
 	ReaderInternals,
 	ReadInfo,
+	UserRef,
 } from './reader-types.js'
 
 /**
@@ -45,6 +52,10 @@ export type {
  * }
  * ```
  */
+/** @description `cms.as()` reads pass the loaded user (null: no such user, read as a visitor). */
+const as = (extra: { user?: null | Record<string, unknown> }) =>
+	extra.user === undefined ? {} : { user: extra.user }
+
 export function createCache(options: CreateCacheOptions, internals: ReaderInternals = {}): Cache {
 	if (!options.config && !options.payload) {
 		throw new Error('[payload-cache] createCache needs `config` (your Payload config) or `payload`')
@@ -103,133 +114,137 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 		}
 	}
 
-	const run = createRun(options, internals, {
-		getPayloadInstance,
-		isDraft,
-		loadNextCache,
-		taggerFor,
-	})
+	const deps = { getPayloadInstance, isDraft, loadNextCache, taggerFor }
+	const build = (user?: UserRef): Cache => {
+		const run = createRun(options, internals, deps, user)
+		return {
+			as: (next) => build({ collection: next.collection, id: next.id }),
+			count: async (args) => {
+				const result = await run(
+					{ collection: args.collection, kind: 'count', trash: args.trash, where: args.where },
+					args,
+					async (payload, extra) =>
+						payload.count({
+							...pick(args, ['collection', 'where', 'locale', 'trash']),
+							overrideAccess: extra.overrideAccess,
+							...as(extra),
+							context: READER_CONTEXT,
+							...(extra.draft ? { draft: true } : {}),
+						}),
+				)
+				return localApiResult(result)
+			},
 
-	return {
-		count: async (args) => {
-			const result = await run(
-				{ collection: args.collection, kind: 'count', trash: args.trash, where: args.where },
-				args,
-				async (payload, extra) =>
-					payload.count({
-						...pick(args, ['collection', 'where', 'locale', 'trash']),
-						overrideAccess: extra.overrideAccess,
-						context: READER_CONTEXT,
-						...(extra.draft ? { draft: true } : {}),
-					}),
-			)
-			return localApiResult(result)
-		},
+			find: async (args) => {
+				const result = await run(
+					{
+						collection: args.collection,
+						kind: 'find',
+						sort: args.sort,
+						trash: args.trash,
+						where: args.where,
+					},
+					args,
+					async (payload, extra) =>
+						payload.find({
+							...pick(args, [
+								'collection',
+								'where',
+								'sort',
+								'limit',
+								'page',
+								'pagination',
+								'joins',
+								'trash',
+								...COMMON,
+							]),
+							draft: extra.draft,
+							overrideAccess: extra.overrideAccess,
+							...as(extra),
+							context: READER_CONTEXT,
+						}),
+				)
+				return localApiResult(result)
+			},
 
-		find: async (args) => {
-			const result = await run(
-				{
-					collection: args.collection,
-					kind: 'find',
-					sort: args.sort,
-					trash: args.trash,
-					where: args.where,
-				},
-				args,
-				async (payload, extra) =>
-					payload.find({
-						...pick(args, [
-							'collection',
-							'where',
-							'sort',
-							'limit',
-							'page',
-							'pagination',
-							'joins',
-							'trash',
-							...COMMON,
-						]),
-						draft: extra.draft,
-						overrideAccess: extra.overrideAccess,
-						context: READER_CONTEXT,
-					}),
-			)
-			return localApiResult(result)
-		},
+			findByID: async (args) => {
+				const result = await run(
+					{ collection: args.collection, id: args.id, kind: 'findByID' },
+					args,
+					async (payload, extra) => {
+						const doc = await payload.findByID({
+							...pick(args, ['collection', 'id', 'joins', 'trash', ...COMMON]),
+							disableErrors: true,
+							draft: extra.draft,
+							overrideAccess: extra.overrideAccess,
+							...as(extra),
+							context: READER_CONTEXT,
+						})
+						return doc ?? null
+					},
+				)
+				return localApiResult(result)
+			},
 
-		findByID: async (args) => {
-			const result = await run(
-				{ collection: args.collection, id: args.id, kind: 'findByID' },
-				args,
-				async (payload, extra) => {
-					const doc = await payload.findByID({
-						...pick(args, ['collection', 'id', 'joins', 'trash', ...COMMON]),
-						disableErrors: true,
-						draft: extra.draft,
-						overrideAccess: extra.overrideAccess,
-						context: READER_CONTEXT,
-					})
-					return doc ?? null
-				},
-			)
-			return localApiResult(result)
-		},
+			findGlobal: async (args) => {
+				const result = await run(
+					{ kind: 'findGlobal', slug: args.slug },
+					args,
+					async (payload, extra) =>
+						payload.findGlobal({
+							...pick(args, ['slug', ...COMMON]),
+							draft: extra.draft,
+							overrideAccess: extra.overrideAccess,
+							...as(extra),
+							context: READER_CONTEXT,
+						}),
+				)
+				return localApiResult(result)
+			},
 
-		findGlobal: async (args) => {
-			const result = await run(
-				{ kind: 'findGlobal', slug: args.slug },
-				args,
-				async (payload, extra) =>
-					payload.findGlobal({
-						...pick(args, ['slug', ...COMMON]),
-						draft: extra.draft,
-						overrideAccess: extra.overrideAccess,
-						context: READER_CONTEXT,
-					}),
-			)
-			return localApiResult(result)
-		},
+			findOne: async (args) => {
+				const result = await run(
+					{
+						collection: args.collection,
+						kind: 'find',
+						sort: args.sort,
+						trash: args.trash,
+						where: args.where,
+					},
+					args,
+					async (payload, extra) => {
+						const res = await payload.find({
+							...pick(args, ['collection', 'where', 'sort', 'joins', 'trash', ...COMMON]),
+							draft: extra.draft,
+							limit: 1,
+							overrideAccess: extra.overrideAccess,
+							...as(extra),
+							context: READER_CONTEXT,
+							pagination: false,
+						})
+						return res.docs[0] ?? null
+					},
+					(doc) => (doc === null ? [] : [doc]),
+				)
+				return localApiResult(result)
+			},
 
-		findOne: async (args) => {
-			const result = await run(
-				{
-					collection: args.collection,
-					kind: 'find',
-					sort: args.sort,
-					trash: args.trash,
-					where: args.where,
-				},
-				args,
-				async (payload, extra) => {
-					const res = await payload.find({
-						...pick(args, ['collection', 'where', 'sort', 'joins', 'trash', ...COMMON]),
-						draft: extra.draft,
-						limit: 1,
-						overrideAccess: extra.overrideAccess,
-						context: READER_CONTEXT,
-						pagination: false,
-					})
-					return res.docs[0] ?? null
-				},
-				(doc) => (doc === null ? [] : [doc]),
-			)
-			return localApiResult(result)
-		},
+			payload: async () => asPayload(await getPayloadInstance()),
 
-		payload: async () => asPayload(await getPayloadInstance()),
+			async tag(...tags: string[]) {
+				const mod = await loadNextCache()
+				try {
+					mod?.cacheTag?.(...tags)
+				} catch {
+					// Outside a cache scope: nothing to tag.
+				}
+			},
 
-		async tag(...tags: string[]) {
-			const mod = await loadNextCache()
-			try {
-				mod?.cacheTag?.(...tags)
-			} catch {
-				// Outside a cache scope: nothing to tag.
-			}
-		},
-
-		async tags() {
-			const payload = await getPayloadInstance()
-			return taggerFor(payload.config)
-		},
+			async tags() {
+				const payload = await getPayloadInstance()
+				return taggerFor(payload.config)
+			},
+		}
 	}
+	return build()
 }

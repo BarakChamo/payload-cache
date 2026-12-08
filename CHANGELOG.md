@@ -3,6 +3,79 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
+## Unreleased (0.4.0)
+
+### Changed
+
+- **What the plugin reads into a cache goes at most a day without a refresh** (`read.maxAge`,
+  default `86400` seconds; `false` turns it off), so a missed purge can't leave content stale for
+  longer.
+  - `"use cache"` scopes that read through `cms` or `read.tag` are lowered to it when they would be
+    kept longer (`cacheLife('max')` revalidated after 30 days; now after one). Shorter lifetimes
+    are never raised.
+  - Only the scope that reads is capped. A component or function that wraps it in its own
+    `"use cache"` and sets a longer `cacheLife` keeps that lifetime (Next.js gives a scope no handle
+    on its parent, and a parent's explicit `cacheLife` wins), so give wrappers `cacheLife('days')`
+    or less. The website example now does.
+  - The `unstable_cache` backend (`createCache` without Cache Components, `read.localApi`)
+    revalidates after a day by default instead of never.
+  - `read.http`'s CDN `max-age` and store entries (`CacheStore.set` now receives `ttl`) never
+    exceed it.
+- Cacheable `createPublicApiRoute` responses carry an `ETag` (a request whose `If-None-Match`
+  matches gets a 304) and list their tags in `X-Payload-Cache-Tags`. It still strips credentials and
+  serves only `read.http` collections and globals.
+- `vercelRuntimeCacheTransport` expires its tags again after `raceWindowMs` (default 2 s), like the
+  other transports, so an entry stored from old content during a write is expired too.
+- `vercelRuntimeCacheTransport({ namespace })` with a namespace other than the default is named
+  `vercel-runtime-cache:<namespace>`, so a store on another namespace is detected.
+
+### Added
+
+- **Caching for signed-in users** ([docs](docs/signed-in-users.md)), off by default:
+  - `read.users`: signed-in reads of a collection or global may be cached. Their entries carry a
+    signed-in tag that every write expires, because a signed-in user may see drafts and
+    documents an anonymous visitor can't. With `read.users` on anywhere, every tracked write
+    sends that one extra tag.
+  - `createApiRoute` (from `payload-cache/next`): Payload's REST API and GraphQL queries over GET
+    for anonymous and signed-in callers, each with their own access. Answers are private (never
+    CDN-cached) and carry an ETag. With a `store` (`vercelRuntimeStore()`), a repeat request whose
+    `If-None-Match` still matches answers 304 without querying the database. Vercel removes
+    `If-None-Match` before a function runs, so the route also reads `X-Payload-If-None-Match`,
+    which `payload-cache/remote` sends.
+  - `CacheStore.expiredBy` names the transport that expires a store (`vercelRuntimeStore` sets
+    it). When the plugin's transport lacks it, `createApiRoute`, `createPublicApiRoute` and
+    `createCache` warn once, in production too, and leave the store unused instead of serving
+    stale 304s and reads; the routes add `store unused: no transport expires it` to
+    `X-Payload-Cache`.
+  - `cms.as({ collection, id })`: the reader, reading as a signed-in user, for
+    `"use cache: remote"` functions keyed by the user's id.
+- **`payload-cache/remote`** ([docs](docs/separate-frontend.md)): `createRemoteClient` for a
+  separate Next.js app. It reads `createApiRoute` with conditional requests, keeps bodies (in
+  Runtime Cache on Vercel), and tags its cache scopes with the CMS's tags so a push from the CMS
+  expires exactly the right pages. It doesn't depend on Payload. It warns once per path and
+  reason (`onWarn`, `console.warn` by default) when an answer has no cache tags, quoting the CMS's
+  `X-Payload-Cache`, or more tags than `cacheTag` keeps. It throws for an expired token (by its
+  `exp` claim), keeps a body no longer than its token lives, and includes the CMS's error message
+  in errors.
+- The example app has `/cms-api` (`createApiRoute`) and `/account`, a signed-in page split into
+  a shared cached part and per-user drafts read with `cms.as`.
+- New examples of a streaming service: `examples/streaming` (one app) and `examples/streaming-cms`
+  with `examples/streaming-web` (a separate frontend). Shows are cached for everyone; each viewer's
+  watched episodes render per request.
+
+### Fixed
+
+- `webhookTransport` no longer throws when `url` or `secret` is missing, which broke tools that
+  load the Payload config without its environment. The plugin logs an error at startup, and each
+  push fails with it so the fallback runs.
+- A 404 from `createPublicApiRoute` or `createApiRoute` says why in `X-Payload-Cache`, for
+  example `skipped; collection watched has no read.http or read.users`.
+- On SQLite, `webhookTransport` and `vercelTransport` sent a write's tags 30 seconds late when the
+  write populated a relationship: Payload leaves a value on the request that was mistaken for an
+  open transaction.
+- `payload` is now an optional peer dependency, so an app that uses only `payload-cache/remote`
+  or the revalidate route doesn't get Payload installed.
+
 ## 0.3.1
 
 ### Fixed

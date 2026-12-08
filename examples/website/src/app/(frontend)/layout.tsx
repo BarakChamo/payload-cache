@@ -13,7 +13,8 @@ export const metadata = { title: 'payload-cache example' }
 
 async function SiteHeader() {
 	'use cache'
-	cacheLife('max')
+	// Wraps a cached query: read.maxAge caps only the scope that reads, so keep this ≤ a day.
+	cacheLife('days')
 	const header = await getHeader()
 	return (
 		<header>

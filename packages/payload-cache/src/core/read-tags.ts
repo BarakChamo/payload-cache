@@ -169,10 +169,10 @@ export function computeReadTags(
 }
 
 /**
- * @description Reduce a response's tags to the coarse set that still guarantees correctness, as reads do
- * above their tag cap: `all`, the collection and scope tags of every collection the tags
- * reference, and global and custom tags. Any write to one of those collections then purges the
- * response, instead of only writes to the documents it showed.
+ * @description Reduce a response's tags to the coarse set that still guarantees correctness, as
+ * reads do above their tag cap: `all`, the collection and scope tags of every collection the tags
+ * reference, and global, signed-in and custom tags. Any write to one of those collections then
+ * purges the response, instead of only writes to the documents it showed.
  */
 export function coarseTags(
 	tagger: Tagger,
@@ -187,9 +187,37 @@ export function coarseTags(
 		}
 	}
 	for (const t of tags) {
-		if (t.startsWith(`${tagger.base}:g:`) || t.startsWith(`${tagger.base}:x:`)) {
+		if (
+			t.startsWith(`${tagger.base}:g:`) ||
+			t.startsWith(`${tagger.base}:x:`) ||
+			t.startsWith(`${tagger.base}:a:`)
+		) {
 			out.add(t)
 		}
 	}
 	return [...out]
+}
+
+/**
+ * @description The signed-in tags (`read.users`) of a read by a signed-in user: one for every collection its
+ * tags touch (each touched collection carries its scope or collection tag) and for the global it
+ * read. Every write expires them, because the user may see state the public snapshots do not diff.
+ */
+export function signedInTags(
+	tagger: Tagger,
+	collections: Iterable<string>,
+	op: ReadOperation,
+	tags: Iterable<string>,
+): string[] {
+	const present = new Set(tags)
+	const out: string[] = []
+	for (const c of collections) {
+		if (present.has(tagger.scope(c)) || present.has(tagger.collection(c))) {
+			out.push(tagger.signedIn('collection', c))
+		}
+	}
+	if (op.kind === 'findGlobal') {
+		out.push(tagger.signedIn('global', op.slug))
+	}
+	return out
 }

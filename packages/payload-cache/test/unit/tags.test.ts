@@ -39,6 +39,8 @@ describe('createTagger', () => {
 		expect(t.existence('posts', 3)).toBe('pc:e:posts:3')
 		expect(t.existence('posts')).toBe('pc:e:posts')
 		expect(t.custom('navigation')).toBe('pc:x:navigation')
+		expect(t.signedIn('collection', 'posts')).toBe('pc:a:c:posts')
+		expect(t.signedIn('global', 'header')).toBe('pc:a:g:header')
 	})
 
 	// @lat: [[tests#Tags#Unsafe values are hashed]]

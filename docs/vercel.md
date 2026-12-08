@@ -37,6 +37,9 @@ environment variables. Without them the fallback reports itself unavailable and 
 
 ## Separate Payload deployment
 
+A frontend in another project can read Payload over HTTP with precise caching: see
+[A separate frontend](separate-frontend.md).
+
 When Payload runs in a different project or outside Vercel, use the
 [webhook transport](transports.md#webhook-separate-cms-and-frontend). The frontend's
 `createRevalidateRoute` calls `revalidateTag` in-process, under Vercel's much higher in-function

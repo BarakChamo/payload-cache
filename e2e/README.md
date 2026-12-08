@@ -31,7 +31,8 @@ run), `--no-pack` (reuse the last tarball), `--only scenarios|q5`.
    `@payloadcms/*` to 4.0.0-beta.12.
 2. Deletes the work copy's `.next` (cached data from an earlier run would describe the previous
    database), creates a fresh database, `payload run src/seed.ts`, `next build`, `next start` on a
-   free port.
+   free port. For the website example it then checks `.next/prerender-manifest.json`: no
+   prerendered page may revalidate later than `read.maxAge` (one day).
 3. Checks over HTTP (`scenarios.ts`). Each page renders `data-rendered-at` markers from its
    cached components; the same marker means a cached response.
    - every page is cached; drafts are invisible;

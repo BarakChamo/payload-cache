@@ -166,6 +166,15 @@ describe('Dispatcher', () => {
 		expect(Date.now() - start).toBeLessThan(100)
 	})
 
+	// @lat: [[tests#Dispatcher#A leftover that is not a transaction id does not delay the push]]
+	it('afterTransaction: a value that is neither a Promise nor an id means no transaction', async () => {
+		const l = { warn: vi.fn<(msg: string) => void>() }
+		const started = Date.now()
+		await afterTransaction({ transactionID: {} }, 5000, l)
+		expect(Date.now() - started).toBeLessThan(1000)
+		expect(l.warn).not.toHaveBeenCalled()
+	})
+
 	// @lat: [[tests#Dispatcher#The commit wait times out with a warning]]
 	it('afterTransaction: waits for a real transaction id to be removed, with a timeout', async () => {
 		const req = fakeReq({ transactionID: 'tx' })

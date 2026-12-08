@@ -63,8 +63,10 @@ export async function LatestPosts() {
 
 Notes:
 
-- **`cacheLife` is a safety net.** Invalidation is driven by writes, so long lifetimes (`'days'`,
-  `'weeks'`, `'max'`) are fine and give the best hit rates. Short lifetimes only add re-renders.
+- **`cacheLife` is a safety net.** Invalidation is driven by writes, so long lifetimes are fine and
+  give the best hit rates. Short lifetimes only add re-renders. In a scope that reads, anything
+  above `read.maxAge` (a day) is lowered to it. A scope that only wraps one keeps its own
+  `cacheLife`, so use `'days'` or less there.
 - **Arguments are part of the cache key.** Pass plain values (slug, locale, page), not objects with
   functions.
 - **Several reads in one scope** are fine. Their tags add up.

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { field } from '../../src/core/guards.js'
-import type { InvalidationBatch, TransportContext } from '../../src/core/types.js'
+import type { InvalidationBatch, Transport, TransportContext } from '../../src/core/types.js'
 import { createRevalidateRoute } from '../../src/next/route.js'
+import { storeProblem } from '../../src/next/store-check.js'
 import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
 import { combineTransports } from '../../src/transports/combine.js'
 import { memoryTransport } from '../../src/transports/memory.js'
@@ -19,7 +20,28 @@ import {
 	webhookTransport,
 } from '../../src/transports/webhook.js'
 import { vercelTransport } from '../../src/vercel/index.js'
+import { vercelRuntimeCacheTransport, vercelRuntimeStore } from '../../src/vercel/runtime-cache.js'
 import { fakeReq, must } from './helpers.js'
+
+/** @description A config whose plugin uses `transport`, as `storeProblem` reads it. */
+function withTransport(transport: Transport) {
+	const runtime = () => ({ options: { transport } })
+	return { custom: { payloadCache: { runtime } } }
+}
+
+const runtimeExpired: string[][] = []
+const runtimeTtls = new Map<string, number>()
+vi.mock('@vercel/functions', () => ({
+	getCache: () => ({
+		expireTag: async (tags: string[]) => {
+			runtimeExpired.push(tags)
+		},
+		get: async () => null,
+		set: async (key: string, _value: unknown, options: { ttl: number }) => {
+			runtimeTtls.set(key, options.ttl)
+		},
+	}),
+}))
 
 const revalidated: [string, unknown][] = []
 vi.mock('next/cache.js', () => ({
@@ -230,9 +252,13 @@ describe('webhook', () => {
 	})
 
 	// @lat: [[tests#Transports#Webhook options are validated]]
-	it('validates options', () => {
-		expect(() => webhookTransport({ secret, url: '' })).toThrow(/url/u)
-		expect(() => webhookTransport({ secret: 'short', url: 'https://x' })).toThrow(/32/u)
+	it('reports invalid options as a problem, and fails sends with it, without throwing', async () => {
+		expect(webhookTransport({ secret, url: '' }).problem).toMatch(/url/u)
+		const short = webhookTransport({ secret: 'short', url: 'https://x' })
+		expect(short.problem).toMatch(/32/u)
+		expect(combineTransports(memoryTransport(), short).problem).toMatch(/32/u)
+		expect(webhookTransport({ secret, url: 'https://x' }).problem).toBeUndefined()
+		await expect(short.send(batch(), ctx)).resolves.toMatchObject({ ok: false, reason: 'error' })
 	})
 
 	// @lat: [[tests#Transports#The webhook round-trips through the revalidate route]]
@@ -444,6 +470,65 @@ describe('vercelTransport', () => {
 		} finally {
 			vi.unstubAllEnvs()
 		}
+	})
+})
+
+describe('Vercel Runtime Cache', () => {
+	// @lat: [[tests#Transports#Runtime Cache expiry repeats after the race window]]
+	it('expires the tags, then once more after raceWindowMs, in the background', async () => {
+		runtimeExpired.length = 0
+		const t = vercelRuntimeCacheTransport({ raceWindowMs: 30 })
+		await expect(t.send(batch({ hard: ['pc:h'], soft: ['pc:s'] }), ctx)).resolves.toStrictEqual({
+			ok: true,
+		})
+		expect(runtimeExpired).toStrictEqual([['pc:s', 'pc:h']])
+		await waitForInvalidations()
+		expect(runtimeExpired).toStrictEqual([
+			['pc:s', 'pc:h'],
+			['pc:s', 'pc:h'],
+		])
+	})
+
+	// @lat: [[tests#Transports#Runtime Cache entries never outlive read.maxAge]]
+	it('keeps an entry no longer than both its own ttl and the one the caller asks for', async () => {
+		const store = vercelRuntimeStore({ ttl: 3600 })
+		await store.set('a', 1, { tags: [], ttl: 600 })
+		await store.set('b', 1, { tags: [] })
+		await store.set('c', 1, { tags: [], ttl: 7200 })
+		expect([...runtimeTtls.entries()]).toStrictEqual([
+			['a', 600],
+			['b', 3600],
+			['c', 3600],
+		])
+	})
+
+	// @lat: [[tests#Transports#Runtime Cache stores need a matching transport]]
+	it('finds the store transport in combined transports, and reports a missing one or another namespace', () => {
+		const store = vercelRuntimeStore()
+		const nested = combineTransports(
+			memoryTransport(),
+			combineTransports(nextTransport(), vercelRuntimeCacheTransport()),
+		)
+		expect(storeProblem(withTransport(nested), store)).toBeNull()
+		const next = withTransport(nextTransport())
+		expect(storeProblem(next, store)).toContain(
+			"store 'vercel-runtime-cache' is expired only by the 'vercel-runtime-cache' transport, but the plugin's transport is 'next'",
+		)
+		const other = vercelRuntimeCacheTransport({ namespace: 'site' })
+		expect(other.name).toBe('vercel-runtime-cache:site')
+		expect(storeProblem(withTransport(other), store)).toContain(
+			"plugin's transport is 'vercel-runtime-cache:site'",
+		)
+		const siteStore = vercelRuntimeStore({ namespace: 'site' })
+		expect(storeProblem(withTransport(other), siteStore)).toBeNull()
+		expect(storeProblem({ custom: {} }, store)).toBeNull()
+		expect(
+			storeProblem(next, {
+				get: store.get,
+				name: 'custom',
+				set: store.set,
+			}),
+		).toBeNull()
 	})
 })
 

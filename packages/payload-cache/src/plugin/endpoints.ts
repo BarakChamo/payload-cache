@@ -112,7 +112,7 @@ function readModes(reads: ReadCaching, kind: 'collection' | 'global', slugs: str
 	return Object.fromEntries(
 		slugs.flatMap((slug) => {
 			const r = reads.readOptions(kind, slug)
-			if (!r || !(r.tag || r.http || r.localApi)) {
+			if (!r || !(r.tag || r.http || r.localApi || r.users)) {
 				return []
 			}
 			return [
@@ -127,6 +127,7 @@ function readModes(reads: ReadCaching, kind: 'collection' | 'global', slugs: str
 							: false,
 						localApi: r.localApi ?? false,
 						tag: r.tag,
+						users: r.users,
 					},
 				],
 			]

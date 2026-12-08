@@ -1,7 +1,8 @@
 import type { CollectionSlug, GlobalSlug, JsonObject, PayloadRequest } from 'payload'
 
-import { envFlag, readEnv } from './env.js'
-import { isNonEmptyString, isRecord } from './guards.js'
+import { envFlag } from './env.js'
+import { isRecord } from './guards.js'
+import { resolveMaxAge } from './read-options.js'
 import type { InvalidationProfile, InvalidationReport, Transport } from './types.js'
 
 /**
@@ -44,6 +45,37 @@ export interface ReadCacheOptions {
 	 * @default false
 	 */
 	localApi?: boolean | LocalApiCacheOptions
+	/**
+	 * @description Cache reads by signed-in users through `createApiRoute` (privately, per caller) and
+	 * through `cms.as(user)`. Their entries carry the signed-in tag of every collection and global
+	 * they touched, and every write expires that tag: a signed-in reader may see drafts and
+	 * documents an anonymous visitor cannot, which the public snapshots do not diff. Payload's own
+	 * `/api` and the admin panel are never cached.
+	 *
+	 * @default false
+	 */
+	users?: boolean
+}
+
+/** @description The plugin-wide `read` option: `ReadCacheOptions` plus settings for every read. */
+export interface PluginReadOptions extends ReadCacheOptions {
+	/**
+	 * @description Max document tags per cached read before the most numerous collections collapse to
+	 * collection tags. At most 48: one read carries at most 64 tags, and query tags need room.
+	 *
+	 * @default 32
+	 */
+	tagBudget?: number
+	/**
+	 * @description The longest, in seconds, anything the plugin caches may go without being refreshed, so a
+	 * missed purge cannot leave content stale for longer. Lowers the `revalidate` of `"use cache"`
+	 * scopes that read through `cms` or `read.tag` (never raises it), and caps `unstable_cache`
+	 * revalidation, store entry lifetimes and the CDN `max-age` of `read.http`. `false` turns the
+	 * cap off.
+	 *
+	 * @default 86400 (1 day)
+	 */
+	maxAge?: false | number
 }
 
 export interface HttpCacheOptions {
@@ -152,20 +184,13 @@ export interface PayloadCacheOptions {
 	/**
 	 * @description Read-side options for every collection and global.
 	 *
-	 * - `tag`, `http`, `localApi`: caching for reads that don't go through `createCache` (all off by
-	 *   default; see `ReadCacheOptions`). A collection's or global's own `read` overrides them key by
-	 *   key.
+	 * - `tag`, `http`, `localApi`, `users`: caching for reads that don't go through `createCache` (all
+	 *   off by default; see `ReadCacheOptions`). A collection's or global's own `read` overrides them
+	 *   key by key.
 	 * - `tagBudget`: how many document tags one read may carry, for `createCache` and these modes.
+	 * - `maxAge`: the longest anything the plugin caches may go unrefreshed (1 day).
 	 */
-	read?: ReadCacheOptions & {
-		/**
-		 * @description Max document tags per cached read before the most numerous collections collapse to
-		 * collection tags. At most 48: one read carries at most 64 tags, and query tags need room.
-		 *
-		 * @default 32
-		 */
-		tagBudget?: number
-	}
+	read?: PluginReadOptions
 }
 
 /** @description Resolved options stored on `config.custom.payloadCache` so readers share them. */
@@ -174,6 +199,8 @@ export interface ResolvedSharedOptions {
 	namespace?: string
 	localeTags: boolean
 	tagBudget: number
+	/** @description `read.maxAge` in seconds, or null when the cap is off. */
+	maxAge: null | number
 	debug: boolean
 	enabled: boolean
 }
@@ -212,55 +239,17 @@ export function readSharedOptions(config: unknown): ResolvedSharedOptions {
 		debug: booleanOr(shared?.debug, envFlag('PAYLOAD_CACHE_DEBUG')),
 		enabled: booleanOr(shared?.enabled, !envFlag('PAYLOAD_CACHE_DISABLED')),
 		localeTags: booleanOr(shared?.localeTags, Boolean(localization)),
+		maxAge: resolveMaxAge(shared?.maxAge),
 		namespace: typeof shared?.namespace === 'string' ? shared.namespace : undefined,
 		prefix: typeof shared?.prefix === 'string' ? shared.prefix : 'pc',
 		tagBudget: typeof shared?.tagBudget === 'number' ? shared.tagBudget : 32,
 	}
 }
 
-export interface ResolvedReadOptions {
-	tag: boolean
-	http:
-		| null
-		| (Required<Omit<HttpCacheOptions, 'headers'>> & {
-				headers: { cacheControl: string; tags: string }
-		  })
-	localApi: null | Required<LocalApiCacheOptions>
-}
-
-/**
- * @description Merge the plugin-wide `read` option with an entity's own. Each key is resolved separately:
- * the entity's value wins when set.
- */
-export function resolveReadOptions(
-	global: ReadCacheOptions | undefined,
-	entity: ReadCacheOptions | undefined,
-	env?: { onVercel: boolean },
-): ResolvedReadOptions {
-	const onVercel = env?.onVercel ?? isNonEmptyString(readEnv('VERCEL'))
-	const pick = <K extends keyof ReadCacheOptions>(key: K): ReadCacheOptions[K] =>
-		entity?.[key] ?? global?.[key]
-	const http = pick('http')
-	const localApi = pick('localApi')
-	const httpOpts = typeof http === 'object' ? http : {}
-	const httpOn = Boolean(http)
-	const localApiOn = Boolean(localApi)
-	return {
-		http: httpOn
-			? {
-					headers: {
-						cacheControl:
-							httpOpts.headers?.cacheControl ??
-							(onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'),
-						tags: httpOpts.headers?.tags ?? (onVercel ? 'Vercel-Cache-Tag' : 'Cache-Tag'),
-					},
-					maxAge: httpOpts.maxAge ?? 86_400,
-					staleWhileRevalidate: httpOpts.staleWhileRevalidate ?? 604_800,
-				}
-			: null,
-		localApi: localApiOn
-			? { revalidate: (typeof localApi === 'object' ? localApi.revalidate : undefined) ?? false }
-			: null,
-		tag: Boolean(pick('tag')) || localApiOn,
-	}
-}
+export {
+	capLifetime,
+	resolveMaxAge,
+	resolveReadOptions,
+	usesSignedInReads,
+} from './read-options.js'
+export type { ResolvedReadOptions } from './read-options.js'

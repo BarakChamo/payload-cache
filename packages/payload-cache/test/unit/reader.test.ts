@@ -1,11 +1,14 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 import type { SanitizedConfig } from 'payload'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { field } from '../../src/core/guards.js'
 import { createTagger } from '../../src/core/tags.js'
 import { probe } from '../../src/next/reader-support.js'
 import type { CacheStore, ReaderInternals, ReadInfo } from '../../src/next/reader.js'
 import { createCache } from '../../src/next/reader.js'
+import { nextEnv, setNextEnvForTests } from '../../src/plugin/next-env.js'
 import { makeConfig } from '../fixtures/config.js'
 import { must } from './helpers.js'
 
@@ -13,6 +16,8 @@ const t = createTagger()
 let config: SanitizedConfig
 
 beforeAll(async () => {
+	// Next.js's server runtime installs this global; its work-unit storage needs it to load.
+	Object.assign(globalThis, { AsyncLocalStorage })
 	config = await makeConfig({ name: 'unit_reader' })
 })
 
@@ -279,6 +284,25 @@ describe('createCache', () => {
 		expect(payload.logger.warn).toHaveBeenCalledWith(expect.stringContaining('store broken'))
 	})
 
+	// @lat: [[tests#Reader#A store no transport expires is not used]]
+	it('reads uncached, with a warning, when the plugin transport does not expire the store', async () => {
+		const { calls, payload } = fakePayload()
+		const m = scopeModules({ mode: 'outside' })
+		const set = vi.fn<CacheStore['set']>()
+		const store = { expiredBy: 'vercel-runtime-cache', get: async () => null, name: 'rc', set }
+		const cms = createCache({ payload, store }, m.internals)
+		await cms.find({ collection: 'posts' })
+		await cms.find({ collection: 'posts' })
+		expect(calls).toHaveLength(2)
+		expect(set).not.toHaveBeenCalled()
+		expect(payload.logger.warn).toHaveBeenCalledTimes(1)
+		expect(payload.logger.warn).toHaveBeenCalledWith(
+			expect.stringContaining(
+				"createCache: store 'rc' is expired only by the 'vercel-runtime-cache' transport, but the plugin's transport is 'next'",
+			),
+		)
+	})
+
 	// @lat: [[tests#Reader#The reader works without Next.js]]
 	it('works without Next.js at all', async () => {
 		const { payload } = fakePayload()
@@ -301,7 +325,145 @@ describe('createCache', () => {
 	})
 })
 
+describe('cms.as(user)', () => {
+	// @lat: [[tests#Reader#Reading as a user applies that user's access and tags]]
+	it("reads with the user's access, loaded fresh, and adds the user's and signed-in tags", async () => {
+		const { calls, payload } = fakePayload()
+		const m = scopeModules({ mode: 'scope' })
+		const cms = createCache({ access: 'override', payload }, m.internals)
+		await cms.as({ collection: 'users', id: 5 }).find({ collection: 'posts', depth: 1 })
+		expect(calls[0]).toMatchObject({
+			args: { collection: 'users', depth: 0, id: 5, overrideAccess: true },
+			method: 'findByID',
+		})
+		expect(calls[1]?.method).toBe('find')
+		expect(field(calls[1]?.args, 'overrideAccess')).toBe(false)
+		expect(field(field(calls[1]?.args, 'user'), 'collection')).toBe('users')
+		expect(m.tagged).toStrictEqual(
+			expect.arrayContaining([
+				t.doc('posts', 1, 'en'),
+				t.doc('users', 5),
+				t.signedIn('collection', 'posts'),
+				t.signedIn('collection', 'authors'),
+			]),
+		)
+	})
+
+	// @lat: [[tests#Reader#Reading as a user keys caches by user]]
+	it('keeps store and unstable_cache entries apart per user', async () => {
+		const { payload } = fakePayload()
+		const m = scopeModules({ mode: 'disabled' })
+		const keys: string[] = []
+		const store = {
+			get: async () => null,
+			name: 'map',
+			set: async (k: string) => {
+				keys.push(k)
+			},
+		}
+		const cms = createCache({ payload, store }, m.internals)
+		await cms.find({ collection: 'posts' })
+		await cms.as({ collection: 'users', id: 5 }).find({ collection: 'posts' })
+		await cms.as({ collection: 'users', id: 6 }).find({ collection: 'posts' })
+		expect(new Set(keys).size).toBe(3)
+		const unstable = createCache({ payload }, m.internals)
+		await unstable.as({ collection: 'users', id: 5 }).find({ collection: 'posts' })
+		const [key] = must(m.unstable.mock.calls[0], 'the unstable_cache call')
+		expect(key?.join('|')).toContain('users:5')
+	})
+
+	// @lat: [[tests#Reader#Reading as a non-auth collection is refused]]
+	it('refuses a collection without auth', async () => {
+		const { payload } = fakePayload()
+		const cms = createCache({ payload }, scopeModules({ mode: 'scope' }).internals)
+		await expect(
+			cms.as({ collection: 'posts', id: 1 }).find({ collection: 'posts' }),
+		).rejects.toThrow(/not an auth collection/u)
+	})
+})
+
+describe('read.maxAge', () => {
+	afterEach(() => {
+		setNextEnvForTests()
+	})
+
+	// @lat: [[tests#Reader#Reads never outlive read.maxAge]]
+	it('lowers a longer cache scope, caps unstable_cache and store entries, and leaves shorter scopes alone', async () => {
+		const { payload } = fakePayload()
+		const cacheLife = vi.fn<(p: { revalidate?: number }) => void>()
+		const m = scopeModules({ mode: 'scope' })
+		const internals = {
+			...m.internals,
+			loadNextCache: async () => ({ ...(await m.internals.loadNextCache?.()), cacheLife }),
+		}
+		let revalidate = 2_592_000
+		setNextEnvForTests({ scopeRevalidate: async () => revalidate })
+		const cms = createCache({ payload }, internals)
+		await cms.find({ collection: 'posts' })
+		expect(cacheLife).toHaveBeenCalledExactlyOnceWith({ revalidate: 86_400 })
+		revalidate = 900
+		await cms.find({ collection: 'posts' })
+		expect(cacheLife).toHaveBeenCalledTimes(1)
+
+		const disabled = scopeModules({ mode: 'disabled' })
+		await createCache({ payload }, disabled.internals).find({ collection: 'posts' })
+		expect(must(disabled.unstable.mock.calls[0], 'the unstable_cache call')[1]?.revalidate).toBe(
+			86_400,
+		)
+
+		const set = vi.fn<CacheStore['set']>(async () => {})
+		const store = { get: async () => null, name: 'map', set }
+		await createCache({ payload, store }, scopeModules({ mode: 'outside' }).internals).find({
+			collection: 'posts',
+		})
+		expect(must(set.mock.calls[0], 'the store write')[2].ttl).toBe(86_400)
+	})
+
+	// @lat: [[tests#Reader#An unreadable scope lifetime warns once]]
+	it('warns once, and does not call cacheLife, when the scope revalidate cannot be read', async () => {
+		const { payload } = fakePayload()
+		const cacheLife = vi.fn<(p: { revalidate?: number }) => void>()
+		const m = scopeModules({ mode: 'scope' })
+		const internals = {
+			...m.internals,
+			loadNextCache: async () => ({ ...(await m.internals.loadNextCache?.()), cacheLife }),
+		}
+		setNextEnvForTests({ scopeRevalidate: async () => null })
+		const cms = createCache({ payload }, internals)
+		await cms.find({ collection: 'posts' })
+		await cms.find({ collection: 'posts' })
+		expect(cacheLife).not.toHaveBeenCalled()
+		const warnings = payload.logger.warn.mock.calls.filter(([msg]) => msg.includes('read.maxAge'))
+		expect(warnings).toHaveLength(1)
+	})
+})
+
 describe('probe against the installed Next.js', () => {
+	// @lat: [[tests#Reader#Scope lifetime reads what the installed Next.js writes]]
+	it('reads the revalidate that the real cacheLife() records on a cache scope', async () => {
+		const { cacheLife } = await import('next/cache.js')
+		const { workUnitAsyncStorage } =
+			await import('next/dist/server/app-render/work-unit-async-storage.external.js')
+		// The fields Next.js 16.5 creates a "use cache" store with (use-cache-wrapper.js).
+		const store = { explicitRevalidate: undefined, revalidate: 900, type: 'cache' }
+		const scope = async () => {
+			const before = await nextEnv().scopeRevalidate()
+			cacheLife({ revalidate: 2_592_000 })
+			return [before, await nextEnv().scopeRevalidate()]
+		}
+		vi.stubEnv('__NEXT_USE_CACHE', 'true')
+		try {
+			const read = await workUnitAsyncStorage.run(
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the fields cacheLife() and the plugin read
+				store as never,
+				scope,
+			)
+			expect(read).toStrictEqual([900, 2_592_000])
+		} finally {
+			vi.unstubAllEnvs()
+		}
+	})
+
 	// @lat: [[tests#Reader#Scope detection matches the installed Next.js]]
 	it('classifies the real cacheTag errors: Cache Components off, and outside a cache scope', async () => {
 		const mod = await import('next/cache.js')

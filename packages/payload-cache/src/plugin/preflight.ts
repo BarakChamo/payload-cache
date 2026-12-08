@@ -8,6 +8,7 @@ import { readEnv } from '../core/env.js'
 import type { PayloadCacheOptions } from '../core/options.js'
 import { getSchemaIndex } from '../core/schema.js'
 import { MAX_TAGS_PER_READ } from '../core/tags.js'
+import type { Logger } from '../core/types.js'
 import type { CacheRuntime } from './runtime.js'
 
 /**
@@ -15,6 +16,16 @@ import type { CacheRuntime } from './runtime.js'
  * tags.
  */
 const MAX_TAG_BUDGET = MAX_TAGS_PER_READ - 16
+
+/** @description A transport that cannot send (a missing option) is an error at startup. */
+function reportTransportProblems(log: Pick<Logger, 'error'>, options: PayloadCacheOptions) {
+	const fallback = typeof options.fallback === 'object' ? options.fallback : undefined
+	for (const transport of [options.transport, fallback]) {
+		if (transport?.problem !== undefined) {
+			log.error(`${transport.problem}. Writes will not reach it until this is fixed.`)
+		}
+	}
+}
 
 export function preflight(payload: Payload, runtime: CacheRuntime, options: PayloadCacheOptions) {
 	const log = runtime.log(payload)
@@ -26,6 +37,7 @@ export function preflight(payload: Payload, runtime: CacheRuntime, options: Payl
 			globals: [...index.globals.keys()],
 			transport: (options.transport ?? { name: 'next' }).name,
 		})
+		reportTransportProblems(log, options)
 		for (const slug of Object.keys(options.collections ?? {})) {
 			if (!index.collections.has(slug)) {
 				log.warn(`option collections.${slug} does not match any collection`)

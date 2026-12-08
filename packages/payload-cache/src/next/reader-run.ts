@@ -1,38 +1,36 @@
 import type { SanitizedConfig } from 'payload'
 
 import { stableStringify } from '../core/hash.js'
-import { createLogger, infoOnce, warnOnce } from '../core/logger.js'
-import { readSharedOptions } from '../core/options.js'
+import { createLogger } from '../core/logger.js'
+import { capLifetime, readSharedOptions } from '../core/options.js'
 import type { ReadOperation, ReadTagContext, ReadTagResult } from '../core/read-tags.js'
-import { computeReadTags, preReadTags } from '../core/read-tags.js'
+import { computeReadTags, preReadTags, signedInTags } from '../core/read-tags.js'
 import { getSchemaIndex } from '../core/schema.js'
 import type { Tagger } from '../core/tags.js'
 import type { Logger } from '../core/types.js'
+import { capScopeLifetime } from '../plugin/next-env.js'
 import type { ScopeState } from './reader-support.js'
-import { describe, hashKey, isStoreEntry, probe } from './reader-support.js'
+import {
+	describe,
+	hashKey,
+	isStoreEntry,
+	loadUser,
+	noticeCacheComponentsOff,
+	probe,
+	warnOutsideScope,
+} from './reader-support.js'
 import type {
 	CacheStore,
 	CreateCacheOptions,
 	NextCacheModule,
 	ReaderInternals,
+	Exec,
 	ReaderPayload,
 	ReadInfo,
+	RunArgs,
+	UserRef,
 } from './reader-types.js'
-
-interface ReadExtra {
-	draft: boolean
-	overrideAccess: boolean
-}
-
-/** @description Runs one Local API read against the Payload instance. */
-export type Exec = (payload: ReaderPayload, extra: ReadExtra) => Promise<unknown>
-
-/** @description The arguments of a read that decide how it is run and tagged. */
-interface RunArgs {
-	depth?: number
-	locale?: string
-	overrideAccess?: boolean
-}
+import { usableStore } from './store-check.js'
 
 type Report = (mode: ReadInfo['mode'], result: Pick<ReadTagResult, 'notes' | 'tags'>) => void
 
@@ -51,8 +49,13 @@ interface Session {
 	ctx: ReadTagContext
 	enabled: boolean
 	forTags: (result: unknown) => unknown
+	/** @description The tags a read carries, given its computed tags (adds `cms.as()`'s own). */
+	finalTags: (tags: string[]) => string[]
 	isDraft: () => Promise<boolean>
+	/** @description What, besides the operation and its arguments, the read's cache keys hold. */
+	keyArgs: unknown
 	log: Logger
+	maxAge: null | number
 	op: ReadOperation
 	options: CreateCacheOptions
 	overrideAccess: boolean
@@ -69,6 +72,7 @@ interface SessionInput {
 	op: ReadOperation
 	payload: ReaderPayload
 	tagger: Tagger
+	user?: UserRef
 }
 
 function openSession(
@@ -77,13 +81,15 @@ function openSession(
 	isDraft: () => Promise<boolean>,
 	input: SessionInput,
 ): Session {
-	const { args, exec, op, payload } = input
+	const { args, exec, op, payload, user } = input
 	const { config } = payload
 	const shared = readSharedOptions(config)
 	const debug = options.debug ?? shared.debug
 	const log = createLogger(payload.logger, debug)
 	const index = getSchemaIndex(config)
-	const overrideAccess = args.overrideAccess ?? options.access === 'override'
+	// Reading as a user always applies that user's access.
+	const overrideAccess =
+		user === undefined ? (args.overrideAccess ?? options.access === 'override') : false
 	const report: Report = (mode, result) => {
 		internals.onRead?.({ mode, notes: result.notes, op, tags: result.tags })
 		if (debug) {
@@ -104,9 +110,21 @@ function openSession(
 			tagger: input.tagger,
 		},
 		enabled: shared.enabled,
+		finalTags: (tags) =>
+			user === undefined
+				? tags
+				: [
+						...new Set([
+							...tags,
+							...signedInTags(input.tagger, index.collections.keys(), op, tags),
+							input.tagger.doc(user.collection, user.id),
+						]),
+					],
 		forTags: input.forTags,
 		isDraft,
+		keyArgs: user === undefined ? args : { args, as: `${user.collection}:${String(user.id)}` },
 		log,
+		maxAge: shared.maxAge,
 		op,
 		options,
 		overrideAccess,
@@ -114,7 +132,10 @@ function openSession(
 			report('draft', { notes: [], tags: [] })
 			return exec(payload, { draft: true, overrideAccess: true })
 		},
-		readFresh: async () => exec(payload, { draft: false, overrideAccess }),
+		readFresh: async () =>
+			user === undefined
+				? exec(payload, { draft: false, overrideAccess })
+				: exec(payload, { draft: false, overrideAccess, user: await loadUser(payload, user) }),
 		report,
 		tagger: input.tagger,
 	}
@@ -124,7 +145,7 @@ async function readThroughStore(
 	s: Session,
 	store: CacheStore,
 ): Promise<{ result: unknown; tags: ReadTagResult }> {
-	const key = `${s.tagger.base}:r:${await hashKey(describe(s.op), s.args, s.overrideAccess)}`
+	const key = `${s.tagger.base}:r:${await hashKey(describe(s.op), s.keyArgs, s.overrideAccess)}`
 	let hit: unknown
 	try {
 		hit = await store.get(key)
@@ -139,9 +160,14 @@ async function readThroughStore(
 		}
 	}
 	const result = await s.readFresh()
-	const tags = computeReadTags(s.ctx, s.op, s.forTags(result))
+	const computed = computeReadTags(s.ctx, s.op, s.forTags(result))
+	const tags = { ...computed, tags: s.finalTags(computed.tags) }
 	try {
-		await store.set(key, { t: tags.tags, v: result }, { tags: tags.tags })
+		await store.set(
+			key,
+			{ t: tags.tags, v: result },
+			s.maxAge === null ? { tags: tags.tags } : { tags: tags.tags, ttl: s.maxAge },
+		)
 	} catch (error) {
 		s.log.warn(`store ${store.name} set failed: ${String(error)}`)
 	}
@@ -152,7 +178,7 @@ async function readThroughStore(
 /** @description Inside `"use cache"`: attach the read's exact tags to the scope. */
 async function readInScope(
 	s: Session,
-	cacheTag: (...tags: string[]) => void,
+	next: NextCacheModule & { cacheTag: (...tags: string[]) => void },
 	store: CacheStore | undefined,
 ): Promise<unknown> {
 	if (await s.isDraft()) {
@@ -160,12 +186,15 @@ async function readInScope(
 	}
 	if (store) {
 		const { result, tags } = await readThroughStore(s, store)
-		cacheTag(...tags.tags)
+		next.cacheTag(...tags.tags)
+		await capScopeLifetime(s.maxAge, next.cacheLife, s.log)
 		return result
 	}
 	const result = await s.readFresh()
-	const tags = computeReadTags(s.ctx, s.op, s.forTags(result))
-	cacheTag(...tags.tags)
+	const computed = computeReadTags(s.ctx, s.op, s.forTags(result))
+	const tags = { ...computed, tags: s.finalTags(computed.tags) }
+	next.cacheTag(...tags.tags)
+	await capScopeLifetime(s.maxAge, next.cacheLife, s.log)
 	s.report('scope', tags)
 	return result
 }
@@ -185,14 +214,14 @@ async function readUnstable(
 	if (await s.isDraft()) {
 		return s.readDraft()
 	}
-	const tags = preReadTags(s.ctx, s.op, s.args.depth ?? s.config.defaultDepth)
+	const tags = s.finalTags(preReadTags(s.ctx, s.op, s.args.depth ?? s.config.defaultDepth))
 	const key = [
 		s.tagger.base,
 		describe(s.op),
-		stableStringify({ args: s.args, overrideAccess: s.overrideAccess }),
+		stableStringify({ args: s.keyArgs, overrideAccess: s.overrideAccess }),
 	]
 	const cached = unstableCache(s.readFresh, key, {
-		revalidate: s.options.revalidate ?? false,
+		revalidate: capLifetime(s.options.revalidate, s.maxAge),
 		tags,
 	})
 	s.report('unstable_cache', { notes: [], tags })
@@ -206,25 +235,6 @@ function wantsUnstable(options: CreateCacheOptions, state: ScopeState): boolean 
 	)
 }
 
-function noticeCacheComponentsOff(log: Logger, wantUnstable: boolean): void {
-	infoOnce(
-		log,
-		'cache-components-off',
-		`cacheTag() reports that Cache Components is off, so reads use ${wantUnstable ? 'unstable_cache with collection-level tags' : 'no cache'}. ` +
-			`If next.config enables cacheComponents, make sure 'payload-cache' is NOT listed in serverExternalPackages: ` +
-			`externalized packages cannot see the flag and their tags would be lost.`,
-	)
-}
-
-function warnOutsideScope(log: Logger, op: ReadOperation): void {
-	warnOnce(
-		log,
-		'outside-scope',
-		`${describe(op)} ran outside a "use cache" scope, so it was not cached. ` +
-			`Call cms.* from a function or component marked "use cache" (or "use cache: remote").`,
-	)
-}
-
 /**
  * @description The reader's read path: tag inside `"use cache"`, read through the store, fall back
  * to `unstable_cache`, or read uncached.
@@ -233,6 +243,7 @@ export function createRun(
 	options: CreateCacheOptions,
 	internals: ReaderInternals,
 	deps: RunDeps,
+	user?: UserRef,
 ): (
 	op: ReadOperation,
 	args: RunArgs,
@@ -249,14 +260,17 @@ export function createRun(
 			op,
 			payload,
 			tagger,
+			...(user === undefined ? {} : { user }),
 		})
 
 		const nextCache = await deps.loadNextCache()
 		const state = s.enabled ? probe(nextCache, tagger.all()) : 'unavailable'
-		const store = s.enabled ? options.store : undefined
+		const store = s.enabled
+			? usableStore(payload.config, options.store, 'createCache', s.log)
+			: undefined
 
 		if (state === 'scope' && nextCache?.cacheTag) {
-			return readInScope(s, nextCache.cacheTag, store)
+			return readInScope(s, { ...nextCache, cacheTag: nextCache.cacheTag }, store)
 		}
 		if (store) {
 			return readFromStore(s, store)

@@ -51,6 +51,10 @@ payloadCache({
 })
 ```
 
+A missing `url` or a `secret` shorter than 32 characters doesn't stop the app from starting (tools
+that load your Payload config without its environment would fail). The plugin logs an error at
+startup instead, and every write's push fails with it, so the [fallback](#fallbacks) runs.
+
 Frontend side:
 
 ```ts

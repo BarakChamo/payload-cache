@@ -91,18 +91,29 @@ export interface WebhookTransportOptions {
  * runs separately from the frontend, or as the `fallback` for writes outside a request.
  * Runs after the database transaction commits.
  */
-export function webhookTransport(options: WebhookTransportOptions): Transport {
+function optionsProblem(options: WebhookTransportOptions): string | undefined {
 	if (!options.url) {
-		throw new Error('[payload-cache] webhookTransport: `url` is required')
+		return 'webhookTransport: `url` is required'
 	}
 	if (!options.secret || options.secret.length < 32) {
-		throw new Error('[payload-cache] webhookTransport: `secret` must be at least 32 characters')
+		return 'webhookTransport: `secret` must be at least 32 characters'
 	}
+	return undefined
+}
+
+export function webhookTransport(options: WebhookTransportOptions): Transport {
+	// Not thrown here: tools that load the Payload config without its env (type generation, linters)
+	// must not fail. The plugin reports it at startup, and every send fails with it.
+	const problem = optionsProblem(options)
 	const retries = options.retries ?? 3
 	return {
 		afterCommit: true,
 		name: 'webhook',
+		...(problem === undefined ? {} : { problem }),
 		async send(batch): Promise<TransportResult> {
+			if (problem !== undefined) {
+				return { error: new Error(problem), ok: false, reason: 'error' }
+			}
 			const payload: WebhookPayload = {
 				events: batch.events,
 				hard: batch.hard,

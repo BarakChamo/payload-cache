@@ -5,6 +5,8 @@
  *   (collection `afterOperation`, global `afterRead`).
  * - `read.http`: reads served through `createPublicApiRoute` record their tags so the route can send
  *   CDN cache headers.
+ * - `read.users`: signed-in reads served through `createApiRoute` record their tags too, so the route
+ *   can answer conditional requests per caller.
  * - `read.localApi` (experimental): `payload.find` & co. called while rendering a page are wrapped in
  *   `unstable_cache` with collection-level tags (see `local-api.ts`).
  *
@@ -50,7 +52,9 @@ export class ReadCaching {
 
 	/** @description Whether any read caching is configured, globally or for one collection or global. */
 	public get active(): boolean {
-		return this.configured((r) => r.tag === true || Boolean(r.http) || Boolean(r.localApi))
+		return this.configured(
+			(r) => r.tag === true || Boolean(r.http) || Boolean(r.localApi) || r.users === true,
+		)
 	}
 
 	/** @description Whether the experimental Local API caching is configured anywhere. */

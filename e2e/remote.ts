@@ -94,10 +94,11 @@ R.check(
 )
 const status = await api.req('GET', '/api/payload-cache/status')
 // --transport <name>: the deployment's configured transport (e.g. vercel), default next.
-const transport = a.includes('--transport') ? a[a.indexOf('--transport') + 1] : 'next'
+const transport =
+	(a.includes('--transport') ? a[a.indexOf('--transport') + 1] : undefined) ?? 'next'
 R.check(
 	`plugin status endpoint reports the ${transport} transport`,
-	field(status, 'transport') === transport,
+	String(field(status, 'transport')).split('+').includes(transport),
 	JSON.stringify(status),
 )
 
@@ -107,6 +108,7 @@ if (only === 'all' || only === 'scenarios') {
 	await runScenarios(base, api, R, {
 		precise: !a.includes('--imprecise'),
 		publicApi: true,
+		signedIn: !a.includes('--imprecise'),
 		renderReads: !a.includes('--imprecise'),
 	})
 	R.timings['scenarios ms'] = Date.now() - t

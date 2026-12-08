@@ -22,7 +22,7 @@ import path from 'node:path'
 
 import { Api } from './api.ts'
 import { databaseURI } from './database.ts'
-import { field, log, Results } from './lib.ts'
+import { field, isRecord, log, Results } from './lib.ts'
 import {
 	DATABASES,
 	EXAMPLES,
@@ -85,6 +85,27 @@ function args() {
 	}
 }
 
+/**
+ * @description `read.maxAge` (one day, the default) must bound every prerendered page of the website
+ * example: reads cap their own scope, and the example's wrapper components use `cacheLife('days')`.
+ */
+function checkMaxAge(dir: string, R: Results) {
+	const manifest: unknown = JSON.parse(
+		fs.readFileSync(path.join(dir, '.next', 'prerender-manifest.json'), 'utf8'),
+	)
+	const table = field(manifest, 'routes')
+	const routes: [string, unknown][] = isRecord(table) ? Object.entries(table) : []
+	const over = routes
+		.map(([route, entry]) => [route, field(entry, 'initialRevalidateSeconds')] as const)
+		.filter(([, seconds]) => typeof seconds === 'number' && seconds > 86_400)
+	R.scenario = 'build'
+	R.check(
+		`no prerendered page revalidates later than read.maxAge (${routes.length} routes)`,
+		over.length === 0,
+		over.map(([route, seconds]) => `${route}: ${String(seconds)}s`).join(', '),
+	)
+}
+
 interface RunReport {
 	label: string
 	combo: Combo
@@ -139,6 +160,9 @@ async function runCombo(combo: Combo, tgz: string, o: ReturnType<typeof args>): 
 		log(`seeded in ${R.timings['seed ms']} ms; building`)
 		R.timings['build ms'] = run('npx', ['next', 'build'], { cwd: dir, env, logFile }).ms
 		log(`built in ${R.timings['build ms']} ms`)
+		if (combo.example === 'website') {
+			checkMaxAge(dir, R)
+		}
 
 		const precise = combo.example === 'website'
 		server = await startServer(dir, env, logFile)
@@ -155,7 +179,8 @@ async function runCombo(combo: Combo, tgz: string, o: ReturnType<typeof args>): 
 		const status = await api.req('GET', '/api/payload-cache/status')
 		R.check(
 			'plugin status endpoint reports the next transport',
-			field(status, 'transport') === 'next',
+			// The website example combines it with the Runtime Cache transport ("next+vercel-runtime-cache").
+			String(field(status, 'transport')).split('+').includes('next'),
 			JSON.stringify(status),
 		)
 
@@ -164,6 +189,7 @@ async function runCombo(combo: Combo, tgz: string, o: ReturnType<typeof args>): 
 			await runScenarios(server.base, api, R, {
 				precise,
 				publicApi: true,
+				signedIn: combo.example === 'website',
 				renderReads: combo.example === 'website',
 			})
 			R.timings['scenarios ms'] = Date.now() - t

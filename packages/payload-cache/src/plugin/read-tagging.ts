@@ -7,12 +7,14 @@ import type { PayloadRequest } from 'payload'
 
 import { isProduction } from '../core/env.js'
 import { infoOnce, warnOnce } from '../core/logger.js'
+import { readSharedOptions } from '../core/options.js'
 import type { ReadTagResult } from '../core/read-tags.js'
-import { computeReadTags } from '../core/read-tags.js'
+import { computeReadTags, signedInTags } from '../core/read-tags.js'
+import { getSchemaIndex } from '../core/schema.js'
 import type { Logger } from '../core/types.js'
 import { currentHttpScope, recordHttpRead } from './http-scope.js'
 import type { WorkInfo } from './next-env.js'
-import { nextEnv } from './next-env.js'
+import { capScopeLifetime, nextEnv } from './next-env.js'
 import type { Kind, ReadEvent, ReadOptionsLookup } from './read-support.js'
 import {
 	adminRouteOf,
@@ -71,10 +73,27 @@ export class ReadTagging {
 		const opts = this.readOptions(event.kind, event.slug)
 		const scope = currentHttpScope()
 		if (scope) {
-			const reason = uncachedReason(event, opts)
+			// Payload's auth looks the caller up; the route tags that document itself.
+			if (
+				scope.caller !== undefined &&
+				event.op.kind === 'findByID' &&
+				`${event.slug}:${String(event.op.id)}` === scope.caller
+			) {
+				return
+			}
+			const reason = uncachedReason(event, opts, scope.allowUsers)
 			const http = opts?.http ?? null
 			if (reason === undefined) {
-				recordHttpRead(scope, { http, tags: this.tagsFor(event).tags })
+				const { tags } = this.tagsFor(event)
+				const own = event.req.user
+					? signedInTags(
+							this.runtime.tagger,
+							getSchemaIndex(event.req.payload.config).collections.keys(),
+							event.op,
+							tags,
+						)
+					: []
+				recordHttpRead(scope, { http, tags: [...tags, ...own] })
 			} else {
 				recordHttpRead(scope, { http, reason, tags: [] })
 			}
@@ -139,6 +158,7 @@ export class ReadTagging {
 		const { tags } = this.tagsFor(event)
 		// Inside a cache scope cacheTag does not throw; a failure here is a Next.js change.
 		next.cacheTag(...tags)
+		await capScopeLifetime(readSharedOptions(event.req.payload.config).maxAge, next.cacheLife, log)
 		log.debug(`tagged ${describe(event.op)} [auto] ${tags.length} tags`, { tags })
 	}
 

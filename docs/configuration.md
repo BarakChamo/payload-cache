@@ -25,6 +25,8 @@ import { payloadCache } from 'payload-cache'
 | `read.tag`       | `boolean`                                       | `false`                                | Tag plain Local API reads inside `"use cache"`. See [Caching without `cms`](without-the-reader.md#tag-plain-local-api-reads).                                                                                                                                                                                                                                                                                |
 | `read.http`      | `boolean \| HttpCacheOptions`                   | `false`                                | Serve anonymous REST reads (and GraphQL queries over GET) through `createPublicApiRoute` with CDN cache headers. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest).                                                                                                                                                                                                                     |
 | `read.localApi`  | `boolean \| { revalidate }`                     | `false`                                | **Experimental.** Cache Local API reads made while a page renders. See [Local API caching](without-the-reader.md#local-api-caching-experimental).                                                                                                                                                                                                                                                            |
+| `read.users`     | `boolean`                                       | `false`                                | Cache signed-in reads: per caller through `createApiRoute`, and per user with `cms.as(user)`. Every write then also expires its collection's signed-in tag. See [Signed-in users](signed-in-users.md).                                                                                                                                                                                                       |
+| `read.maxAge`    | `number \| false`                               | `86400` (1 day)                        | The longest anything the plugin reads into a cache goes without a refresh, in seconds. Lowers the `revalidate` of `"use cache"` scopes that read through `cms` or `read.tag` (never raises it), and caps `unstable_cache` revalidation, store entries and the CDN `max-age` of `read.http`. A `"use cache"` scope that only wraps one keeps its own `cacheLife`. `false` turns the cap off.                  |
 
 ### `CollectionCacheOptions` and `GlobalCacheOptions`
 
@@ -35,13 +37,13 @@ The same options, for an entry of `collections` or `globals`.
 | `enabled`   | `boolean`                                        | `true`          | Same as passing `false`.                                                                                                                                                                                       |
 | `immediate` | `boolean`                                        | `false`         | Send this collection's changes with the hard profile (never serve stale).                                                                                                                                      |
 | `extraTags` | `string[] \| ({ doc, previousDoc }) => string[]` | —               | Custom tag names to invalidate on every public change. See [custom tags](invalidation.md#custom-tags).                                                                                                         |
-| `read`      | `{ tag?, http?, localApi? }`                     | plugin's `read` | Read caching for this collection or global. Each key overrides the same key of the plugin's `read`: `read: { tag: true }` plugin-wide plus `posts: { read: { tag: false } }` turns tagging off for posts only. |
+| `read`      | `{ tag?, http?, localApi?, users? }`             | plugin's `read` | Read caching for this collection or global. Each key overrides the same key of the plugin's `read`: `read: { tag: true }` plugin-wide plus `posts: { read: { tag: false } }` turns tagging off for posts only. |
 
 ### `HttpCacheOptions`
 
 | Option                 | Type                       | Default                                                                                            | Description                                                                   |
 | ---------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `maxAge`               | `number`                   | `86400`                                                                                            | Seconds the CDN serves a response without revalidating. Writes purge earlier. |
+| `maxAge`               | `number`                   | `86400`, at most `read.maxAge`                                                                     | Seconds the CDN serves a response without revalidating. Writes purge earlier. |
 | `staleWhileRevalidate` | `number`                   | `604800`                                                                                           | Seconds the CDN may serve a stale response while revalidating.                |
 | `headers`              | `{ cacheControl?, tags? }` | Vercel: `Vercel-CDN-Cache-Control`, `Vercel-Cache-Tag`; elsewhere `CDN-Cache-Control`, `Cache-Tag` | Header names for your CDN.                                                    |
 
@@ -64,21 +66,24 @@ The same options, for an entry of `collections` or `globals`.
 import { createCache } from 'payload-cache/next'
 ```
 
-| Option       | Type                                           | Default                        | Description                                                                                      |
-| ------------ | ---------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `config`     | `SanitizedConfig \| Promise<…>`                | —                              | Your Payload config (`@payload-config`). Either this or `payload`.                               |
-| `payload`    | `Payload \| () => Payload \| Promise<Payload>` | —                              | A Payload instance or getter.                                                                    |
-| `access`     | `'public' \| 'override'`                       | `'public'`                     | Read as an anonymous visitor, or bypass access control. Override per call with `overrideAccess`. |
-| `backend`    | `'auto' \| 'unstable_cache' \| 'none'`         | `'auto'`                       | See [Reading without Cache Components](reading.md#without-cache-components).                     |
-| `draftMode`  | `boolean`                                      | `true`                         | Read drafts when Next.js draft mode is on.                                                       |
-| `store`      | `CacheStore`                                   | —                              | Extra key-value cache layer, e.g. `vercelRuntimeStore()`.                                        |
-| `revalidate` | `number \| false`                              | `false`                        | Time-based expiry for the `unstable_cache` backend, in seconds.                                  |
-| `tagBudget`  | `number`                                       | plugin's `read.tagBudget` (32) | Document tags per read before collapsing.                                                        |
-| `debug`      | `boolean`                                      | plugin's `debug`               | Log every read.                                                                                  |
+| Option       | Type                                           | Default                        | Description                                                                                                                                                                             |
+| ------------ | ---------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`     | `SanitizedConfig \| Promise<…>`                | —                              | Your Payload config (`@payload-config`). Either this or `payload`.                                                                                                                      |
+| `payload`    | `Payload \| () => Payload \| Promise<Payload>` | —                              | A Payload instance or getter.                                                                                                                                                           |
+| `access`     | `'public' \| 'override'`                       | `'public'`                     | Read as an anonymous visitor, or bypass access control. Override per call with `overrideAccess`.                                                                                        |
+| `backend`    | `'auto' \| 'unstable_cache' \| 'none'`         | `'auto'`                       | See [Reading without Cache Components](reading.md#without-cache-components).                                                                                                            |
+| `draftMode`  | `boolean`                                      | `true`                         | Read drafts when Next.js draft mode is on.                                                                                                                                              |
+| `store`      | `CacheStore`                                   | —                              | Extra key-value cache layer, e.g. `vercelRuntimeStore()`. Needs its transport (`vercelRuntimeCacheTransport()`, same namespace); without it the reader warns and doesn't use the store. |
+| `revalidate` | `number \| false`                              | `read.maxAge` (1 day)          | Time-based expiry for the `unstable_cache` backend, in seconds. Never above `read.maxAge`.                                                                                              |
+| `tagBudget`  | `number`                                       | plugin's `read.tagBudget` (32) | Document tags per read before collapsing.                                                                                                                                               |
+| `debug`      | `boolean`                                      | plugin's `debug`               | Log every read.                                                                                                                                                                         |
 
-The reader reads `prefix`, `namespace`, `localeTags` and `tagBudget` from the plugin's settings on
-the config, so both sides always agree. If the frontend has no access to the CMS config (a separate
-frontend reading over the Local API is rare), make sure both use the same values.
+`cms.as({ collection, id })` returns the same reader, reading as that signed-in user. See
+[Cache per-user data](signed-in-users.md#cache-per-user-data).
+
+The reader reads `prefix`, `namespace`, `localeTags`, `tagBudget` and `maxAge` from the plugin's
+settings on the config, so both sides always agree. If the frontend has no access to the CMS config
+(a separate frontend reading over the Local API is rare), make sure both use the same values.
 
 ## Public API route: `createPublicApiRoute({ config })`
 
@@ -93,14 +98,52 @@ Serves anonymous `GET` reads of collections and globals with `read.http`, over R
 `graphql`) GraphQL. Every response says in `X-Payload-Cache` whether it may be cached and, if not,
 why. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest).
 
-| Option                    | Type                            | Default                    | Description                                                                                                                                                                               |
-| ------------------------- | ------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`                  | `SanitizedConfig \| Promise<…>` | —                          | Your Payload config (`@payload-config`).                                                                                                                                                  |
-| `payloadInstanceCacheKey` | `string`                        | Payload's default instance | The `key` you pass to `getPayload`, if you use one.                                                                                                                                       |
-| `params`                  | `string[]`                      | `PUBLIC_API_PARAMS`        | Query parameters a REST request may use; others answer 400. Default: `depth`, `fallback-locale`, `joins`, `limit`, `locale`, `page`, `pagination`, `populate`, `select`, `sort`, `where`. |
-| `maxDepth`                | `number`                        | `2`                        | Largest `depth`; deeper requests answer 400.                                                                                                                                              |
-| `maxLimit`                | `number`                        | `100`                      | Largest `limit`; larger ones, `limit=0` and `pagination=false` answer 400.                                                                                                                |
-| `graphql`                 | `GRAPHQL_POST`                  | —                          | Payload's GraphQL handler (`@payloadcms/next/routes`), to serve queries over GET at `<route>/graphql`.                                                                                    |
+| Option                    | Type                            | Default                    | Description                                                                                                                                                                                                                        |
+| ------------------------- | ------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`                  | `SanitizedConfig \| Promise<…>` | —                          | Your Payload config (`@payload-config`).                                                                                                                                                                                           |
+| `payloadInstanceCacheKey` | `string`                        | Payload's default instance | The `key` you pass to `getPayload`, if you use one.                                                                                                                                                                                |
+| `params`                  | `string[]`                      | `PUBLIC_API_PARAMS`        | Query parameters a REST request may use; others answer 400. Default: `depth`, `fallback-locale`, `joins`, `limit`, `locale`, `page`, `pagination`, `populate`, `select`, `sort`, `where`.                                          |
+| `maxDepth`                | `number`                        | `2`                        | Largest `depth`; deeper requests answer 400.                                                                                                                                                                                       |
+| `maxLimit`                | `number`                        | `100`                      | Largest `limit`; larger ones, `limit=0` and `pagination=false` answer 400.                                                                                                                                                         |
+| `graphql`                 | `GRAPHQL_POST`                  | —                          | Payload's GraphQL handler (`@payloadcms/next/routes`), to serve queries over GET at `<route>/graphql`.                                                                                                                             |
+| `store`                   | `CacheStore`                    | —                          | Remembers each answer's ETag with its cache tags, so a matching `If-None-Match` answers 304 without querying. Writes must expire its tags (`vercelRuntimeCacheTransport()`); without it the route warns and doesn't use the store. |
+
+Cacheable answers carry an `ETag` and `X-Payload-Cache-Tags`.
+
+## API route: `createApiRoute({ config })`
+
+```ts
+// app/(frontend)/cms-api/[...slug]/route.ts
+import { createApiRoute } from 'payload-cache/next'
+import { vercelRuntimeStore } from 'payload-cache/vercel/runtime-cache'
+export const GET = createApiRoute({ config, store: vercelRuntimeStore() })
+```
+
+The same options as `createPublicApiRoute`. Answers anonymous and signed-in callers with their own
+access, privately (`Cache-Control: private, no-cache`), and serves collections and globals with
+`read.users` or `read.http`. See
+[REST and GraphQL for signed-in callers](signed-in-users.md#rest-and-graphql-for-signed-in-callers).
+
+## Remote client: `createRemoteClient({ url })`
+
+```ts
+import { createRemoteClient } from 'payload-cache/remote'
+```
+
+For a separate frontend reading `createApiRoute`. See [A separate frontend](separate-frontend.md).
+
+| Option    | Type                     | Default            | Description                                                                      |
+| --------- | ------------------------ | ------------------ | -------------------------------------------------------------------------------- |
+| `url`     | `string`                 | —                  | Where the CMS serves `createApiRoute`, e.g. `https://cms.example.com/cms-api`.   |
+| `store`   | `CacheStore`             | in memory          | Where kept bodies live; `vercelRuntimeStore()` on Vercel.                        |
+| `headers` | `Record<string, string>` | —                  | Sent with every request (e.g. a deployment protection bypass).                   |
+| `ttl`     | `number`                 | `86400`            | Lifetime of kept bodies, in seconds.                                             |
+| `fetch`   | `typeof fetch`           | `globalThis.fetch` | The `fetch` to use.                                                              |
+| `onWarn`  | `(message) => void`      | `console.warn`     | Receives warnings: answers without cache tags, tags beyond the `cacheTag` limit. |
+
+`get(path, { token? })` returns the JSON body. `token` is the visitor's Payload token, sent as
+`Authorization: JWT <token>`; an expired one (by its `exp` claim) throws, and a kept body never
+outlives it. Errors carry the CMS's error message.
 
 ## Environment variables
 

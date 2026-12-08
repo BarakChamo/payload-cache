@@ -9,10 +9,12 @@ pages:
 
 They differ in how Next.js caches them.
 
-| Example                                                                     | Next.js caching                                                                        | Tags                                    | Pick it when                                              |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------- |
-| [`examples/website`](../examples/website)                                   | Cache Components: `"use cache"`, `"use cache: remote"`, Partial Prerendering           | Precise: document, field and value tags | You're starting a project or can turn on Cache Components |
-| [`examples/without-cache-components`](../examples/without-cache-components) | Classic ISR (`generateStaticParams` + `revalidate`), reads wrapped in `unstable_cache` | Collection-level                        | You can't turn on Cache Components yet                    |
+| Example                                                                     | Next.js caching                                                                            | Tags                                    | Pick it when                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------- | --------------------------------------------------------- |
+| [`examples/website`](../examples/website)                                   | Cache Components: `"use cache"`, `"use cache: remote"`, Partial Prerendering               | Precise: document, field and value tags | You're starting a project or can turn on Cache Components |
+| [`examples/without-cache-components`](../examples/without-cache-components) | Classic ISR (`generateStaticParams` + `revalidate`), reads wrapped in `unstable_cache`     | Collection-level                        | You can't turn on Cache Components yet                    |
+| [`examples/streaming`](../examples/streaming)                               | Cache Components, Partial Prerendering; a per-viewer part streamed per request, not cached | Precise                                 | Shared content and a small per-user part on one page      |
+| [`examples/streaming-cms` + `-web`](#two-apps-a-separate-frontend)          | Cache Components in a frontend without Payload; the CMS pushes edits by webhook            | Precise                                 | The frontend is a separate app (another project or team)  |
 
 The data-access code is the same in both. Moving from the second to the first takes a config change
 and some `"use cache"` directives.
@@ -59,6 +61,8 @@ On Vercel the examples also read the `DATABASE_URL` that the Neon integration se
 | `src/app/(frontend)/plain/[slug]/page.tsx`         | The post page with plain `payload.find()` in `"use cache"`, tagged by the opt-in `read: { tag: true }`                                                       |
 | `src/app/(frontend)/plain-render/page.tsx`         | Plain `payload.find()` and `findGlobal()` with no cache directive at all, cached by the experimental `read: { localApi: true }`; Next.js still prerenders it |
 | `src/app/(frontend)/public-api/[...slug]/route.ts` | `createPublicApiRoute`: anonymous REST reads and GraphQL queries (GET) with CDN cache headers (`read: { http: true }`)                                       |
+| `src/app/(frontend)/cms-api/[...slug]/route.ts`    | `createApiRoute`: REST and GraphQL for anonymous and signed-in callers, private, with ETags and 304s from Runtime Cache (`read: { users: true }`)            |
+| `src/app/(frontend)/account/page.tsx`              | A signed-in page split for caching: the shared part cached for everyone, the editor's drafts cached per user with `cms.as(user)` in `"use cache: remote"`    |
 | `next.config.mjs`                                  | `cacheComponents: true`, `partialPrefetching: false`                                                                                                         |
 
 Every cached component renders a `data-rendered-at` timestamp. Reload a page and it stays the same;
@@ -88,6 +92,52 @@ posts. That's coarser, but still correct.
 still refresh on edits. `/public-api` works here too: `read.http` doesn't need Cache Components.
 
 See its [README](../examples/without-cache-components/README.md).
+
+## `examples/streaming`
+
+A third, smaller app with a different content model: a TV catalogue of shows and episodes, with
+viewers who sign in and mark episodes watched. It runs on <http://localhost:3210>.
+
+- **The catalogue is cached once for everyone.** The home page and each show page with its
+  episode list read through `cms` inside `"use cache"`.
+- **Each viewer's watched marks are not cached.** They render per request inside `<Suspense>`,
+  from the session, with a plain Local API read under the viewer's access. The page passes them
+  into the cached episode list as JSX slots, so the list stays one shared entry.
+- **A "watched" click invalidates nothing.** The plugin doesn't track the `watched` collection
+  (`collections: { watched: false }`). An editor's change to a show or episode refreshes exactly
+  the pages that show it.
+
+`bun run smoke` checks all of this over HTTP against `next start`. See its
+[README](../examples/streaming/README.md).
+
+## Two apps: a separate frontend
+
+The same catalogue split in two, as in [A separate frontend](separate-frontend.md):
+[`examples/streaming-cms`](../examples/streaming-cms) runs Payload (admin and API, port 3220), and
+[`examples/streaming-web`](../examples/streaming-web) is a plain Next.js app without Payload, on
+port 3221, that depends only on `payload-cache/remote` and `createRevalidateRoute`.
+
+- **The catalogue is cached once for everyone** in the frontend: `payload-cache/remote` reads the
+  CMS's `createApiRoute` inside `"use cache"` and tags the entries with the CMS's tags.
+- **Edits are pushed.** The CMS's `webhookTransport` posts each write's tags to the frontend's
+  `createRevalidateRoute`, which expires exactly the affected pages.
+- **Watched marks are per request, not cached.** The frontend signs viewers in against the CMS,
+  keeps the token in an httpOnly cookie on its own origin, and reads and writes each viewer's
+  rows through Payload's `/api` with it.
+
+The frontend prerenders from the CMS while it builds, so start the CMS first:
+
+```bash
+# from the repository root, after `bun install && bun run build`
+cd examples/streaming-cms && cp .env.example .env    # set PAYLOAD_CACHE_SECRET
+bun run seed && bun run build && bun run start
+# in another terminal
+cd examples/streaming-web && cp .env.example .env    # the same PAYLOAD_CACHE_SECRET
+bun run build && bun run start
+bun run smoke                                        # checks it over HTTP
+```
+
+See the frontend's [README](../examples/streaming-web/README.md) for what to click.
 
 ## Tested
 
