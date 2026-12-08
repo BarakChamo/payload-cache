@@ -71,7 +71,7 @@
     },
     "packages/payload-cache": {
       "name": "payload-cache",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "devDependencies": {
         "@payloadcms/db-mongodb": "3.94.2",
         "@payloadcms/db-postgres": "3.94.2",

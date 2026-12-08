@@ -238,7 +238,7 @@ separately and runs the same source and tests against Payload 4.
 
 ```bash
 bun run setup                     # install, and turn on the pre-commit hook
-bun run check                     # build, format, lint, Markdown, knip, types, unit tests (applies fixes)
+bun run check                     # build, format, lint, Markdown, lat specs, knip, types, unit tests (applies fixes)
 bun run check:tests:integration   # PC_DB=sqlite by default; also postgres, mongo
 bun run check:tests:e2e --matrix  # end-to-end; Docker for Postgres and MongoDB
 ```
@@ -248,6 +248,7 @@ bun run check:tests:e2e --matrix  # end-to-end; Docker for Postgres and MongoDB
 | Formatting                             | [oxfmt](https://oxc.rs) (`.oxfmtrc.json`)                      | `bun run check:format`                                                  |
 | Lint, type-aware                       | [oxlint](https://oxc.rs) (`.oxlintrc.json`)                    | `bun run check:lint`                                                    |
 | Markdown                               | [rumdl](https://github.com/rvben/rumdl) (`.config/rumdl.toml`) | `bun run check:docs`                                                    |
+| Knowledge graph and test specs         | [lat.md](https://www.npmjs.com/package/lat.md) (`lat.md/`)     | `bun run check:lat`                                                     |
 | Unused files, exports and dependencies | [knip](https://knip.dev) (`.config/knip.jsonc`)                | `bun run check:knip`                                                    |
 | Types: package, e2e runner, examples   | TypeScript                                                     | `bun run check:types`                                                   |
 | Types against Payload 4                | TypeScript                                                     | `bun run check:types:compat` (after `bun install` in `compat/payload4`) |
