@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import type { Payload } from 'payload'
+import { describe, expect, it, vi } from 'vitest'
 
 import { readSharedOptions } from '../../src/core/options.js'
 import { getTags } from '../../src/index.js'
 import { getRuntime, payloadCache } from '../../src/plugin/index.js'
+import { preflight } from '../../src/plugin/preflight.js'
 import { applyPlugin, asSanitized, must } from './helpers.js'
 
 const existingHook = () => 'existing'
@@ -98,6 +100,54 @@ describe('payloadCache plugin', () => {
 		expect(runtime.globalOptions('header')).toBeNull()
 		const off = applyPlugin(payloadCache({ collections: { posts: false } }), base())
 		expect(must(getRuntime(off), 'the runtime').collectionOptions('posts')).toBeNull()
+	})
+
+	// @lat: [[tests#Plugin wiring#trackByDefault false tracks only what is listed]]
+	it('trackByDefault: false tracks only listed collections and globals', () => {
+		const config = applyPlugin(
+			payloadCache({ collections: { posts: true }, trackByDefault: false }),
+			base(),
+		)
+		const runtime = must(getRuntime(config), 'the runtime')
+		expect(runtime.collectionOptions('posts')).toStrictEqual({})
+		expect(runtime.collectionOptions('anything-else')).toBeNull()
+		expect(runtime.globalOptions('header')).toBeNull()
+		const listed = applyPlugin(
+			payloadCache({ globals: { header: {} }, trackByDefault: false }),
+			base(),
+		)
+		expect(must(getRuntime(listed), 'the runtime').globalOptions('header')).toStrictEqual({})
+	})
+
+	// @lat: [[tests#Plugin wiring#Collections added after the plugin are reported at startup]]
+	it('warns at startup about a tracked collection or global without the write hooks', () => {
+		const options = {}
+		const config = applyPlugin(payloadCache(options), base())
+		const runtime = must(getRuntime(config), 'the runtime')
+		const warn = vi.fn<(message: string) => void>()
+		const logger = { debug: () => {}, error: () => {}, info: () => {}, warn }
+		const start = (extra: object[]) => {
+			warn.mockClear()
+			preflight(
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the start-up check reads only the config and the logger
+				{
+					config: {
+						...config,
+						collections: [...must(config.collections, 'collections'), ...extra],
+					},
+					logger,
+				} as unknown as Payload,
+				runtime,
+				options,
+			)
+			return warn.mock.calls.map(([message]) => message)
+		}
+		expect(start([])).toStrictEqual([])
+		const late = start([{ fields: [], slug: 'late' }])
+		expect(late).toHaveLength(1)
+		expect(late[0]).toContain('late was added to the config after payloadCache() ran')
+		// An untracked collection needs no hooks.
+		expect(start([{ fields: [], slug: 'payload-jobs' }])).toStrictEqual([])
 	})
 
 	// @lat: [[tests#Plugin wiring#Shared options have defaults without the plugin]]

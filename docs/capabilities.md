@@ -150,7 +150,8 @@ No Vercel-specific setup is needed to start. What to know:
   A browser sends only the standard header: it saves the download, not the query.
 - **The purge REST API is rate-limited** (5 calls per minute per endpoint, observed). Use
   `vercelTransport()` as a fallback or for rare writes, never for editors in the admin panel.
-- **A `"use cache: remote"` entry holds at most 128 tags.** Keep remote scopes to one or two reads.
+- **A `"use cache: remote"` entry holds at most 128 tags.** Keep remote scopes to one or two reads,
+  or tag lists per collection (`tags: 'coarse'` on the remote client).
 - **Example:** both blog examples were deployed to Vercel with Neon Postgres.
 - **Details:** [Deploying on Vercel](vercel.md).
 
@@ -169,6 +170,10 @@ Not offered, on purpose:
 - **Whole pages cached per user:** split the page instead.
 - **A CDN-cached personal answer:** CDNs leave cookies out of the cache key.
 - **`"use cache: private"` as a server cache:** it caches in the browser only.
+- **Part of a GraphQL answer** (public fields shared, private fields live, in one query): it was
+  prototyped, and a store lookup per level cost about as much as the query it replaced. Send the
+  public part to the public route and the private part to Payload's `/api/graphql` instead. See
+  [the spike notes](spikes.md#partial-graphql-caching-tried-2026-12-09-not-shipped).
 
 ## Guarantees and their limits
 
@@ -194,7 +199,7 @@ Not offered, on purpose:
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `payload-cache`                      | `payloadCache`, `purgeCache`, `getTags`, `nextTransport`, `webhookTransport`, `combineTransports`, `waitForInvalidations` | Yes: it configures Payload                             |
 | `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `nextTransport`                         | For `createCache` and the API routes; not for the rest |
-| `payload-cache/remote`               | `createRemoteClient`                                                                                                      | No                                                     |
+| `payload-cache/remote`               | `createRemoteClient`, `coarseTags`                                                                                        | No                                                     |
 | `payload-cache/vercel`               | `vercelTransport`                                                                                                         | No                                                     |
 | `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport` (need `@vercel/functions`)                                            | No                                                     |
 | `payload-cache/testing`              | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy`                                                              | In practice: it tests the plugin                       |

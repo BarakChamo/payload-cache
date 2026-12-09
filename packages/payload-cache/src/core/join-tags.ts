@@ -22,11 +22,15 @@ export interface JoinRead {
 	ownerId: unknown
 }
 
-/** @description The tags of one joined collection: the join's membership, `where` and sort. */
+/**
+ * @description The tags of one joined collection: the join's membership, `where` and sort. The
+ * per-owner value tag goes to `values` when given, so a caller can collapse those.
+ */
 export function joinTags(
 	ctx: ReadTagContext,
 	{ field, jc, on, ownerId }: JoinRead,
 	out: Set<string>,
+	values: Set<string> = out,
 ): void {
 	const { tagger, index } = ctx
 	const entity = index.collections.get(jc)
@@ -34,7 +38,7 @@ export function joinTags(
 	if (ownerId !== undefined && ownerId !== null && info?.indexable === true) {
 		// Membership of a join == equality query `on = ownerId` on the joined collection.
 		const locale = scopedLocale(ctx, entity, info.localized)
-		out.add(tagger.value(jc, on, normalizeValue(ownerId), locale))
+		values.add(tagger.value(jc, on, normalizeValue(ownerId), locale))
 	} else {
 		out.add(tagger.membership(jc))
 		out.add(tagger.field(jc, on))

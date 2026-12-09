@@ -1,5 +1,6 @@
 'use client'
 
+import { formatAdminURL } from 'payload/shared'
 import type { CSSProperties } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 
@@ -47,8 +48,21 @@ function isStatus(value: unknown): value is Status {
 	)
 }
 
+/**
+ * @description URL of one of the plugin's endpoints, with the Next.js `basePath` (`NEXT_BASE_PATH`)
+ * in front of the API route. Exported for tests.
+ */
+export function endpointURL(
+	apiRoute: string,
+	path: '/payload-cache/purge' | '/payload-cache/status',
+) {
+	return formatAdminURL({ apiRoute, path })
+}
+
 async function loadStatus(apiRoute: string): Promise<null | Status> {
-	const res = await fetch(`${apiRoute}/payload-cache/status`, { credentials: 'include' })
+	const res = await fetch(endpointURL(apiRoute, '/payload-cache/status'), {
+		credentials: 'include',
+	})
 	if (res.status === 403) {
 		return null
 	}
@@ -70,7 +84,7 @@ async function requestPurge(
 	body: Record<string, unknown>,
 ): Promise<PurgeOutcome> {
 	try {
-		const res = await fetch(`${apiRoute}/payload-cache/purge`, {
+		const res = await fetch(endpointURL(apiRoute, '/payload-cache/purge'), {
 			body: JSON.stringify(body),
 			credentials: 'include',
 			headers: { 'content-type': 'application/json' },

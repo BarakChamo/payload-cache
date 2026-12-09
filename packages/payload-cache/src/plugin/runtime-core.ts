@@ -139,7 +139,7 @@ export class RuntimeCore {
 		if (entry && typeof entry === 'object') {
 			return entry.enabled === false ? null : entry
 		}
-		return isTrackedByDefault(slug) ? {} : null
+		return this.options.trackByDefault !== false && isTrackedByDefault(slug) ? {} : null
 	}
 
 	public globalOptions(slug: string): CollectionCacheOptions | null {
@@ -148,7 +148,7 @@ export class RuntimeCore {
 			return null
 		}
 		if (entry === true || entry === undefined) {
-			return {}
+			return entry === undefined && this.options.trackByDefault === false ? null : {}
 		}
 		return entry.enabled === false ? null : entry
 	}

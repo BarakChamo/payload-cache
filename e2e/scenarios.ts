@@ -460,7 +460,8 @@ async function apiRoute(c: Ctx) {
 	R.check(
 		'a repeat request answers 304 from the store',
 		// Vercel drops X-Payload-Cache from a 304.
-		repeat.status === 304 && ['not-modified', null].includes(repeat.headers.get('x-payload-cache')),
+		repeat.status === 304 &&
+			(repeat.headers.get('x-payload-cache') ?? 'not-modified; store') === 'not-modified; store',
 		`status ${repeat.status} ${repeat.headers.get('x-payload-cache')}`,
 	)
 	const mine = await g(path, api.cookie)

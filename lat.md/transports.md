@@ -43,7 +43,9 @@ Each transport targets one deployment shape;
 several.
 
 - [[packages/payload-cache/src/transports/next.ts#nextTransport]] (default): in-process
-  `revalidateTag`/`updateTag`, for Payload running inside the Next.js app.
+  `revalidateTag`/`updateTag`, for Payload running inside the Next.js app. `outsideRequest:
+  'ignore'` reports success where there is no request scope (seeds, migrations), for an app with
+  no cached pages of its own that combines it with another transport.
 - [[packages/payload-cache/src/transports/webhook.ts#webhookTransport]] +
   [[packages/payload-cache/src/next/route.ts#createRevalidateRoute]]: HMAC-signed HTTP for split
   deployments ([[packages/payload-cache/src/transports/webhook.ts#signWebhook]],

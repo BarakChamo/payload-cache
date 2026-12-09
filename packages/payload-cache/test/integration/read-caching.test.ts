@@ -7,18 +7,22 @@
  * - `read.localApi` (experimental): page-render reads go through `unstable_cache`; reads with `req`,
  *   in server actions or in the admin are never cached.
  */
-import type { Payload } from 'payload'
+import type { Config, Payload } from 'payload'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTagger } from '../../src/core/tags.js'
 import { createPublicApiRoute } from '../../src/next/public-api.js'
 import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
+import { getRuntime, payloadCache } from '../../src/plugin/index.js'
 import type { WorkInfo } from '../../src/plugin/next-env.js'
 import { setNextEnvForTests } from '../../src/plugin/next-env.js'
+import { preflight } from '../../src/plugin/preflight.js'
+import { createRemoteClient } from '../../src/remote/index.js'
 import { dbKind } from '../fixtures/config.js'
 import { graphqlHandler } from '../fixtures/graphql.js'
 import type { TestPayload } from '../fixtures/payload.js'
 import { startPayload } from '../fixtures/payload.js'
+import { must } from '../unit/helpers.js'
 
 const tg = createTagger()
 
@@ -337,6 +341,39 @@ describe('read.http: createPublicApiRoute', () => {
 		expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
 	})
 
+	// @lat: [[tests#Read caching scenarios#A lifetime limits the CDN and the store entry]]
+	it('Given a lifetime, when the route answers, then the CDN max-age and the store entry end with it, and 0 is not cached', async () => {
+		const ttls: (number | undefined)[] = []
+		const store = {
+			get: async () => null,
+			name: 'test',
+			set: async (_key: string, _value: unknown, { ttl }: { ttl?: number }) => {
+				ttls.push(ttl)
+			},
+		}
+		const route = async (lifetime: { lifetime?: () => number } = {}) =>
+			createPublicApiRoute({
+				config: t.payload.config,
+				payloadInstanceCacheKey: t.key,
+				store,
+				...lifetime,
+			})(new Request('http://localhost/public-api/posts?depth=0'), {
+				params: { slug: ['posts'] },
+			})
+		// Without one the entry lives as long as the collection's `http.maxAge`, not `read.maxAge`.
+		const plain = await route()
+		expect(plain.headers.get('CDN-Cache-Control')).toBe('max-age=60, stale-while-revalidate=120')
+		const soon = await route({ lifetime: () => 5.9 })
+		expect(soon.headers.get('CDN-Cache-Control')).toBe('max-age=5, stale-while-revalidate=0')
+		const later = await route({ lifetime: () => 3600 })
+		expect(later.headers.get('CDN-Cache-Control')).toBe('max-age=60, stale-while-revalidate=0')
+		expect(ttls).toStrictEqual([60, 5, 60])
+		const over = await route({ lifetime: () => 0 })
+		expect(over.headers.get('X-Payload-Cache')).toBe('skipped; lifetime is over')
+		expect(over.headers.get('Cache-Control')).toBe('private, no-store')
+		expect(ttls).toHaveLength(3)
+	})
+
 	// @lat: [[tests#Read caching scenarios#The public route ignores credentials and hides drafts]]
 	it('Given credentials on the request, when the route answers, then they are ignored and drafts stay hidden', async () => {
 		const res = await call('posts?depth=0', {
@@ -498,6 +535,117 @@ describe('read.http: responses with too many tags', () => {
 	})
 })
 
+/** @description A plugin that adds a collection; ordered after `payloadCache()` by the test. */
+const addLateCollection = (config: Config): Config => ({
+	...config,
+	collections: [
+		...(config.collections ?? []),
+		{ access: { read: () => true }, fields: [{ name: 'note', type: 'text' }], slug: 'late-notes' },
+	],
+})
+
+describe('read.http: joins, untracked collections and late collections', () => {
+	// @lat: [[tests#Read caching scenarios#A large list with empty joins is expired by the first joined document]]
+	it('Given a list of many authors without posts, when one gets its first post, then the write sends a tag of the cached list', async () => {
+		fakeNext()
+		const t = await startPayload('reads_http_joins', { read: { http: true } })
+		try {
+			await t.reset()
+			const authors = []
+			for (let i = 0; i < 80; i += 1) {
+				authors.push(
+					await t.payload.create({
+						collection: 'authors',
+						context: { payloadCache: false },
+						data: { name: `A ${i}`, slug: `a-${i}` },
+						overrideAccess: true,
+					}),
+				)
+			}
+			const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+			const res = await GET(new Request('http://localhost/public-api/authors?limit=80&depth=0'), {
+				params: { slug: ['authors'] },
+			})
+			expect(res.status).toBe(200)
+			expect(res.headers.get('X-Payload-Cache')).toMatch(/^cacheable/u)
+			const tags = tagsOf(res)
+			expect(tags.length).toBeLessThanOrEqual(128)
+			// The joined collection is still a dependency, without one tag per author.
+			expect(tags).toContain(tg.scope('posts'))
+			expect(tags.filter((x) => x.startsWith(`${tg.base}:v:posts:`))).toStrictEqual([])
+			t.transport.clear()
+			await t.payload.create({
+				collection: 'posts',
+				data: { _status: 'published', author: idOf(authors.at(40)), slug: 'first', title: 'First' },
+				locale: 'en',
+				overrideAccess: true,
+			})
+			await waitForInvalidations()
+			expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
+		} finally {
+			await t.destroy()
+		}
+	})
+
+	// @lat: [[tests#Read caching scenarios#Populated documents of untracked collections add no tags]]
+	it('Given an untracked collection, when a response populates its documents, then no tag names it and the response stays cacheable', async () => {
+		fakeNext()
+		const t = await startPayload('reads_http_untracked', {
+			collections: { authors: false, posts: { read: { http: true } } },
+		})
+		try {
+			await t.reset()
+			const author = await t.payload.create({
+				collection: 'authors',
+				data: { name: 'Ada', slug: 'ada' },
+				overrideAccess: true,
+			})
+			await t.payload.create({
+				collection: 'posts',
+				data: { _status: 'published', author: idOf(author), slug: 'hello', title: 'Hello' },
+				locale: 'en',
+				overrideAccess: true,
+			})
+			const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+			const tagsAt = async (depth: number) => {
+				const res = await GET(new Request(`http://localhost/public-api/posts?depth=${depth}`), {
+					params: { slug: ['posts'] },
+				})
+				expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
+				return tagsOf(res)
+			}
+			// Populated (depth 1) and as a bare id (depth 0).
+			const populated = await tagsAt(1)
+			const bare = await tagsAt(0)
+			expect(populated.filter((x) => x.includes(':authors'))).toStrictEqual([])
+			expect(bare.filter((x) => x.includes(':authors'))).toStrictEqual([])
+			expect(populated).toContain(tg.scope('posts'))
+		} finally {
+			await t.destroy()
+		}
+	})
+
+	// @lat: [[tests#Read caching scenarios#A collection another plugin adds later is reported]]
+	it('Given a plugin that adds a collection after payloadCache ran, when the app starts, then the start-up check names it', async () => {
+		fakeNext()
+		const options = {}
+		const t = await startPayload('reads_late_collection', {
+			extra: {
+				plugins: [payloadCache(options), Object.assign(addLateCollection, { order: 2000 })],
+			},
+		})
+		try {
+			const warn = vi.spyOn(t.payload.logger, 'warn')
+			preflight(t.payload, must(getRuntime(t.payload.config), 'the runtime'), options)
+			expect(loggedWith(warn, 'added to the config after payloadCache() ran')).toStrictEqual([
+				expect.stringContaining('late-notes was added'),
+			])
+		} finally {
+			await t.destroy()
+		}
+	})
+})
+
 describe('read.http: GraphQL over GET', () => {
 	let t: TestPayload
 	let GET: ReturnType<typeof createPublicApiRoute>
@@ -561,6 +709,31 @@ describe('read.http: GraphQL over GET', () => {
 		expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
 	})
 
+	// @lat: [[tests#Read caching scenarios#The remote client reads GraphQL through the route]]
+	it('Given the remote client pointed at the route, when it sends a query twice, then it gets data, tags its scope and reuses the body on a 304', async () => {
+		const answers: (null | string)[] = []
+		const client = createRemoteClient({
+			fetch: async (input, init) => {
+				const request = new Request(input, init)
+				const res = await GET(request, { params: { slug: ['graphql'] } })
+				answers.push(`${res.status} ${res.headers.get('X-Payload-Cache')}`)
+				return res
+			},
+			url: 'http://localhost/public-api',
+		})
+		const query = `query ($slug: String) {
+			# one post
+			Posts(where: { slug: { equals: $slug } }) { docs { title } }
+		}`
+		const first = await client.graphql(query, { slug: 'hello' })
+		expect(at(first, 'Posts', 'docs')).toStrictEqual([{ title: 'Hello' }])
+		await expect(client.graphql(query, { slug: 'hello' })).resolves.toStrictEqual(first)
+		expect(answers).toStrictEqual(['200 cacheable', '304 not-modified; revalidated'])
+		await expect(client.graphql('{ Nope { id } }')).rejects.toThrow(
+			'answered with errors: Cannot query field',
+		)
+	})
+
 	// @lat: [[tests#Read caching scenarios#GraphQL respects anonymous access]]
 	it('Given anonymous access rules, when posts are queried, then drafts stay hidden', async () => {
 		const res = await gql('{ Posts { docs { slug } } }')
@@ -619,6 +792,54 @@ describe('read.http: GraphQL over GET', () => {
 			{ params: { slug: ['graphql'] } },
 		)
 		expect(res.status).toBe(404)
+	})
+})
+
+/**
+ * @description Read access of a drafts-enabled global: signed-in users all of it, others once
+ * published.
+ */
+const publishedOnly = ({ req }: { req: { user?: unknown } }) =>
+	Boolean(req.user) || { _status: { equals: 'published' } }
+
+describe('read.http: a global nobody may read yet', () => {
+	// @lat: [[tests#Read caching scenarios#A global never published is tagged before its first publish]]
+	it('Given a drafts-enabled global that was never published, when it is read anonymously, then the empty answer carries its global tag and the first publish sends it', async () => {
+		fakeNext()
+		const t = await startPayload('reads_http_unpublished', {
+			extra: {
+				globals: [
+					{
+						access: { read: publishedOnly },
+						fields: [{ name: 'note', type: 'text' }],
+						slug: 'footer',
+						versions: { drafts: true },
+					},
+				],
+			},
+			read: { http: true },
+		})
+		try {
+			const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+			const res = await GET(new Request('http://localhost/public-api/globals/footer'), {
+				params: { slug: ['globals', 'footer'] },
+			})
+			expect(res.status).toBe(200)
+			expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
+			const tags = tagsOf(res)
+			expect(tags).toContain(tg.global('footer'))
+			t.transport.clear()
+			await t.payload.updateGlobal({
+				data: { _status: 'published', note: 'hello' },
+				overrideAccess: true,
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the global exists only in this test's config
+				slug: 'footer' as 'settings',
+			})
+			await waitForInvalidations()
+			expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
+		} finally {
+			await t.destroy()
+		}
 	})
 })
 

@@ -580,3 +580,63 @@ changes. Consequences:
 
 All figures above come from single runs on 2026-12-03. Verify independently before relying on exact
 timings or limits, since platform behaviour can change without a Next.js release.
+
+## Partial GraphQL caching (tried 2026-12-09, not shipped)
+
+**Question.** Can one GraphQL query mix cached public data with live private data, so the public
+part is stored once for everyone and the rest runs as the caller? Whole-response caching can't:
+one private read makes the whole answer uncacheable on the public route, and per-caller on
+`createApiRoute`.
+
+**What was built.** A prototype plugin option, `graphql: { collections, store }`, on Payload
+3.94.2. It was never merged; the branch and the test deployment have been deleted.
+
+- Payload resolves each level of a query as its own depth-0 read. Root fields (`Posts`, `Post`)
+  call `findOperation` directly. Relationships and uploads go through the request's dataloader,
+  which calls `payload.find` once per collection and level.
+- **Root fields:** Payload's `graphQL.queries` hook receives the built-in root fields, so the
+  prototype replaced their resolvers. A wrapped resolver ran the read as an anonymous caller,
+  stored the result in a `CacheStore` with the tags the plugin already computes, and answered every
+  caller from it. The resolvers had to be replaced in place: Payload gives fields _returned_ from
+  the hook a copy of the context, so nested fields would miss the locale the root resolver sets.
+- **Nested fields:** a wrapper around `payload.find` recognized the dataloader's batched read
+  (`where: { id: { in } }`, `pagination: false`, depth 0) and stored each batch of related documents
+  with per-document tags. The dataloader passes its arguments through JSON, so absent options
+  arrive as `null`, not `undefined`.
+- Queries with `draft`, `select` or `trash` ran live. It also covered Payload's own `/api/graphql`
+  over POST.
+
+**It worked.** Integration tests on SQLite, Postgres and MongoDB showed: a signed-in query mixing
+`Posts` with `meUser` and `Users` got the shared public list plus its own private data; an edit
+expired exactly the entries that showed the document; nothing was blocked.
+
+**Why it wasn't shipped: a store lookup costs about as much as the query it replaces.** Median
+time per request, 100 sequential requests measured inside the function:
+
+| Query                                     | Local Postgres, in-memory store | Vercel `iad1` + Neon `iad1`, Runtime Cache |
+| ----------------------------------------- | ------------------------------- | ------------------------------------------ |
+| List of 50, own fields (95 KB)            | 7.9 → 0.31 ms                   | 9.4–10.9 → 5.5–7.6 ms                      |
+| List of 50 + nested author and categories | 9.3 → 0.31 ms (author only)     | 14.6–15.6 → 13.5–14.6 ms                   |
+| One post by id                            | 2.5 → 0.12 ms                   | 3.5–3.9 → 4.2–4.4 ms (slower)              |
+| List of 50 + private fields, signed in    | 7.6 → 3.1 ms                    | 12.9–13.2 → 9.4–11.1 ms                    |
+
+One Runtime Cache lookup took 3.4–5.9 ms at the median (up to 17 ms at the 95th percentile), and a
+Neon query in the same region about the same. Caching per level means one lookup per level, so
+three lookups replaced three queries of similar cost. The large gains with an in-memory store do
+not carry over to a store behind the network.
+
+Other costs that counted against it: a signed-in editor gets the anonymous view of shared fields
+(no drafts, no fields only signed-in users may read) unless they pass `draft: true`; the response
+as a whole stays private, so no CDN caches it; and the wrapping depends on Payload internals that
+were verified on 3.94.2 only.
+
+**Not tested.** One entry per root field _including_ its nested public fields (one lookup instead
+of several queries; from the lookup cost above the nested query might drop from about 15 ms to
+about 5 ms, but that is an estimate). A database in another region, expensive `afterRead` hooks,
+concurrent load, and Payload 4.
+
+**What to do instead.** Split the query in the client: send the public part over GET to the
+[public route](without-the-reader.md#graphql), where a CDN caches it, and the private part to
+Payload's `/api/graphql`. The [streaming example](examples.md) does this with REST.
+
+Figures come from single runs on 2026-12-09. Verify independently before relying on them.

@@ -23,7 +23,7 @@
 		"check:tests:unit": "bun run --cwd packages/payload-cache test:unit",
 		"check:tests:integration": "bun run --cwd packages/payload-cache test:integration",
 		"check:tests:e2e": "node e2e/run.ts",
-		"check:dependencies": "bun audit --prod --audit-level=high",
+		"check:dependencies": "bun audit --prod --audit-level=high --ignore=GHSA-qmhq-mh7j-xr7c --ignore=GHSA-77w5-j825-v4qm",
 		"build": "bun run --cwd packages/payload-cache build",
 		"pack:local": "bun run --cwd packages/payload-cache pack:local",
 		"release": "cd packages/payload-cache && npm publish --access public",

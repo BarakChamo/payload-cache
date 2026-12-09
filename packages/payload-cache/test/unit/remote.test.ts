@@ -2,11 +2,19 @@
  * @description `payload-cache/remote`: the client a separate Next.js app reads `createApiRoute` with, and the
  * conditional-request helpers the routes share.
  */
+import type { SanitizedConfig } from 'payload'
 import { describe, expect, it, vi } from 'vitest'
 
-import { etagMatches, requestKey } from '../../src/next/public-api-conditional.js'
+import {
+	conditional,
+	etagMatches,
+	fromStore,
+	requestKey,
+} from '../../src/next/public-api-conditional.js'
+import { applyLifetime, shortest, uncacheableFor } from '../../src/next/public-api-options.js'
+import type { HttpScope } from '../../src/plugin/http-scope.js'
 import type { CacheStore } from '../../src/remote/index.js'
-import { createRemoteClient } from '../../src/remote/index.js'
+import { compactQuery, createRemoteClient } from '../../src/remote/index.js'
 
 /** @description An unsigned JWT that expires `seconds` from now: the client only reads `exp`. */
 function jwt(seconds: number): string {
@@ -44,7 +52,7 @@ function fakeCms() {
 			)
 		}
 		if (url.endsWith('/many')) {
-			const tags = Array.from({ length: 130 }, (_, i) => `pc:d:posts:${i}`).join(',')
+			const tags = ['pc:all', ...Array.from({ length: 130 }, (_, i) => `pc:d:posts:${i}`)].join(',')
 			return Response.json({}, { headers: { ETag: '"m"', 'X-Payload-Cache-Tags': tags } })
 		}
 		const etag = `"v${version}"`
@@ -64,6 +72,13 @@ function fakeCms() {
 		seen,
 	}
 }
+
+/** @description A cacheable GraphQL answer without errors. */
+const graphqlAnswer = async () =>
+	Response.json(
+		{ data: { Posts: { docs: [] } } },
+		{ headers: { ETag: '"g"', 'X-Payload-Cache-Tags': 'pc:all,pc:m:posts' } },
+	)
 
 describe('createRemoteClient', () => {
 	// @lat: [[tests#Remote client#A 304 reuses the kept body]]
@@ -134,8 +149,8 @@ describe('createRemoteClient', () => {
 		)
 	})
 
-	// @lat: [[tests#Remote client#Tags beyond the cacheTag limit warn]]
-	it('warns when the CMS sends more tags than one cacheTag call keeps', async () => {
+	// @lat: [[tests#Remote client#Too many tags become collection tags]]
+	it('tags per collection instead of cutting tags off, and on request', async () => {
 		const cms = fakeCms()
 		const onWarn = vi.fn<(message: string) => void>()
 		const client = createRemoteClient({
@@ -143,10 +158,66 @@ describe('createRemoteClient', () => {
 			onWarn,
 			url: 'https://cms.test/cms-api',
 		})
+		tagged.length = 0
+		// 131 tags: more than a scope holds.
 		await client.get('/many')
-		expect(onWarn).toHaveBeenCalledWith(
-			expect.stringContaining('the CMS sent 130 cache tags; Next.js keeps 128'),
+		expect(tagged.at(-1)).toStrictEqual(['pc:all', 'pc:c:posts', 'pc:p:posts'])
+		expect(onWarn).not.toHaveBeenCalled()
+		// Under the limit the CMS's tags are used as sent, unless the read asks otherwise.
+		await client.get('/posts')
+		expect(tagged.at(-1)).toStrictEqual(['pc:all', 'pc:d:posts:1'])
+		await client.get('/posts', { tags: 'coarse' })
+		expect(tagged.at(-1)).toStrictEqual(['pc:all', 'pc:c:posts', 'pc:p:posts'])
+		await client.get('/posts', { maxTags: 1 })
+		expect(tagged.at(-1)).toStrictEqual(['pc:all', 'pc:c:posts', 'pc:p:posts'])
+		const coarse = createRemoteClient({
+			fetch: cms.fetchMock,
+			tags: 'coarse',
+			url: 'https://cms.test/cms-api',
+		})
+		await coarse.get('/posts')
+		expect(tagged.at(-1)).toStrictEqual(['pc:all', 'pc:c:posts', 'pc:p:posts'])
+		await coarse.get('/posts', { tags: 'exact' })
+		expect(tagged.at(-1)).toStrictEqual(['pc:all', 'pc:d:posts:1'])
+	})
+
+	// @lat: [[tests#Remote client#GraphQL queries go over GET and errors throw]]
+	it('sends a compact GraphQL query over GET, returns data and throws on errors', async () => {
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockImplementationOnce(graphqlAnswer)
+			.mockImplementationOnce(async () =>
+				Response.json({ data: null, errors: [{ message: 'no such field' }] }),
+			)
+			.mockImplementationOnce(graphqlAnswer)
+		const onWarn = vi.fn<(message: string) => void>()
+		const client = createRemoteClient({ fetch: fetchMock, onWarn, url: 'https://cms.test/api' })
+		const data = await client.graphql(
+			`query Posts($slug: String) {
+				# the latest posts
+				Posts(where: { slug: { equals: $slug } }, limit: 3) { docs { title } }
+			}`,
+			{ slug: 'a  b' },
 		)
+		expect(data).toStrictEqual({ Posts: { docs: [] } })
+		const sent = new URLSearchParams({
+			query:
+				'query Posts($slug: String) { Posts(where: { slug: { equals: $slug } } limit: 3) { docs { title } } }',
+			variables: '{"slug":"a  b"}',
+		})
+		expect(fetchMock).toHaveBeenNthCalledWith(
+			1,
+			`https://cms.test/api/graphql?${sent.toString()}`,
+			expect.anything(),
+		)
+		expect(compactQuery('{ a(x: "two  spaces, kept")\n\n b }')).toBe(
+			'{ a(x: "two  spaces, kept") b }',
+		)
+		await expect(client.graphql('{ Broken }')).rejects.toThrow(
+			'answered with errors: no such field',
+		)
+		await client.graphql(`{ Posts { docs { ${'title '.repeat(1200)} } } }`)
+		expect(onWarn).toHaveBeenCalledWith(expect.stringContaining('proxies and CDNs may refuse'))
 	})
 
 	// @lat: [[tests#Remote client#Expired tokens throw and kept bodies end with the token]]
@@ -171,7 +242,47 @@ describe('createRemoteClient', () => {
 	})
 })
 
+/** @description An HTTP scope with the given CDN options, as the route hands it to `applyLifetime`. */
+const httpScope = (http: HttpScope['http']): HttpScope => ({
+	allowUsers: true,
+	cacheable: true,
+	http,
+	reasons: [],
+	tags: new Set(),
+})
+
 describe('conditional requests', () => {
+	// @lat: [[tests#Remote client#A lifetime bounds per-caller answers too]]
+	it('applies a lifetime to 200 answers only, with or without CDN options', () => {
+		const request = new Request('http://localhost/cms-api/posts')
+		const options = {
+			config: Promise.reject<SanitizedConfig>(new Error('unused')),
+			lifetime: () => 30.7,
+		}
+		options.config.catch(() => {})
+		// `createApiRoute` answers have no CDN options: only the store entry is bounded.
+		const perCaller = httpScope(null)
+		const ok = { body: '{}', request, response: new Response('{}') }
+		expect(applyLifetime(options, perCaller, ok)).toBe(30.7)
+		expect(perCaller.http).toBeNull()
+		expect(shortest(86_400, undefined, 30.7)).toBe(30)
+		expect(shortest(null, undefined)).toBeNull()
+		const cdn = httpScope({
+			headers: { cacheControl: 'CDN-Cache-Control', tags: 'Cache-Tag' },
+			maxAge: 60,
+			staleWhileRevalidate: 120,
+		})
+		expect(applyLifetime(options, cdn, ok)).toBe(30.7)
+		expect(cdn.http).toMatchObject({ maxAge: 30, staleWhileRevalidate: 0 })
+		const missing = { ...ok, response: new Response('{}', { status: 404 }) }
+		expect(applyLifetime(options, httpScope(null), missing)).toBeUndefined()
+		expect(uncacheableFor(undefined, 0)).toStrictEqual({ uncacheable: 'lifetime is over' })
+		expect(uncacheableFor('the GraphQL response has errors', 30)).toStrictEqual({
+			uncacheable: 'the GraphQL response has errors',
+		})
+		expect(uncacheableFor(undefined, 30)).toStrictEqual({})
+	})
+
 	// @lat: [[tests#Remote client#ETags compare weakly]]
 	it('compares ETags weakly, in lists and with *', () => {
 		expect(etagMatches('W/"abc"', '"abc"')).toBe(true)
@@ -189,5 +300,41 @@ describe('conditional requests', () => {
 		expect(a).toBe(b)
 		expect(c).not.toBe(a)
 		expect(a.startsWith('pc:etag:')).toBe(true)
+	})
+
+	// @lat: [[tests#Remote client#304s say whether the query ran]]
+	it('marks store 304s and revalidated 304s apart', async () => {
+		const entries = new Map<string, unknown>()
+		const store: CacheStore = {
+			get: async (key) => entries.get(key),
+			name: 'memory',
+			set: async (key, value) => {
+				entries.set(key, value)
+			},
+		}
+		const first = await conditional({
+			body: '{"a":1}',
+			ifNoneMatch: null,
+			key: 'k',
+			maxAge: null,
+			response: new Response('{"a":1}'),
+			store,
+			tags: [],
+		})
+		const etag = first.headers.get('ETag')
+		const revalidated = await conditional({
+			body: '{"a":1}',
+			ifNoneMatch: etag,
+			key: 'k',
+			maxAge: null,
+			response: new Response('{"a":1}'),
+			store,
+			tags: [],
+		})
+		expect(revalidated.status).toBe(304)
+		expect(revalidated.headers.get('X-Payload-Cache')).toBe('not-modified; revalidated')
+		const stored = await fromStore(store, 'k', etag)
+		expect(stored?.status).toBe(304)
+		expect(stored?.headers.get('X-Payload-Cache')).toBe('not-modified; store')
 	})
 })

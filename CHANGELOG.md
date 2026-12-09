@@ -3,6 +3,90 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
+## 0.5.0
+
+Fixes found while running the plugin in a two-service app (a Payload CMS and a separate Next.js
+frontend on Payload 4 beta), plus the options that app had to build around. Three of the fixes
+close ways a cached answer could miss a write.
+
+### Upgrading
+
+- **`X-Payload-Cache` on a 304 changed** from `not-modified` to `not-modified; store` or
+  `not-modified; revalidated`. Match on the `not-modified` prefix if you read it.
+- **Responses carry different tags** (fewer, and scope tags for joined and referenced
+  collections). Nothing to do unless you assert on exact tag lists. Entries cached by 0.4.0 keep
+  their old tags until they are next refreshed.
+- **A startup warning may appear** naming collections or globals added to the config after
+  `payloadCache()` ran. Their writes never expired anything; move the plugin that adds them before
+  `payloadCache()`, or stop tracking them.
+- No option was removed or renamed.
+
+### Fixed
+
+- **A global that nobody may read yet is tagged.** Payload answers an empty global without running
+  its read hooks when access is a query no row matches (a drafts-enabled global never published).
+  The answer had no tags (`skipped; no tagged read`), so a frontend cached it without tags and the
+  first publish did not expire it. Globals are now tagged before the read.
+- **Collapsing to collection tags no longer loses dependencies.** A read or response above its
+  tag cap kept only the collections that had documents in the result. It now keeps every
+  collection its tags name: joins that returned no rows, bare references and `where` or `sort`
+  paths across relationships, plus global, custom and `dependsOn` tags. Before, creating the first
+  joined document (the first season of a series) did not expire a collapsed response.
+- **Every collection a read depends on carries its scope tag**, so a manual purge of a collection
+  and a write whose snapshot could not be read expire reads that hold it only through a join or a
+  reference.
+- **The ETag `store` entry of the API routes lives no longer than the answer's
+  `read.http.maxAge`.** It used `read.maxAge` (a day), so a collection with
+  `http: { maxAge: 60 }` kept answering 304 from the store for a day.
+- **The remote client no longer cuts tags off above 128.** It warned once and dropped the rest,
+  so writes behind the dropped tags did not expire the entry. It now tags per collection instead.
+- **The admin panel calls its endpoints under the Next.js `basePath`.**
+- **`payload-llm-instructions` is not tracked by default.** Payload 4 adds this internal collection
+  after plugins run, so it was listed as tracked without having the plugin's hooks.
+
+### Changed
+
+- A 304 says where it came from: `X-Payload-Cache` is `not-modified; store` (the query did not
+  run) or `not-modified; revalidated` (it ran and the body was the same).
+- Reads carry fewer tags, with the same or wider invalidation:
+  - documents, references and joins of untracked collections (`collections: { staff: false }`)
+    get none, since no write sends them (an audit field pointing at an untracked users collection
+    no longer adds a tag to every response);
+  - next to a collection tag, the document, value, field and membership tags of that collection
+    are dropped;
+  - when per-owner join tags would push a read over its cap, the largest joins use the joined
+    collection's membership and field tags, and the documents keep their exact tags.
+- The plugin warns at startup when a tracked collection or global was added to the config after it
+  ran (by a plugin that runs later) and so has no write hooks.
+
+### Added
+
+- **`trackByDefault: false`**: track only the collections and globals listed in the options, so a
+  collection another plugin adds is left alone until you list it.
+- **`lifetime` on `createPublicApiRoute` and `createApiRoute`**: how long one answer may be kept,
+  for content that changes on a clock without a write, such as a release time
+  ([docs](docs/without-the-reader.md#content-that-changes-on-a-clock)). It lowers the CDN
+  `max-age` and the store entry's lifetime and turns `stale-while-revalidate` off for that answer.
+- **Remote client, several reads in one cache scope**
+  ([docs](docs/separate-frontend.md#many-reads-in-one-cache-scope)): `tags: 'coarse'` tags a read
+  with one pair of tags per collection, and `maxTags` gives a read its share of the scope's 128
+  tags and falls back to coarse tags above it. Both work per client and per call. `coarseTags` is
+  exported for your own tagging.
+- **`cms.graphql(query, variables)`** on the remote client: a GraphQL query over GET, cached and
+  tagged like `get`. Returns `data`, throws on `errors`, and removes comments and extra whitespace
+  from the query to keep the URL short.
+- **`nextTransport({ outsideRequest: 'ignore' })`**: treat a write outside a request (seeds,
+  migrations) as sent, for an app with no cached pages of its own that combines it with another
+  transport.
+
+### Docs
+
+- GraphQL: pass `select: true` so Payload reads, and the answer is tagged for, only what the query
+  asks for.
+- Which transport a CMS without cached pages should use; `memoryTransport()` instead of mocking
+  `next/cache` in tests; the note on the partial GraphQL caching experiment
+  ([spikes](docs/spikes.md)).
+
 ## 0.4.0
 
 ### Changed

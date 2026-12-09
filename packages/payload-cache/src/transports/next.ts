@@ -118,6 +118,16 @@ export interface NextTransportOptions {
 	 * slowest page render. `0` disables the repeat. @default 2000.
 	 */
 	raceWindowMs?: number
+	/**
+	 * @description What to do when the revalidation APIs run outside a request (seed scripts,
+	 * migrations, tests). `'report'` returns `no-request-scope`, so the plugin's fallback runs.
+	 * `'ignore'` returns success instead: use it in an app with no cached Next.js pages of its own,
+	 * combined with another transport (e.g. a webhook to the front end), so the fallback does not
+	 * warn on every write.
+	 *
+	 * @default 'report'.
+	 */
+	outsideRequest?: 'ignore' | 'report'
 }
 
 /**
@@ -160,11 +170,12 @@ export function nextTransport(options: NextTransportOptions = {}): Transport {
 					mod.revalidateTag(tag, ctx.profiles.soft)
 				}
 			} catch (error) {
-				return {
-					error,
-					ok: false,
-					reason: isNoRequestScopeError(error) ? 'no-request-scope' : 'error',
+				if (!isNoRequestScopeError(error)) {
+					return { error, ok: false, reason: 'error' }
 				}
+				return options.outsideRequest === 'ignore'
+					? { ok: true }
+					: { error, ok: false, reason: 'no-request-scope' }
 			}
 			await repeatAfter(
 				raceWindowMs,

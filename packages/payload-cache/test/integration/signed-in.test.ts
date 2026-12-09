@@ -166,7 +166,7 @@ describe('read.users: createApiRoute', () => {
 				signedIn({ 'X-Payload-If-None-Match': `W/${etag}` }),
 			)
 			expect(again.status).toBe(304)
-			expect(again.headers.get('X-Payload-Cache')).toBe('not-modified')
+			expect(again.headers.get('X-Payload-Cache')).toBe('not-modified; store')
 			expect(again.headers.get('Cache-Control')).toBe('private, no-cache')
 			expect(again.headers.get('ETag')).toBe(etag)
 			expect(find).not.toHaveBeenCalled()

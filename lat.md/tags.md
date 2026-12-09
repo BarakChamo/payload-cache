@@ -66,7 +66,16 @@ Measured limits from [[docs/spikes.md]]: Next.js keeps at most
 Vercel silently refuses to store a `"use cache: remote"` entry with more than that in total. So a
 read carries at most `tagBudget` (default 32) document and existence tags, collapsing beyond that
 into `c:<col>`, and at most [[packages/payload-cache/src/core/tags.ts#MAX_TAGS_PER_READ]] tags in
-total; beyond that, [[packages/payload-cache/src/core/read-tags.ts#coarseTags]] keeps only
-collection, scope, global and custom tags.
+total. Per-owner join tags are the first to give way: above the cap the largest joins carry the
+joined collection's membership and `on` field tags. Beyond that,
+[[packages/payload-cache/src/core/coarse-tags.ts#coarseTags]] reduces the read to the collection and
+scope tags of every collection any of its tags names (plus the existence tag where a bare
+reference was held), and keeps global, custom and foreign tags. It reads the collection out of the
+tags themselves, so it needs no schema and the remote client uses the same function.
+
+Every collection a read depends on carries its scope tag, and
+[[packages/payload-cache/src/core/coarse-tags.ts#dedupeTags]] drops tags a collection tag already
+covers. Collections the plugin does not track get no tags at all
+([[packages/payload-cache/src/core/options.ts#trackedLookup]]): no write would send them.
 [[packages/payload-cache/src/plugin/preflight.ts#preflight]] warns when a configured budget exceeds
 what applies.

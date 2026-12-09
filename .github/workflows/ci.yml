@@ -50,6 +50,9 @@ jobs:
         run: bun run check:types
       - name: Types against Payload 4
         run: bun run check:types:compat
+      # The two ignored advisories are in the MongoDB driver, which only the examples and tests
+      # install (through @payloadcms/db-mongodb > mongoose); the published package has no such
+      # dependency. Drop the ignores once Payload's adapter moves to a fixed driver.
       - name: Dependency audit
         run: bun run check:dependencies
       - name: Fail if a check changed any file

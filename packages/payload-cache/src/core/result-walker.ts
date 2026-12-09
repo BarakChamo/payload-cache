@@ -11,15 +11,19 @@ import { isLocaleMap } from './values.js'
 /** @description Walks a read result and records every document it contains, at any depth. */
 export class ResultWalker {
 	public readonly documents = new Map<string, Set<string>>()
-	/** @description Documents referenced only by ID (unpopulated). */
 	public readonly references = new Map<string, Set<string>>()
 	public readonly extraTags = new Set<string>()
+	/** @description Unpopulated ids are `references`; `joins` holds per-owner join value tags. */
+	public readonly joins = new Map<string, { jc: string; on: string; values: Set<string> }>()
 	public readonly notes: string[] = []
 	private readonly seen = new WeakSet<object>()
 	private readonly ctx: ReadTagContext
 
+	private readonly tracked: (collection: string) => boolean
+
 	public constructor(ctx: ReadTagContext) {
 		this.ctx = ctx
+		this.tracked = ctx.tracked ?? (() => true)
 	}
 
 	public record(collection: string, doc: unknown): void {
@@ -30,15 +34,15 @@ export class ResultWalker {
 		if (typeof id !== 'string' && typeof id !== 'number') {
 			return
 		}
-		addTo(this.documents, collection, String(id))
-		if (this.seen.has(doc)) {
+		// An untracked collection's documents get no tags, but may hold tracked ones.
+		if (this.tracked(collection)) {
+			addTo(this.documents, collection, String(id))
+		}
+		const entity = this.ctx.index.collections.get(collection)
+		if (this.seen.has(doc) || !entity) {
 			return
 		}
 		this.seen.add(doc)
-		const entity = this.ctx.index.collections.get(collection)
-		if (!entity) {
-			return
-		}
 		this.applyDependsOn(entity, doc)
 		this.walkFields(entity.fields, doc, entity, doc.id)
 	}
@@ -48,10 +52,8 @@ export class ResultWalker {
 	 * existing.
 	 */
 	public reference(collection: string, id: unknown): void {
-		if (typeof id !== 'string' && typeof id !== 'number') {
-			return
-		}
-		if (!this.ctx.index.collections.has(collection)) {
+		const known = this.ctx.index.collections.has(collection) && this.tracked(collection)
+		if ((typeof id !== 'string' && typeof id !== 'number') || !known) {
 			return
 		}
 		addTo(this.references, collection, String(id))
@@ -211,8 +213,11 @@ export class ResultWalker {
 		const joined = joinedCollections(field.collection)
 		const on = field.on
 		if (typeof on === 'string') {
-			for (const jc of joined) {
-				joinTags(this.ctx, { field, jc, on, ownerId }, this.extraTags)
+			for (const jc of joined.filter((c) => this.tracked(c))) {
+				const key = `${jc}|${on}`
+				const group = this.joins.get(key) ?? { jc, on, values: new Set<string>() }
+				this.joins.set(key, group)
+				joinTags(this.ctx, { field, jc, on, ownerId }, this.extraTags, group.values)
 			}
 		}
 		const single = joined.length === 1 ? joined[0] : undefined

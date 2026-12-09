@@ -31,7 +31,16 @@ mutations and over-limit queries before running them
 ([[packages/payload-cache/src/next/public-api-request.ts#checkRestQuery]],
 [[packages/payload-cache/src/next/public-api-request.ts#checkGraphqlQuery]]), and marks a response
 uncacheable if it touched any collection without `read.http`. Response tags above the cap collapse
-via [[packages/payload-cache/src/core/read-tags.ts#coarseTags]].
+via [[packages/payload-cache/src/core/coarse-tags.ts#coarseTags]].
+
+Globals are tagged before the read as well as after it
+([[packages/payload-cache/src/plugin/reads.ts#ReadCaching#globalBeforeOperation]]): Payload answers
+an empty global without running `afterRead` when access is a query no row matches, and that
+answer must expire on the first publish.
+
+The routes' `lifetime` option bounds one answer by a clock (a release time): it lowers the CDN
+`max-age` and the ETag entry's lifetime and turns `stale-while-revalidate` off. The ETag entry
+never outlives the `http.maxAge` the CDN was given.
 
 ## Signed-in reads and conditional requests
 
@@ -61,15 +70,19 @@ client sends with the same value.
 
 A store whose transport is not configured is not used ([[transports#Store expiry check]]).
 
+A 304 says in `X-Payload-Cache` whether it came from the store or after running the query.
+
 [[packages/payload-cache/src/remote/index.ts#createRemoteClient]] is the consumer side: it keeps
 bodies per URL and token, revalidates with `If-None-Match`, and tags the surrounding cache scope
-with the CMS's tags so a push expires exactly the right pages. User guides:
+with the CMS's tags so a push expires exactly the right pages. Next.js gives a scope no way to
+count its tags, so the client cannot add up several reads: each read may be given its share
+(`maxTags`), a read above it is tagged per collection instead of being cut off, and
+`tags: 'coarse'` does that always. `graphql()` sends a query over GET through the same path. User guides:
 [[docs/signed-in-users.md]], [[docs/separate-frontend.md]].
 
 The client warns once per path and reason (`onWarn`) when an answer has no cache tags, quoting the
-CMS's `X-Payload-Cache`: inside `"use cache"` such an entry is expired only by its lifetime. It
-also warns when the CMS sends more tags than one `cacheTag` call keeps, and errors carry the CMS's
-error message.
+CMS's `X-Payload-Cache`: inside `"use cache"` such an entry is expired only by its lifetime. Errors
+carry the CMS's error message.
 
 Tokens are not verified by the client (the CMS does that on every request, so a kept body is never
 returned to a revoked token): [[packages/payload-cache/src/remote/token.ts#tokenSecondsLeft]] reads

@@ -5,7 +5,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
 import type { ResolvedReadOptions } from '../core/options.js'
-import { readSharedOptions } from '../core/options.js'
+import { readSharedOptions, trackedLookup } from '../core/options.js'
 import type { ReadOperation, ReadTagContext } from '../core/read-tags.js'
 import { getSchemaIndex } from '../core/schema.js'
 import type { Tagger } from '../core/tags.js'
@@ -173,6 +173,12 @@ export function uncachedReason(
 	return allowUsers ? `${name} has no read.users or read.http` : `${name} has no read.http`
 }
 
+/** @description The `tracked` field of a `ReadTagContext`, when the plugin is installed. */
+export function trackedContext(config: unknown): Pick<ReadTagContext, 'tracked'> {
+	const tracked = trackedLookup(config)
+	return tracked ? { tracked } : {}
+}
+
 export function readTagContext(tagger: Tagger, payload: Payload, locale: unknown): ReadTagContext {
 	const config = payload.config
 	const shared = readSharedOptions(config)
@@ -183,6 +189,7 @@ export function readTagContext(tagger: Tagger, payload: Payload, locale: unknown
 		localeTags: shared.localeTags,
 		tagBudget: shared.tagBudget,
 		tagger,
+		...trackedContext(config),
 	}
 }
 

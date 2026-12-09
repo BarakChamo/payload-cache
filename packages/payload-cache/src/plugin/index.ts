@@ -5,7 +5,6 @@ import { field } from '../core/guards.js'
 import type { PayloadCacheOptions, ResolvedSharedOptions } from '../core/options.js'
 import { resolveMaxAge, SHARED_OPTIONS_KEY, usesSignedInReads } from '../core/options.js'
 import { coarseTags } from '../core/read-tags.js'
-import { getSchemaIndex } from '../core/schema.js'
 import { purgeEndpoint, statusEndpoint } from './endpoints.js'
 import { preflight } from './preflight.js'
 import { ReadCaching } from './reads.js'
@@ -49,11 +48,11 @@ export function payloadCache(options: PayloadCacheOptions = {}): Plugin {
 
 		const shared: ResolvedSharedOptions & {
 			coarseTags: (config: object, tags: ReadonlySet<string>) => string[]
+			tracked: (collection: string) => boolean
 			readOptions: ReadCaching['readOptions']
 			runtime: () => CacheRuntime
 		} = {
-			coarseTags: (config, tags) =>
-				coarseTags(runtime.tagger, getSchemaIndex(config).collections.keys(), tags),
+			coarseTags: (_config, tags) => coarseTags(tags),
 			debug: options.debug ?? envFlag('PAYLOAD_CACHE_DEBUG'),
 			enabled,
 			localeTags: options.localeTags ?? Boolean(incoming.localization),
@@ -63,6 +62,7 @@ export function payloadCache(options: PayloadCacheOptions = {}): Plugin {
 			readOptions: (kind, slug) => reads.readOptions(kind, slug),
 			runtime: () => runtime,
 			tagBudget: options.read?.tagBudget ?? 32,
+			tracked: (collection) => runtime.collectionOptions(collection) !== null,
 			signedInReads: usesSignedInReads(options),
 		}
 

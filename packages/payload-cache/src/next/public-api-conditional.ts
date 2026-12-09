@@ -62,9 +62,17 @@ async function etagOf(body: string): Promise<string> {
 	return `"${hash.slice(0, 32)}"`
 }
 
-function notModified(etag: string, headers: Record<string, string>): Response {
+/**
+ * @description A 304. `store`: the ETag matched a live store entry and the query did not run;
+ * `revalidated`: the query ran and its body hashed to the caller's ETag.
+ */
+function notModified(
+	etag: string,
+	headers: Record<string, string>,
+	how: 'revalidated' | 'store',
+): Response {
 	return new Response(null, {
-		headers: { ...headers, ETag: etag, [PUBLIC_API_CACHE_HEADER]: 'not-modified' },
+		headers: { ...headers, ETag: etag, [PUBLIC_API_CACHE_HEADER]: `not-modified; ${how}` },
 		status: 304,
 	})
 }
@@ -86,7 +94,7 @@ export async function fromStore(
 		return undefined
 	}
 	return isEntry(entry) && etagMatches(ifNoneMatch, entry.etag)
-		? notModified(entry.etag, entry.headers)
+		? notModified(entry.etag, entry.headers, 'store')
 		: undefined
 }
 
@@ -131,7 +139,7 @@ export async function conditional({
 		}
 	}
 	if (etagMatches(ifNoneMatch, etag)) {
-		return notModified(etag, repeated)
+		return notModified(etag, repeated, 'revalidated')
 	}
 	return new Response(body, { headers, status: response.status, statusText: response.statusText })
 }

@@ -170,6 +170,12 @@ Inline members are awaited in order. After-commit members (webhook, Vercel) run 
 after the transaction commits. The combined result fails if any inline member fails, which triggers
 the fallback with the whole batch. Invalidation is idempotent, so repeating it is harmless.
 
+`nextTransport()` fails outside a request (seed scripts, migrations, tests), so every such write
+logs the fallback's warning even when the other member succeeded. If the app has cached Next.js
+pages, that warning is right: configure a `fallback`. If it has none (a CMS that only serves the
+API routes), use `vercelRuntimeCacheTransport()` alone, or `nextTransport({ outsideRequest:
+'ignore' })`.
+
 ## Writing a transport
 
 ```ts

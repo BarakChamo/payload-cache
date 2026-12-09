@@ -18,6 +18,8 @@ import type { SanitizedConfig } from 'payload'
 import { readSharedOptions } from '../core/options.js'
 import { runHttpScope } from '../plugin/http-scope.js'
 import { conditional, fromStore, requestKey, validatorOf } from './public-api-conditional.js'
+import type { PublicApiRouteOptions } from './public-api-options.js'
+import { applyLifetime, PUBLIC_API_PARAMS, shortest, uncacheableFor } from './public-api-options.js'
 import {
 	anonymousRequest,
 	callerRequest,
@@ -36,74 +38,11 @@ import {
 	refuse,
 	sharedFrom,
 } from './public-api-response.js'
-import type { CacheStore } from './reader-types.js'
 import { usableStore } from './store-check.js'
 
+export { PUBLIC_API_PARAMS } from './public-api-options.js'
+export type { ApiRouteOptions, PublicApiRouteOptions } from './public-api-options.js'
 export { CACHE_TAGS_HEADER, PUBLIC_API_CACHE_HEADER } from './public-api-response.js'
-
-/**
- * @description Query parameters the API routes accept by default: Payload's REST read
- * parameters.
- */
-export const PUBLIC_API_PARAMS = [
-	'depth',
-	'fallback-locale',
-	'joins',
-	'limit',
-	'locale',
-	'page',
-	'pagination',
-	'populate',
-	'select',
-	'sort',
-	'where',
-] as const
-
-export interface PublicApiRouteOptions {
-	/** @description Your Payload config (the `@payload-config` import). */
-	config: Promise<SanitizedConfig> | SanitizedConfig
-	/**
-	 * @description The `key` you pass to `getPayload`, if you use one. @default Payload's default
-	 * instance.
-	 */
-	payloadInstanceCacheKey?: string
-	/**
-	 * @description The deepest `depth` a request may ask for; deeper requests answer 400. Each depth level adds
-	 * documents (and tags) to a response. Requests without `depth` use your config's `defaultDepth`.
-	 *
-	 * @default 2
-	 */
-	maxDepth?: number
-	/**
-	 * @description The largest page size (`limit`) a request may ask for; larger ones, `limit=0` and
-	 * `pagination=false` (every document) answer 400. @default 100.
-	 */
-	maxLimit?: number
-	/**
-	 * @description The query parameters a request may use. Anything else answers 400, so made-up parameters
-	 * (`?nocache=123`) can't create new CDN entries and reach your database.
-	 *
-	 * @default PUBLIC_API_PARAMS: depth, fallback-locale, joins, limit, locale, page, pagination,
-	 * populate, select, sort, where
-	 */
-	params?: readonly string[]
-	/**
-	 * @description Serve GraphQL queries over GET at `<route>/graphql?query=…&variables=…`: pass Payload's
-	 * GraphQL handler, `GRAPHQL_POST` from `@payloadcms/next/routes`. Mutations are refused. A
-	 * response is cached only when every collection and global it read may be cached.
-	 */
-	graphql?: (config: SanitizedConfig) => (request: Request) => Promise<Response>
-	/**
-	 * @description Where to remember each response's ETag, tagged with its cache tags, so a request whose
-	 * `If-None-Match` still matches answers 304 without running the query. Writes must expire the
-	 * store's tags: for `vercelRuntimeStore()`, add `vercelRuntimeCacheTransport()` to the plugin's
-	 * transport. Without a store, a matching request runs and still answers 304 (no body sent).
-	 */
-	store?: CacheStore
-}
-
-/** @description Options of `createApiRoute`: the same as `createPublicApiRoute`'s. */
-export type ApiRouteOptions = PublicApiRouteOptions
 
 interface RouteContext {
 	params: Promise<{ slug?: string[] }> | { slug?: string[] }
@@ -220,6 +159,7 @@ function createRoute(options: PublicApiRouteOptions, perCaller: boolean): Route 
 			perCaller ? { allowUsers: true, ...(caller.user ? { caller: caller.id } : {}) } : {},
 		)
 		const body = await response.text()
+		const limit = applyLifetime(options, scope, { body, request, response })
 		if (caller.user && shared.runtime) {
 			// Access rules may read the caller's own document: changing it must expire the entry.
 			scope.tags.add(shared.runtime().tagger.doc(caller.user.collection, caller.user.id))
@@ -233,8 +173,7 @@ function createRoute(options: PublicApiRouteOptions, perCaller: boolean): Route 
 			response,
 			scope,
 			shared,
-			// GraphQL reports errors with status 200: never cache those.
-			...(planned.graphql ? { uncacheable: graphqlErrors(body) } : {}),
+			...uncacheableFor(planned.graphql ? graphqlErrors(body) : undefined, limit),
 		})
 		if (finished.headers.get(PUBLIC_API_CACHE_HEADER)?.startsWith('cacheable') !== true) {
 			return finished
@@ -246,7 +185,8 @@ function createRoute(options: PublicApiRouteOptions, perCaller: boolean): Route 
 			body,
 			ifNoneMatch,
 			key,
-			maxAge,
+			// A 304 from the store must not outlive what the CDN was told.
+			maxAge: shortest(maxAge, scope.http?.maxAge, limit),
 			response: finished,
 			store: usable,
 			tags,
@@ -294,6 +234,6 @@ export function createPublicApiRoute(options: PublicApiRouteOptions): Route {
  * for `read.users` ones; every cacheable answer is private (`Cache-Control: private, no-cache`)
  * with an ETag, and `X-Payload-Cache-Tags` lists its tags for consumers (`payload-cache/remote`).
  */
-export function createApiRoute(options: ApiRouteOptions): Route {
+export function createApiRoute(options: PublicApiRouteOptions): Route {
 	return createRoute(options, true)
 }
