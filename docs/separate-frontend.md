@@ -83,6 +83,44 @@ payloadCache({
 })
 ```
 
+### Many reads in one cache scope
+
+A cache scope holds 128 tags in all, and on Vercel a `"use cache: remote"` entry with more is not
+stored. Every `cms.get` adds its answer's tags to the scope, and Next.js gives the client no way
+to count what is already there, so a page that makes several reads has to share the room out:
+
+```ts
+async function getHome() {
+	'use cache: remote'
+	const page = await cms.get('/pages?where[slug][equals]=home', { maxTags: 60 })
+	// Lists change with any write to their collections anyway: tag them per collection.
+	const latest = await cms.get('/posts?limit=10&sort=-publishedAt', { tags: 'coarse' })
+	const genres = await cms.get('/genres?limit=50', { tags: 'coarse' })
+	return { genres, latest, page }
+}
+```
+
+- `tags: 'coarse'` uses one pair of tags per collection, however many documents the answer has.
+  Any write to one of those collections then refreshes the entry.
+- `maxTags` keeps a read exact while it fits and falls back to coarse tags when it doesn't. A read
+  above the limit is never cut off.
+- Both can be set for the whole client: `createRemoteClient({ url, tags: 'coarse' })`.
+
+### GraphQL
+
+With the route's `graphql` option on the CMS, `cms.graphql(query, variables)` sends the query over
+GET, so it is cached and tagged like `get`:
+
+```ts
+const data = await cms.graphql<{ Posts: { docs: Post[] } }>(
+	`query ($slug: String) { Posts(where: { slug: { equals: $slug } }) { docs { title } } }`,
+	{ slug },
+)
+```
+
+It returns `data` and throws when the answer has `errors`. Comments and extra whitespace are
+removed from the query to keep the URL short.
+
 ## Signed-in visitors
 
 Pass the visitor's Payload token, and the CMS answers with that visitor's access:
@@ -135,9 +173,10 @@ request. What that means for how long a session's data stays cached:
 ## Troubleshooting
 
 Each answer from `createApiRoute` says in `X-Payload-Cache` whether it may be cached and, if not,
-why: `cacheable; per caller`, `not-modified` (a 304), or `skipped; <reason>`. A route whose store
-no transport expires adds `; store unused: no transport expires it`. Check it with
-`curl -i <url>` (add `-H 'Authorization: JWT <token>'` for a signed-in answer).
+why: `cacheable; per caller`, `not-modified; store` or `not-modified; revalidated` (a 304, without
+or after running the query), or `skipped; <reason>`. A route whose store no transport expires adds
+`; store unused: no transport expires it`. Check it with `curl -i <url>` (add
+`-H 'Authorization: JWT <token>'` for a signed-in answer).
 
 The client warns once per path and reason (through `onWarn`, `console.warn` by default):
 
@@ -146,8 +185,8 @@ The client warns once per path and reason (through `onWarn`, `console.warn` by d
   `cacheLife`, not by pushes from the CMS. The usual reason is a signed-in read of a collection
   without `read.users`. `X-Payload-Cache: missing` means the url doesn't point at
   `createApiRoute`.
-- **`the CMS sent N cache tags; Next.js keeps 128`**: writes to the documents behind the
-  dropped tags won't expire the entry. Lower `depth` or `limit`.
+- **`the answer has N cache tags even per collection`**: one request read more than 64
+  collections. Read fewer in one request.
 
 ## What's not supported
 

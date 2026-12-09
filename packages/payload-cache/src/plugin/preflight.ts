@@ -27,6 +27,39 @@ function reportTransportProblems(log: Pick<Logger, 'error'>, options: PayloadCac
 	}
 }
 
+/** @description The config fields the hook check reads. */
+interface Hooked {
+	slug: string
+	hooks?: { afterChange?: unknown[] }
+}
+
+/**
+ * @description A collection or global added to the config after the plugin ran (by a plugin that runs later)
+ * is read and tagged like any other, but has none of the plugin's write hooks: its writes
+ * expire nothing. Say so at startup.
+ */
+function warnMissingHooks(
+	payload: Payload,
+	runtime: CacheRuntime,
+	log: Pick<Logger, 'warn'>,
+	tracked: string[],
+): void {
+	const collections: Hooked[] = payload.config.collections.filter((c) => tracked.includes(c.slug))
+	const globals: Hooked[] = payload.config.globals.filter((g) => runtime.globalOptions(g.slug))
+	const missing = [
+		...collections.filter(
+			(c) => c.hooks?.afterChange?.includes(runtime.collectionAfterChange) !== true,
+		),
+		...globals.filter((g) => g.hooks?.afterChange?.includes(runtime.globalAfterChange) !== true),
+	].map((e) => e.slug)
+	if (missing.length > 0) {
+		log.warn(
+			`${missing.join(', ')} ${missing.length === 1 ? 'was' : 'were'} added to the config after payloadCache() ran, so writes there expire nothing. ` +
+				`Put the plugin that adds ${missing.length === 1 ? 'it' : 'them'} before payloadCache(), or stop tracking with \`collections: { '${missing[0]}': false }\`.`,
+		)
+	}
+}
+
 export function preflight(payload: Payload, runtime: CacheRuntime, options: PayloadCacheOptions) {
 	const log = runtime.log(payload)
 	try {
@@ -48,6 +81,7 @@ export function preflight(payload: Payload, runtime: CacheRuntime, options: Payl
 				log.warn(`option globals.${slug} does not match any global`)
 			}
 		}
+		warnMissingHooks(payload, runtime, log, tracked)
 		const budget = options.read?.tagBudget
 		if (budget !== undefined && budget > MAX_TAG_BUDGET) {
 			log.warn(

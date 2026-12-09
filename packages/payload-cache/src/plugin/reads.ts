@@ -165,17 +165,24 @@ export class ReadCaching {
 		return result
 	}
 
-	public globalBeforeOperation = <A extends OperationArgs>({
+	/**
+	 * @description Remembers a draft read, and tags the global before it is read: Payload returns an
+	 * empty global without running `afterRead` when access is a query no row matches (a global
+	 * never published), and that cached answer must expire on the first publish.
+	 */
+	public globalBeforeOperation = async <A extends OperationArgs>({
 		args,
 		global,
 		operation,
+		overrideAccess,
 		req,
 	}: {
 		args?: A
 		global: EntityRef
 		operation: string
+		overrideAccess?: boolean
 		req?: PayloadRequest
-	}): A | undefined => {
+	}): Promise<A | undefined> => {
 		if (operation !== 'read' || !req) {
 			return args
 		}
@@ -188,6 +195,17 @@ export class ReadCaching {
 			drafts.add(global.slug)
 		} else {
 			drafts.delete(global.slug)
+		}
+		if (!isOwnRead(req)) {
+			await this.tagging.onRead({
+				draft: args?.draft === true,
+				kind: 'global',
+				op: { kind: 'findGlobal', slug: global.slug },
+				overrideAccess: overrideAccess ?? args?.overrideAccess,
+				req,
+				result: null,
+				slug: global.slug,
+			})
 		}
 		return args
 	}

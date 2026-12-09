@@ -9,6 +9,7 @@ import { getSchemaIndex } from '../core/schema.js'
 import type { Tagger } from '../core/tags.js'
 import type { Logger } from '../core/types.js'
 import { capScopeLifetime } from '../plugin/next-env.js'
+import { trackedContext } from '../plugin/read-support.js'
 import type { ScopeState } from './reader-support.js'
 import {
 	describe,
@@ -108,6 +109,7 @@ function openSession(
 			localeTags: shared.localeTags,
 			tagBudget: options.tagBudget ?? shared.tagBudget,
 			tagger: input.tagger,
+			...trackedContext(config),
 		},
 		enabled: shared.enabled,
 		finalTags: (tags) =>

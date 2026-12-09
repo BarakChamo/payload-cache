@@ -187,6 +187,30 @@ Every collection an up-front read covers gets an existence tag, so permanently d
 
 Relationships (populated or not), dates and primitives normalize to one string, so a value tag from a query matches the one from a write.
 
+### Collapsing keeps every collection a tag depends on
+
+[[packages/payload-cache/src/core/coarse-tags.ts#coarseTags]] reads the collection out of every tag, so empty joins, paths across relationships and bare references survive a collapse, with an existence tag where one was held; global, custom and foreign tags are kept as they are.
+
+### An over-cap read keeps its empty joins
+
+A read above the tag cap still carries the collection tags of a join that returned no rows and of its bare references, so the first joined document expires it.
+
+### Every dependent collection carries its scope tag
+
+Joined, referenced and traversed collections get their scope tag, which manual purges and writes with an unreadable snapshot send.
+
+### Many joins fall back to membership and field tags
+
+When per-owner join tags would push a read over its cap, the largest joins carry the joined collection's membership and `on` field tags instead, and the documents keep their exact tags.
+
+### Untracked collections get no tags
+
+Documents, references and joins of a collection the plugin does not track are not tagged, because no write would send those tags; tracked documents nested inside them still are.
+
+### A collection tag replaces the finer tags of its collection
+
+Next to a collection tag, [[packages/payload-cache/src/core/coarse-tags.ts#dedupeTags]] drops the document, value, field and membership tags of that collection and keeps its scope and existence tags.
+
 ### Signed-in reads carry the signed-in tag of every touched collection
 
 A signed-in read gets the signed-in tag of its collection, of every populated collection, and of the global it read, so a write to any of them expires it.
@@ -296,6 +320,18 @@ With `enabled: false` no hooks or endpoints are added, but shared options remain
 ### Collection and global options resolve
 
 Per-collection and per-global options resolve to settings or `null` (untracked); Payload internal collections are untracked by default.
+
+### trackByDefault false tracks only what is listed
+
+With `trackByDefault: false` only the collections and globals listed in the options are tracked.
+
+### Collections added after the plugin are reported at startup
+
+[[packages/payload-cache/src/plugin/preflight.ts#preflight]] warns about a tracked collection or global that lacks the plugin's write hooks, and stays quiet for untracked ones.
+
+### The panel calls endpoints under the Next.js basePath
+
+The admin panel's status and purge URLs get `NEXT_BASE_PATH` in front of the API route when it is set, and are unchanged when it is not.
 
 ### Shared options have defaults without the plugin
 
@@ -610,6 +646,10 @@ Inline members all receive the batch; the combined result is the first failure, 
 
 After-commit members run after the inline ones, in the background.
 
+### Outside a request can be ignored
+
+With `outsideRequest: 'ignore'`, [[packages/payload-cache/src/transports/next.ts#nextTransport]] reports success when Next.js has no request scope, and still fails on other errors.
+
 ### Combining needs at least one transport
 
 Calling `combineTransports()` with nothing throws.
@@ -820,6 +860,14 @@ A GraphQL query of opted-in collections sent over GET is cacheable, and editing 
 
 GraphQL queries run as an anonymous visitor, so drafts stay hidden.
 
+### A global never published is tagged before its first publish
+
+Payload answers an empty global without running `afterRead` when access is a query no row matches; the answer still carries the global tag, and the first publish sends it.
+
+### A lifetime limits the CDN and the store entry
+
+The route's `lifetime` lowers the CDN `max-age` and the ETag entry's lifetime and turns `stale-while-revalidate` off; without one the entry lives as long as the collection's `http.maxAge`; `0` is not cached.
+
 ### Opted-in globals are cacheable over GraphQL
 
 A global queried over GraphQL is cacheable with its global tag.
@@ -898,10 +946,17 @@ error message.
 A 200 without cache tags (here `skipped; collection authors has no read.users`) warns once per path
 and reason through `onWarn`, quoting the CMS's `X-Payload-Cache` value.
 
-### Tags beyond the cacheTag limit warn
+### Too many tags become collection tags
 
-When the CMS sends more tags than one `cacheTag` call keeps, the client warns instead of silently
-dropping the rest.
+A read with more tags than its limit (`maxTags`, at most what one scope holds) tags the scope per collection instead of cutting tags off; `tags: 'coarse'` does so for every read of a client or for one call.
+
+### GraphQL queries go over GET and errors throw
+
+`graphql()` sends the query with comments and extra whitespace removed (strings untouched) and its variables over GET, returns `data`, throws on `errors` and warns about a very long URL.
+
+### 304s say whether the query ran
+
+A 304 from the store carries `X-Payload-Cache: not-modified; store`; a 304 after running the query carries `not-modified; revalidated`.
 
 ### Expired tokens throw and kept bodies end with the token
 

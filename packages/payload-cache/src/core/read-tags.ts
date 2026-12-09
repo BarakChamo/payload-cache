@@ -1,3 +1,4 @@
+import { coarseTags, collectionSegment, dedupeTags } from './coarse-tags.js'
 import { docsOf } from './guards.js'
 import type { ReadOperation, ReadTagContext } from './query-tags.js'
 import { queryTags, scopedLocale } from './query-tags.js'
@@ -5,6 +6,7 @@ import { ResultWalker } from './result-walker.js'
 import type { Tagger } from './tags.js'
 import { MAX_TAGS_PER_ENTRY, MAX_TAGS_PER_READ } from './tags.js'
 
+export { coarseTags } from './coarse-tags.js'
 export type { ReadOperation, ReadTagContext } from './query-tags.js'
 export { queryTags } from './query-tags.js'
 export { preReadTags } from './pre-read-tags.js'
@@ -20,11 +22,6 @@ export interface ReadTagResult {
 	collapsed: string[]
 	/** @description Things the walker could not resolve exactly (surfaced in debug mode). */
 	notes: string[]
-}
-
-/** @description The collection an operation reads, if any. */
-function ownCollections(op: ReadOperation): string[] {
-	return op.kind === 'findGlobal' ? [] : [op.collection]
 }
 
 /** @description The tags of the operation itself, and every document of the result. */
@@ -122,6 +119,35 @@ function addReferenceTags(
 }
 
 /**
+ * @description Per-owner join value tags, while they fit: above the cap the largest joins fall
+ * back to the joined collection's membership and `on` field tags (what a join without a known
+ * owner carries), so a page of documents with a join does not push the whole read to collection
+ * tags.
+ */
+function addJoinTags(
+	ctx: ReadTagContext,
+	walker: ResultWalker,
+	tags: Set<string>,
+	maxTags: number,
+): void {
+	const groups = [...walker.joins.values()].toSorted((a, b) => b.values.size - a.values.size)
+	let count = groups.reduce((n, g) => n + g.values.size, 0)
+	// Each joined collection also brings its scope tag.
+	const room = maxTags - tags.size - groups.length
+	for (const group of groups) {
+		if (count > room && group.values.size > 2) {
+			tags.add(ctx.tagger.membership(group.jc))
+			tags.add(ctx.tagger.field(group.jc, group.on))
+			count -= group.values.size
+		} else {
+			for (const t of group.values) {
+				tags.add(t)
+			}
+		}
+	}
+}
+
+/**
  * @description Compute the tags a cached read must carry so that every write able to change its result
  * invalidates it, and (as far as possible) no other write does.
  */
@@ -143,59 +169,30 @@ export function computeReadTags(
 	for (const t of walker.extraTags) {
 		tags.add(t)
 	}
-	const touched = new Set([...walker.documents.keys(), ...ownCollections(op)])
-	for (const c of touched) {
-		tags.add(tagger.scope(c))
+	if (op.kind !== 'findGlobal') {
+		tags.add(tagger.scope(op.collection))
+	}
+	addJoinTags(ctx, walker, tags, maxTags)
+	// Every collection a tag depends on carries its scope tag: manual purges and writes whose
+	// snapshot could not be read send only that.
+	for (const t of tags) {
+		const collection = collectionSegment(tagger.base, t)
+		if (collection !== undefined) {
+			tags.add(`${tagger.base}:p:${collection}`)
+		}
 	}
 
-	let list = [...tags]
+	let list = dedupeTags(tags)
 	if (list.length > maxTags) {
 		// Still too many (huge where clauses / joins): keep the coarse tags that guarantee correctness.
-		const coarse = new Set<string>([tagger.all()])
-		for (const c of touched) {
-			coarse.add(tagger.collection(c))
-			coarse.add(tagger.scope(c))
-		}
-		if (op.kind === 'findGlobal') {
-			coarse.add(tagger.global(op.slug))
-		}
+		const coarse = coarseTags(list)
 		walker.notes.push(
-			`read produced ${list.length} tags; collapsed to ${coarse.size} collection tags`,
+			`read produced ${list.length} tags; collapsed to ${coarse.length} collection tags`,
 		)
-		list = [...coarse]
+		list = coarse
 	}
 
 	return { collapsed, documents: walker.documents, notes: walker.notes, tags: list }
-}
-
-/**
- * @description Reduce a response's tags to the coarse set that still guarantees correctness, as
- * reads do above their tag cap: `all`, the collection and scope tags of every collection the tags
- * reference, and global, signed-in and custom tags. Any write to one of those collections then
- * purges the response, instead of only writes to the documents it showed.
- */
-export function coarseTags(
-	tagger: Tagger,
-	collections: Iterable<string>,
-	tags: ReadonlySet<string>,
-): string[] {
-	const out = new Set<string>([tagger.all()])
-	for (const c of collections) {
-		if (tags.has(tagger.scope(c)) || tags.has(tagger.collection(c))) {
-			out.add(tagger.collection(c))
-			out.add(tagger.scope(c))
-		}
-	}
-	for (const t of tags) {
-		if (
-			t.startsWith(`${tagger.base}:g:`) ||
-			t.startsWith(`${tagger.base}:x:`) ||
-			t.startsWith(`${tagger.base}:a:`)
-		) {
-			out.add(t)
-		}
-	}
-	return [...out]
 }
 
 /**

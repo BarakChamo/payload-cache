@@ -337,6 +337,39 @@ describe('read.http: createPublicApiRoute', () => {
 		expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
 	})
 
+	// @lat: [[tests#Read caching scenarios#A lifetime limits the CDN and the store entry]]
+	it('Given a lifetime, when the route answers, then the CDN max-age and the store entry end with it, and 0 is not cached', async () => {
+		const ttls: (number | undefined)[] = []
+		const store = {
+			get: async () => null,
+			name: 'test',
+			set: async (_key: string, _value: unknown, { ttl }: { ttl?: number }) => {
+				ttls.push(ttl)
+			},
+		}
+		const route = async (lifetime: { lifetime?: () => number } = {}) =>
+			createPublicApiRoute({
+				config: t.payload.config,
+				payloadInstanceCacheKey: t.key,
+				store,
+				...lifetime,
+			})(new Request('http://localhost/public-api/posts?depth=0'), {
+				params: { slug: ['posts'] },
+			})
+		// Without one the entry lives as long as the collection's `http.maxAge`, not `read.maxAge`.
+		const plain = await route()
+		expect(plain.headers.get('CDN-Cache-Control')).toBe('max-age=60, stale-while-revalidate=120')
+		const soon = await route({ lifetime: () => 5.9 })
+		expect(soon.headers.get('CDN-Cache-Control')).toBe('max-age=5, stale-while-revalidate=0')
+		const later = await route({ lifetime: () => 3600 })
+		expect(later.headers.get('CDN-Cache-Control')).toBe('max-age=60, stale-while-revalidate=0')
+		expect(ttls).toStrictEqual([60, 5, 60])
+		const over = await route({ lifetime: () => 0 })
+		expect(over.headers.get('X-Payload-Cache')).toBe('skipped; lifetime is over')
+		expect(over.headers.get('Cache-Control')).toBe('private, no-store')
+		expect(ttls).toHaveLength(3)
+	})
+
 	// @lat: [[tests#Read caching scenarios#The public route ignores credentials and hides drafts]]
 	it('Given credentials on the request, when the route answers, then they are ignored and drafts stay hidden', async () => {
 		const res = await call('posts?depth=0', {
@@ -619,6 +652,54 @@ describe('read.http: GraphQL over GET', () => {
 			{ params: { slug: ['graphql'] } },
 		)
 		expect(res.status).toBe(404)
+	})
+})
+
+/**
+ * @description Read access of a drafts-enabled global: signed-in users all of it, others once
+ * published.
+ */
+const publishedOnly = ({ req }: { req: { user?: unknown } }) =>
+	Boolean(req.user) || { _status: { equals: 'published' } }
+
+describe('read.http: a global nobody may read yet', () => {
+	// @lat: [[tests#Read caching scenarios#A global never published is tagged before its first publish]]
+	it('Given a drafts-enabled global that was never published, when it is read anonymously, then the empty answer carries its global tag and the first publish sends it', async () => {
+		fakeNext()
+		const t = await startPayload('reads_http_unpublished', {
+			extra: {
+				globals: [
+					{
+						access: { read: publishedOnly },
+						fields: [{ name: 'note', type: 'text' }],
+						slug: 'footer',
+						versions: { drafts: true },
+					},
+				],
+			},
+			read: { http: true },
+		})
+		try {
+			const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+			const res = await GET(new Request('http://localhost/public-api/globals/footer'), {
+				params: { slug: ['globals', 'footer'] },
+			})
+			expect(res.status).toBe(200)
+			expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
+			const tags = tagsOf(res)
+			expect(tags).toContain(tg.global('footer'))
+			t.transport.clear()
+			await t.payload.updateGlobal({
+				data: { _status: 'published', note: 'hello' },
+				overrideAccess: true,
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the global exists only in this test's config
+				slug: 'footer' as 'settings',
+			})
+			await waitForInvalidations()
+			expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
+		} finally {
+			await t.destroy()
+		}
 	})
 })
 

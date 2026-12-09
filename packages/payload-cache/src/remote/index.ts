@@ -8,20 +8,23 @@
  * It does not depend on Payload: the app that uses it needs only Next.js.
  */
 import type { CacheStore } from '../next/reader-types.js'
+import type { RemoteTagOptions } from './support.js'
+import { compactQuery, errorOf, graphqlError, memoryStore, sha256, tagScope } from './support.js'
 import { tokenSecondsLeft } from './token.js'
 
+export { coarseTags } from '../core/coarse-tags.js'
 export type { CacheStore } from '../next/reader-types.js'
+export { compactQuery } from './support.js'
+export type { RemoteTagOptions } from './support.js'
 
 /** @description Response header listing the response's cache tags (`createApiRoute`). */
 const TAGS_HEADER = 'x-payload-cache-tags'
 /** @description Response header saying whether, and why not, the CMS's answer may be cached. */
 const STATE_HEADER = 'x-payload-cache'
-/** @description Next.js keeps at most this many tags per `cacheTag()` call. */
-const MAX_TAGS = 128
-/** @description Bodies kept by the default in-memory store. */
-const MEMORY_ENTRIES = 500
+/** @description Above this length a GET URL may be refused by a proxy or a CDN. */
+const LONG_URL = 6000
 
-export interface RemoteClientOptions {
+export interface RemoteClientOptions extends RemoteTagOptions {
 	/** @description Where the CMS serves `createApiRoute`, e.g. `https://cms.example.com/cms-api`. */
 	url: string
 	/**
@@ -44,7 +47,7 @@ export interface RemoteClientOptions {
 	onWarn?: (message: string) => void
 }
 
-export interface RemoteReadOptions {
+export interface RemoteReadOptions extends RemoteTagOptions {
 	/**
 	 * @description The signed-in visitor's Payload token (the `payload-token` cookie), sent as
 	 * `Authorization: JWT <token>` so the CMS answers with that visitor's access. Inside a cache
@@ -60,6 +63,16 @@ export interface RemoteClient {
 	 * Throws on any status other than 200 or 304.
 	 */
 	get: <T = unknown>(path: string, options?: RemoteReadOptions) => Promise<T>
+	/**
+	 * @description A GraphQL query over GET (`createPublicApiRoute({ graphql })` or `createApiRoute`), cached
+	 * and tagged like `get`. Returns `data`; throws when the answer has `errors`. Whitespace
+	 * outside strings is collapsed to keep the URL short; pass values as `variables`.
+	 */
+	graphql: <T = unknown>(
+		query: string,
+		variables?: Record<string, unknown>,
+		options?: RemoteReadOptions,
+	) => Promise<T>
 }
 
 interface Kept {
@@ -78,89 +91,6 @@ function isKept(value: unknown): value is Kept {
 		Array.isArray(value.tags) &&
 		'body' in value
 	)
-}
-
-/** @description The default store: the most recent bodies, in this process only. */
-function memoryStore(): CacheStore {
-	const entries = new Map<string, { expires: number; value: unknown }>()
-	return {
-		async get(key) {
-			const e = entries.get(key)
-			if (!e || e.expires < Date.now()) {
-				entries.delete(key)
-				return null
-			}
-			return e.value
-		},
-		name: 'memory',
-		async set(key, value, { ttl }) {
-			entries.delete(key)
-			entries.set(key, { expires: Date.now() + (ttl ?? 86_400) * 1000, value })
-			// Shortcut: evicts the oldest written entry, not the least recently read; fine for a cache.
-			for (const oldest of entries.keys()) {
-				if (entries.size <= MEMORY_ENTRIES) {
-					break
-				}
-				entries.delete(oldest)
-			}
-		},
-	}
-}
-
-async function sha256(text: string): Promise<string> {
-	const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-/**
- * @description The CMS's error message, for the thrown error: Payload answers `{ errors: [{ message
- * }] }`.
- */
-async function errorOf(res: Response): Promise<string> {
-	const text = await res.text().catch(() => '')
-	try {
-		const json: unknown = JSON.parse(text)
-		const errors =
-			typeof json === 'object' && json !== null && 'errors' in json ? json.errors : undefined
-		const first: unknown = Array.isArray(errors) ? errors[0] : undefined
-		const message =
-			typeof first === 'object' && first !== null && 'message' in first ? first.message : undefined
-		return typeof message === 'string' ? `: ${message}` : ''
-	} catch {
-		return text === '' ? '' : `: ${text.slice(0, 200)}`
-	}
-}
-
-interface NextCache {
-	cacheTag?: (...tags: string[]) => void
-}
-
-let nextCache: Promise<NextCache | null> | undefined
-
-/**
- * @description Tag the surrounding `"use cache"` scope; outside one (or without Next.js) do
- * nothing.
- */
-async function tagScope(tags: string[], warn: (key: string, msg: string) => void): Promise<void> {
-	nextCache ??= import('next/cache.js').then(
-		(m): NextCache => m,
-		() => null,
-	)
-	const mod = await nextCache
-	if (tags.length === 0 || !mod?.cacheTag) {
-		return
-	}
-	if (tags.length > MAX_TAGS) {
-		warn(
-			`tags:${tags.length}`,
-			`the CMS sent ${tags.length} cache tags; Next.js keeps ${MAX_TAGS}, so writes to the documents behind the other ${tags.length - MAX_TAGS} will not expire this entry. Lower depth or limit.`,
-		)
-	}
-	try {
-		mod.cacheTag(...tags.slice(0, MAX_TAGS))
-	} catch {
-		// Outside a cache scope: nothing to tag.
-	}
 }
 
 /**
@@ -223,7 +153,7 @@ export function createRemoteClient(options: RemoteClientOptions): RemoteClient {
 			console.warn(message)
 		})
 
-	return {
+	const client: RemoteClient = {
 		async get<T>(path: string, read: RemoteReadOptions = {}): Promise<T> {
 			const href = `${base}${path.startsWith('/') ? path : `/${path}`}`
 			const pathname = new URL(href).pathname
@@ -268,9 +198,42 @@ export function createRemoteClient(options: RemoteClientOptions): RemoteClient {
 				throw new Error(`[payload-cache] GET ${href} answered ${res.status}${await errorOf(res)}`)
 			}
 			// The token, when there is one, is part of the scope's key: tagging is per session.
-			await tagScope(entry.tags, warn)
+			await tagScope(
+				entry.tags,
+				{
+					maxTags: read.maxTags ?? options.maxTags,
+					tags: read.tags ?? options.tags,
+				},
+				warn,
+			)
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON from the CMS, typed by the caller
 			return entry.body as T
 		},
+		async graphql<T>(
+			query: string,
+			variables?: Record<string, unknown>,
+			read: RemoteReadOptions = {},
+		): Promise<T> {
+			const params = new URLSearchParams({ query: compactQuery(query) })
+			if (variables !== undefined) {
+				params.set('variables', JSON.stringify(variables))
+			}
+			const path = `/graphql?${params.toString()}`
+			if (base.length + path.length > LONG_URL) {
+				const message = `[payload-cache] GET ${base}/graphql: the query makes a URL of ${base.length + path.length} characters; proxies and CDNs may refuse URLs this long. Shorten the query.`
+				if (!warned.has(message)) {
+					warned.add(message)
+					onWarn(message)
+				}
+			}
+			const body = await client.get<{ data?: T }>(path, read)
+			const error = graphqlError(body)
+			if (error !== undefined) {
+				throw new Error(`[payload-cache] GET ${base}/graphql answered with errors: ${error}`)
+			}
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an answer without errors has `data`, typed by the caller
+			return body.data as T
+		},
 	}
+	return client
 }

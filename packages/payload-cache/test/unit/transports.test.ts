@@ -227,6 +227,26 @@ describe('nextTransport', () => {
 		expect(isNoRequestScopeError(new Error('ECONNRESET'))).toBe(false)
 	})
 
+	// @lat: [[tests#Transports#Outside a request can be ignored]]
+	it('reports success outside a request when outsideRequest is ignore', async () => {
+		__setNextCacheModule({
+			revalidateTag: () => {
+				throw new Error('Invariant: static generation store missing in revalidateTag("a")')
+			},
+		})
+		await expect(
+			nextTransport({ outsideRequest: 'ignore' }).send(batch(), ctx),
+		).resolves.toStrictEqual({ ok: true })
+		__setNextCacheModule({
+			revalidateTag: () => {
+				throw new Error('ECONNRESET')
+			},
+		})
+		await expect(
+			nextTransport({ outsideRequest: 'ignore' }).send(batch(), ctx),
+		).resolves.toMatchObject({ ok: false, reason: 'error' })
+	})
+
 	// @lat: [[tests#Transports#Missing next/cache reports unavailable]]
 	it('reports unavailable when next/cache cannot load', async () => {
 		__setNextCacheModule(null)

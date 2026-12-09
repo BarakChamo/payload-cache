@@ -44,6 +44,11 @@ export interface ReadTagContext {
 	 * 64.
 	 */
 	maxTags?: number
+	/**
+	 * @description Whether the plugin tracks writes to a collection. Documents of untracked
+	 * collections get no tags: no write would ever send them. @default every collection.
+	 */
+	tracked?: (collection: string) => boolean
 }
 
 export function scopedLocale(

@@ -152,6 +152,14 @@ export interface PayloadCacheOptions {
 	/** @description Per-global settings, keyed by slug. Every global is tracked by default. */
 	globals?: Partial<Record<GlobalSlug, boolean | GlobalCacheOptions>>
 	/**
+	 * @description Whether collections and globals that are not listed in `collections` and `globals` are
+	 * tracked. With `false` only the listed ones are (`{ posts: true }`), so a collection another
+	 * plugin adds later is left alone until you list it.
+	 *
+	 * @default true
+	 */
+	trackByDefault?: boolean
+	/**
 	 * @description Scope document, field and value tags by locale, so editing the French version only
 	 * expires French (and fallback-dependent) readers. @default true when localization is configured.
 	 */
@@ -247,6 +255,17 @@ export function readSharedOptions(config: unknown): ResolvedSharedOptions {
 		signedInReads: shared?.signedInReads !== false,
 		tagBudget: typeof shared?.tagBudget === 'number' ? shared.tagBudget : 32,
 	}
+}
+
+/**
+ * @description The plugin's "does it track writes to this collection" lookup, or undefined when
+ * the plugin is not installed (every collection then counts).
+ */
+export function trackedLookup(config: unknown): ((collection: string) => boolean) | undefined {
+	const tracked = storedOptions(config)?.tracked
+	return typeof tracked === 'function'
+		? (collection) => Reflect.apply(tracked, undefined, [collection]) !== false
+		: undefined
 }
 
 export {

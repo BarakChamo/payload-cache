@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
-import type { CollectionConfig, Payload } from 'payload'
+import type { CollectionConfig, Config, Payload } from 'payload'
 import { getPayload } from 'payload'
 
 import type { PayloadCacheOptions } from '../../src/core/options.js'
@@ -95,6 +95,7 @@ const BASE = new Set(RESET_ORDER)
 export async function startPayload(
 	name: string,
 	options: PayloadCacheOptions & {
+		extra?: Partial<Config>
 		extraCollections?: CollectionConfig[]
 		localized?: boolean
 	} = {},

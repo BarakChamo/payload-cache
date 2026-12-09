@@ -34,8 +34,9 @@ Modes:
 ## Route headers and the status endpoint
 
 - Every answer of `createPublicApiRoute` and `createApiRoute` says in `X-Payload-Cache` whether it
-  may be cached: `cacheable`, `cacheable; per caller`, `not-modified`, or `skipped; <reason>`. See
-  [Why a response wasn't cached](without-the-reader.md#why-a-response-wasnt-cached).
+  may be cached: `cacheable`, `cacheable; per caller`, `not-modified; store` or
+  `not-modified; revalidated` (a 304, without or after running the query), or `skipped; <reason>`.
+  See [Why a response wasn't cached](without-the-reader.md#why-a-response-wasnt-cached).
 - `GET /api/payload-cache/status`, as an admin user, lists the tracked collections and globals, the
   transport and each one's read modes.
 
@@ -83,6 +84,9 @@ test('renaming an author refreshes their posts', async () => {
 	expect(transport.all.has(`pc:d:authors:${author.id}`)).toBe(true)
 })
 ```
+
+Use `memoryTransport()` in tests instead of mocking `next/cache`: `nextTransport()` imports
+`next/cache.js`, which `vi.mock('next/cache')` does not replace.
 
 `memoryTransport()` records `batches` and the `soft`, `hard` and `all` tag sets; `clear()` resets
 them. To check that a particular cached read would be refreshed, compute its tags with

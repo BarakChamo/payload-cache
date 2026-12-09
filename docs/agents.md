@@ -465,7 +465,8 @@ The action's response already shows the new value.
   reported once per route and collection.
 - **`X-Payload-Cache` header** on every answer of `createPublicApiRoute` and `createApiRoute`:
   `cacheable`, `cacheable; per caller` (signed-in), `cacheable; collapsed to collection tags`,
-  `not-modified` (a 304), or `skipped; <reason>`. `; store unused: no transport expires it` means
+  `not-modified; store` or `not-modified; revalidated` (a 304, without or after running the
+  query), or `skipped; <reason>`. `; store unused: no transport expires it` means
   the store's transport is missing. Check with `curl -i <url>`, adding
   `-H 'Authorization: JWT <token>'` for a signed-in answer.
 - **Status endpoint.** `GET /api/payload-cache/status`, as an admin user, lists the tracked

@@ -151,6 +151,8 @@ Vercel: a Firewall rate-limit rule on `/public-api`).
 Every response carries `X-Payload-Cache`:
 
 - `cacheable`: the CDN may cache it, tagged per document.
+- `not-modified; store` and `not-modified; revalidated`: a 304. The first came from the `store`
+  without running the query; the second ran the query and found the same body.
 - `cacheable; collapsed to collection tags`: the response read more than 128 tags' worth of
   documents, so it's tagged per collection instead. Any write to those collections purges it. Lower
   `depth` or `limit` for precise purges.
@@ -185,6 +187,30 @@ anonymous visitor, and is cached and purged like a REST read.
 - **Complexity** is Payload's to limit: set `graphQL.maxComplexity` in your Payload config.
 
 Your existing `/api/graphql` (POST) is unchanged and never cached.
+
+**Fewer tags with `select: true`.** Payload reads whole documents for a GraphQL query, joins
+included, unless the query passes `select: true` (`Posts(select: true) { docs { title } }`). The
+tags follow what Payload read, so without it an answer is also tagged for fields and joins the
+query never asked for.
+
+### Content that changes on a clock
+
+A release time or a promotion window changes what visitors see without any write, so nothing
+purges the old answer. Tell the route how long an answer is good for:
+
+```ts
+export const GET = createPublicApiRoute({
+	config,
+	graphql: GRAPHQL_POST,
+	// Seconds until the next release among the documents in this answer, or undefined.
+	lifetime: ({ body }) => secondsUntilNextRelease(JSON.parse(body)),
+})
+```
+
+The CDN `max-age` and the `store` entry then end at that moment, and `stale-while-revalidate` is
+off for that answer. A fixed limit needs no function: set `read: { http: { maxAge: 60 } }` on the
+collection. A frontend that caches the answer in its own `"use cache"` scope still has to give
+that scope a `cacheLife` no longer than this.
 
 ## Local API caching (experimental)
 

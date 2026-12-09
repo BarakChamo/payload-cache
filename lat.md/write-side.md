@@ -17,6 +17,11 @@ Per-collection options (`false`, `immediate`, `extraTags`) are resolved in
 plugin can be disabled with the `enabled` option or `PAYLOAD_CACHE_DISABLED`; it then still
 publishes its shared options so readers keep working, uncached.
 
+With `trackByDefault: false` only listed collections and globals are tracked. Hooks are added when
+the plugin runs, so a collection another plugin adds afterwards has none:
+[[packages/payload-cache/src/plugin/preflight.ts#preflight]] warns at startup when a tracked
+collection or global lacks them.
+
 ## Public snapshots
 
 Before and after each write the plugin reads the document as stored: depth 0, published version

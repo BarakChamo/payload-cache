@@ -1,5 +1,6 @@
 import type { SanitizedConfig } from 'payload'
 
+import { dedupeTags } from '../core/coarse-tags.js'
 import { isProduction } from '../core/env.js'
 import { infoOnce } from '../core/logger.js'
 import type { ResolvedReadOptions } from '../core/options.js'
@@ -138,7 +139,8 @@ export async function finish({
 	const out = new Headers(response.headers)
 	let reason = skipReason(response, scope, uncacheable, perCaller)
 
-	let tags = [...scope.tags]
+	// Several reads make one response: a collection tag from one covers finer tags from another.
+	let tags = dedupeTags(scope.tags)
 	let collapsed = false
 	if (!hasText(reason) && tags.length > MAX_RESPONSE_TAGS) {
 		// Too many tags for the CDN: fall back to collection tags, which every write purges.

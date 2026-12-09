@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 
+import { dedupeTags } from '../../src/core/coarse-tags.js'
 import type { ReadTagContext } from '../../src/core/read-tags.js'
 import {
 	coarseTags,
@@ -314,6 +315,144 @@ describe('computeReadTags', () => {
 	})
 })
 
+describe('collapsing and trimming', () => {
+	// @lat: [[tests#Read tags#Collapsing keeps every collection a tag depends on]]
+	it('keeps empty joins, traversed paths, bare references and foreign tags when collapsing', () => {
+		const collapsed = coarseTags([
+			t.all(),
+			t.doc('authors', 4),
+			// A join that returned no rows leaves only its value tag.
+			t.value('posts', 'author', '4'),
+			// A where clause across a relationship.
+			t.field('categories', 'title'),
+			t.existence('media', 7),
+			t.global('header', 'en'),
+			t.custom('navigation'),
+			'not-ours',
+		])
+		expect(collapsed.toSorted()).toStrictEqual(
+			[
+				t.all(),
+				t.collection('authors'),
+				t.scope('authors'),
+				t.collection('posts'),
+				t.scope('posts'),
+				t.collection('categories'),
+				t.scope('categories'),
+				t.collection('media'),
+				t.scope('media'),
+				// Deleting a document that was never public sends only existence tags.
+				t.existence('media'),
+				t.global('header', 'en'),
+				t.custom('navigation'),
+				'not-ours',
+			].toSorted(),
+		)
+		const namespaced = createTagger({ namespace: 'web' })
+		expect(coarseTags([namespaced.all(), namespaced.doc('posts', 1)])).toStrictEqual([
+			namespaced.all(),
+			namespaced.collection('posts'),
+			namespaced.scope('posts'),
+		])
+		// Without an `all` tag the base is unknown: nothing is guessed.
+		expect(coarseTags([t.doc('posts', 1)])).toStrictEqual([t.doc('posts', 1)])
+	})
+
+	// @lat: [[tests#Read tags#An over-cap read keeps its empty joins]]
+	it('an over-cap read still depends on a join that returned no rows', () => {
+		const docs = Array.from({ length: 80 }, (_, i) => ({
+			avatar: 3000 + i,
+			id: i + 1,
+			posts: { docs: [], hasNextPage: false },
+		}))
+		const { tags } = computeReadTags(
+			{ ...ctx, maxTags: 6 },
+			{ collection: 'authors', kind: 'find' },
+			{ docs },
+		)
+		expect(tags).toStrictEqual(
+			expect.arrayContaining([
+				t.collection('authors'),
+				t.collection('posts'),
+				t.scope('posts'),
+				t.collection('media'),
+				t.existence('media'),
+			]),
+		)
+	})
+
+	// @lat: [[tests#Read tags#Every dependent collection carries its scope tag]]
+	it('adds the scope tag of joined, referenced and traversed collections', () => {
+		const { tags } = computeReadTags(
+			ctx,
+			{ collection: 'authors', kind: 'find', where: { 'avatar.alt': { like: 'a' } } },
+			{ docs: [{ avatar: 7, id: 4, posts: { docs: [], hasNextPage: false } }] },
+		)
+		expect(tags).toStrictEqual(
+			expect.arrayContaining([t.scope('authors'), t.scope('posts'), t.scope('media')]),
+		)
+	})
+
+	// @lat: [[tests#Read tags#Many joins fall back to membership and field tags]]
+	it('collapses per-owner join tags before the whole read collapses', () => {
+		const docs = Array.from({ length: 30 }, (_, i) => ({
+			id: i + 1,
+			posts: { docs: [], hasNextPage: false },
+		}))
+		const { tags } = computeReadTags(
+			{ ...ctx, maxTags: 48 },
+			{ collection: 'authors', kind: 'find' },
+			{ docs },
+		)
+		expect(tags).toStrictEqual(
+			expect.arrayContaining([
+				t.membership('posts'),
+				t.field('posts', 'author'),
+				// The documents keep their exact tags.
+				t.doc('authors', 1),
+				t.doc('authors', 30),
+			]),
+		)
+		expect(tags).not.toContain(t.value('posts', 'author', '1'))
+		expect(tags).not.toContain(t.collection('authors'))
+	})
+
+	// @lat: [[tests#Read tags#Untracked collections get no tags]]
+	it('skips documents, references and joins of untracked collections, but walks into them', () => {
+		const untracked = { ...ctx, tracked: (c: string) => !['authors', 'media'].includes(c) }
+		const { tags } = computeReadTags(
+			untracked,
+			{ collection: 'posts', id: 1, kind: 'findByID' },
+			{ author: { avatar: 7, id: 2 }, id: 1, meta: { image: 14 } },
+		)
+		expect(tags.filter((tag) => /:(?:authors|media)/u.test(tag))).toStrictEqual([])
+		const nested = computeReadTags(
+			{ ...ctx, tracked: (c: string) => c !== 'posts' },
+			{ collection: 'authors', id: 4, kind: 'findByID' },
+			{ id: 4, posts: { docs: [{ author: { id: 9 }, id: 21 }], hasNextPage: false } },
+		)
+		expect(nested.tags).toContain(t.doc('authors', 9))
+		expect(nested.tags.filter((tag) => tag.includes(':posts'))).toStrictEqual([])
+	})
+
+	// @lat: [[tests#Read tags#A collection tag replaces the finer tags of its collection]]
+	it('drops tags a collection tag covers, keeping scope and existence tags', () => {
+		const docs = Array.from({ length: 30 }, (_, i) => ({ author: { id: 1000 + i }, id: i + 1 }))
+		const { collapsed, tags } = computeReadTags(
+			{ ...ctx, tagBudget: 40 },
+			{ collection: 'posts', kind: 'find', where: { title: { like: 'a' } } },
+			{ docs },
+		)
+		const whole = must(collapsed[0], 'a collapsed collection')
+		expect(tags).toContain(t.collection(whole))
+		expect(tags).toContain(t.scope(whole))
+		expect(tags.filter((tag) => tag.startsWith(`pc:d:${whole}:`))).toStrictEqual([])
+		expect(
+			dedupeTags([t.all(), t.collection('posts'), t.membership('posts'), t.existence('posts', 3)]),
+		).toStrictEqual([t.all(), t.collection('posts'), t.existence('posts', 3)])
+	})
+})
+
 describe('signedInTags (read.users)', () => {
 	// @lat: [[tests#Read tags#Signed-in reads carry the signed-in tag of every touched collection]]
 	it('adds the signed-in tag of the read collection, populated collections and read globals', () => {
@@ -331,11 +470,12 @@ describe('signedInTags (read.users)', () => {
 
 	// @lat: [[tests#Read tags#Collapsing keeps signed-in tags]]
 	it('keeps signed-in tags when a response collapses to collection tags', () => {
-		const collapsed = coarseTags(
-			t,
-			ctx.index.collections.keys(),
-			new Set([t.doc('posts', 1), t.scope('posts'), t.signedIn('collection', 'posts')]),
-		)
+		const collapsed = coarseTags([
+			t.all(),
+			t.doc('posts', 1),
+			t.scope('posts'),
+			t.signedIn('collection', 'posts'),
+		])
 		expect(collapsed).toContain(t.signedIn('collection', 'posts'))
 		expect(collapsed).toContain(t.collection('posts'))
 	})

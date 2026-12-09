@@ -3,6 +3,51 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
+## Unreleased
+
+### Fixed
+
+- **A global that nobody may read yet is tagged.** Payload answers an empty global without running
+  its read hooks when access is a query no row matches (a drafts-enabled global never published).
+  The answer had no tags, so the first publish did not expire it. Globals are now tagged before
+  the read.
+- **Collapsing to collection tags no longer loses dependencies.** A read or response above its
+  tag cap kept only the collections that had documents in the result. It now keeps every
+  collection its tags name: joins that returned no rows, bare references and `where` or `sort`
+  paths across relationships, plus global and custom tags.
+- Every collection a read depends on carries its scope tag, so a manual purge of a collection and
+  a write whose snapshot could not be read expire reads that hold it only through a join or a
+  reference.
+- The ETag `store` entry of `createPublicApiRoute` lives no longer than the answer's
+  `read.http.maxAge` (it used `read.maxAge`, a day, and kept answering 304).
+- The remote client no longer cuts tags off above 128: it tags per collection instead.
+- The admin panel calls its endpoints under the Next.js `basePath`.
+
+### Changed
+
+- A 304 says where it came from: `X-Payload-Cache` is `not-modified; store` (the query did not
+  run) or `not-modified; revalidated` (it ran and the body was the same) instead of
+  `not-modified`.
+- Reads carry fewer tags, with the same invalidation:
+  - documents, references and joins of untracked collections (`collections: { staff: false }`)
+    get none, since no write sends them;
+  - next to a collection tag, the finer tags of that collection are dropped;
+  - when per-owner join tags would push a read over its cap, the largest joins use the joined
+    collection's membership and field tags, and the documents keep their exact tags.
+- The plugin warns at startup when a tracked collection or global was added to the config after it
+  ran (by a plugin that runs later) and so has no write hooks.
+
+### Added
+
+- `trackByDefault: false`: track only the collections and globals listed in the options.
+- `lifetime` on `createPublicApiRoute` and `createApiRoute`: how long one answer may be kept, for
+  content that changes on a clock
+  ([docs](docs/without-the-reader.md#content-that-changes-on-a-clock)).
+- Remote client: `tags: 'coarse'` and `maxTags`, per client or per call, for several reads in one
+  cache scope ([docs](docs/separate-frontend.md#many-reads-in-one-cache-scope));
+  `cms.graphql(query, variables)`; and `coarseTags` as an export.
+- `nextTransport({ outsideRequest: 'ignore' })` for an app with no cached pages of its own.
+
 ## 0.4.0
 
 ### Changed
