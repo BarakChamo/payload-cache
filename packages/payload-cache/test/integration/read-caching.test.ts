@@ -7,18 +7,22 @@
  * - `read.localApi` (experimental): page-render reads go through `unstable_cache`; reads with `req`,
  *   in server actions or in the admin are never cached.
  */
-import type { Payload } from 'payload'
+import type { Config, Payload } from 'payload'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTagger } from '../../src/core/tags.js'
 import { createPublicApiRoute } from '../../src/next/public-api.js'
 import { waitForInvalidations } from '../../src/plugin/dispatcher.js'
+import { getRuntime, payloadCache } from '../../src/plugin/index.js'
 import type { WorkInfo } from '../../src/plugin/next-env.js'
 import { setNextEnvForTests } from '../../src/plugin/next-env.js'
+import { preflight } from '../../src/plugin/preflight.js'
+import { createRemoteClient } from '../../src/remote/index.js'
 import { dbKind } from '../fixtures/config.js'
 import { graphqlHandler } from '../fixtures/graphql.js'
 import type { TestPayload } from '../fixtures/payload.js'
 import { startPayload } from '../fixtures/payload.js'
+import { must } from '../unit/helpers.js'
 
 const tg = createTagger()
 
@@ -531,6 +535,117 @@ describe('read.http: responses with too many tags', () => {
 	})
 })
 
+/** @description A plugin that adds a collection; ordered after `payloadCache()` by the test. */
+const addLateCollection = (config: Config): Config => ({
+	...config,
+	collections: [
+		...(config.collections ?? []),
+		{ access: { read: () => true }, fields: [{ name: 'note', type: 'text' }], slug: 'late-notes' },
+	],
+})
+
+describe('read.http: joins, untracked collections and late collections', () => {
+	// @lat: [[tests#Read caching scenarios#A large list with empty joins is expired by the first joined document]]
+	it('Given a list of many authors without posts, when one gets its first post, then the write sends a tag of the cached list', async () => {
+		fakeNext()
+		const t = await startPayload('reads_http_joins', { read: { http: true } })
+		try {
+			await t.reset()
+			const authors = []
+			for (let i = 0; i < 80; i += 1) {
+				authors.push(
+					await t.payload.create({
+						collection: 'authors',
+						context: { payloadCache: false },
+						data: { name: `A ${i}`, slug: `a-${i}` },
+						overrideAccess: true,
+					}),
+				)
+			}
+			const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+			const res = await GET(new Request('http://localhost/public-api/authors?limit=80&depth=0'), {
+				params: { slug: ['authors'] },
+			})
+			expect(res.status).toBe(200)
+			expect(res.headers.get('X-Payload-Cache')).toMatch(/^cacheable/u)
+			const tags = tagsOf(res)
+			expect(tags.length).toBeLessThanOrEqual(128)
+			// The joined collection is still a dependency, without one tag per author.
+			expect(tags).toContain(tg.scope('posts'))
+			expect(tags.filter((x) => x.startsWith(`${tg.base}:v:posts:`))).toStrictEqual([])
+			t.transport.clear()
+			await t.payload.create({
+				collection: 'posts',
+				data: { _status: 'published', author: idOf(authors.at(40)), slug: 'first', title: 'First' },
+				locale: 'en',
+				overrideAccess: true,
+			})
+			await waitForInvalidations()
+			expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
+		} finally {
+			await t.destroy()
+		}
+	})
+
+	// @lat: [[tests#Read caching scenarios#Populated documents of untracked collections add no tags]]
+	it('Given an untracked collection, when a response populates its documents, then no tag names it and the response stays cacheable', async () => {
+		fakeNext()
+		const t = await startPayload('reads_http_untracked', {
+			collections: { authors: false, posts: { read: { http: true } } },
+		})
+		try {
+			await t.reset()
+			const author = await t.payload.create({
+				collection: 'authors',
+				data: { name: 'Ada', slug: 'ada' },
+				overrideAccess: true,
+			})
+			await t.payload.create({
+				collection: 'posts',
+				data: { _status: 'published', author: idOf(author), slug: 'hello', title: 'Hello' },
+				locale: 'en',
+				overrideAccess: true,
+			})
+			const GET = createPublicApiRoute({ config: t.payload.config, payloadInstanceCacheKey: t.key })
+			const tagsAt = async (depth: number) => {
+				const res = await GET(new Request(`http://localhost/public-api/posts?depth=${depth}`), {
+					params: { slug: ['posts'] },
+				})
+				expect(res.headers.get('X-Payload-Cache')).toBe('cacheable')
+				return tagsOf(res)
+			}
+			// Populated (depth 1) and as a bare id (depth 0).
+			const populated = await tagsAt(1)
+			const bare = await tagsAt(0)
+			expect(populated.filter((x) => x.includes(':authors'))).toStrictEqual([])
+			expect(bare.filter((x) => x.includes(':authors'))).toStrictEqual([])
+			expect(populated).toContain(tg.scope('posts'))
+		} finally {
+			await t.destroy()
+		}
+	})
+
+	// @lat: [[tests#Read caching scenarios#A collection another plugin adds later is reported]]
+	it('Given a plugin that adds a collection after payloadCache ran, when the app starts, then the start-up check names it', async () => {
+		fakeNext()
+		const options = {}
+		const t = await startPayload('reads_late_collection', {
+			extra: {
+				plugins: [payloadCache(options), Object.assign(addLateCollection, { order: 2000 })],
+			},
+		})
+		try {
+			const warn = vi.spyOn(t.payload.logger, 'warn')
+			preflight(t.payload, must(getRuntime(t.payload.config), 'the runtime'), options)
+			expect(loggedWith(warn, 'added to the config after payloadCache() ran')).toStrictEqual([
+				expect.stringContaining('late-notes was added'),
+			])
+		} finally {
+			await t.destroy()
+		}
+	})
+})
+
 describe('read.http: GraphQL over GET', () => {
 	let t: TestPayload
 	let GET: ReturnType<typeof createPublicApiRoute>
@@ -592,6 +707,31 @@ describe('read.http: GraphQL over GET', () => {
 		})
 		await waitForInvalidations()
 		expect([...t.transport.all].some((x) => tags.includes(x))).toBe(true)
+	})
+
+	// @lat: [[tests#Read caching scenarios#The remote client reads GraphQL through the route]]
+	it('Given the remote client pointed at the route, when it sends a query twice, then it gets data, tags its scope and reuses the body on a 304', async () => {
+		const answers: (null | string)[] = []
+		const client = createRemoteClient({
+			fetch: async (input, init) => {
+				const request = new Request(input, init)
+				const res = await GET(request, { params: { slug: ['graphql'] } })
+				answers.push(`${res.status} ${res.headers.get('X-Payload-Cache')}`)
+				return res
+			},
+			url: 'http://localhost/public-api',
+		})
+		const query = `query ($slug: String) {
+			# one post
+			Posts(where: { slug: { equals: $slug } }) { docs { title } }
+		}`
+		const first = await client.graphql(query, { slug: 'hello' })
+		expect(at(first, 'Posts', 'docs')).toStrictEqual([{ title: 'Hello' }])
+		await expect(client.graphql(query, { slug: 'hello' })).resolves.toStrictEqual(first)
+		expect(answers).toStrictEqual(['200 cacheable', '304 not-modified; revalidated'])
+		await expect(client.graphql('{ Nope { id } }')).rejects.toThrow(
+			'answered with errors: Cannot query field',
+		)
 	})
 
 	// @lat: [[tests#Read caching scenarios#GraphQL respects anonymous access]]

@@ -864,6 +864,22 @@ GraphQL queries run as an anonymous visitor, so drafts stay hidden.
 
 Payload answers an empty global without running `afterRead` when access is a query no row matches; the answer still carries the global tag, and the first publish sends it.
 
+### A large list with empty joins is expired by the first joined document
+
+A list of many documents whose join is empty stays within the tag limit without one join tag per document, and creating the first joined document sends one of its tags.
+
+### Populated documents of untracked collections add no tags
+
+A response that holds documents of an untracked collection, populated or as bare ids, carries no tag naming that collection and stays cacheable.
+
+### A collection another plugin adds later is reported
+
+With a real plugin ordered after `payloadCache()` that adds a collection, the start-up check names that collection.
+
+### The remote client reads GraphQL through the route
+
+`graphql()` against `createPublicApiRoute` returns the data, reuses its kept body on the route's 304 and throws with the message of a GraphQL error.
+
 ### A lifetime limits the CDN and the store entry
 
 The route's `lifetime` lowers the CDN `max-age` and the ETag entry's lifetime and turns `stale-while-revalidate` off; without one the entry lives as long as the collection's `http.maxAge`; `0` is not cached.
@@ -953,6 +969,10 @@ A read with more tags than its limit (`maxTags`, at most what one scope holds) t
 ### GraphQL queries go over GET and errors throw
 
 `graphql()` sends the query with comments and extra whitespace removed (strings untouched) and its variables over GET, returns `data`, throws on `errors` and warns about a very long URL.
+
+### A lifetime bounds per-caller answers too
+
+A route's `lifetime` applies to 200 answers only; without CDN options (`createApiRoute`) it bounds only the store entry, and a lifetime that is over or a GraphQL error makes the answer uncacheable.
 
 ### 304s say whether the query ran
 

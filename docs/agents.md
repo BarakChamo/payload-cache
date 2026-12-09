@@ -55,7 +55,7 @@ pages per user; payload-cache doesn't support them.
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | `payload-cache`                      | `payloadCache`, `purgeCache`, `getTags`, `nextTransport`, `webhookTransport`, `combineTransports`, `waitForInvalidations` | Yes                                  |
 | `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `nextTransport`                         | For `createCache` and the API routes |
-| `payload-cache/remote`               | `createRemoteClient`                                                                                                      | No                                   |
+| `payload-cache/remote`               | `createRemoteClient`, `coarseTags`                                                                                        | No                                   |
 | `payload-cache/vercel`               | `vercelTransport`                                                                                                         | No                                   |
 | `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport` (need `@vercel/functions`)                                            | No                                   |
 | `payload-cache/testing`              | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy`                                                              | With the plugin, in tests            |
@@ -81,7 +81,8 @@ export default buildConfig({
 
 Every collection and global is tracked without being listed. List one only to configure it or to
 stop tracking it (`false`). Defaults: in-process `nextTransport()`, fallback `'log'`, edits served
-stale-while-revalidate, takedowns expired at once.
+stale-while-revalidate, takedowns expired at once. `trackByDefault: false` reverses the first rule:
+only listed collections and globals are tracked (`collections: { posts: true }`).
 
 ### `cms` with Cache Components
 
@@ -201,6 +202,10 @@ export const GET = createPublicApiRoute({ config, graphql: GRAPHQL_POST })
   or `limit` above `maxLimit` (100) answers 400.
 - Headers: `Vercel-CDN-Cache-Control` and `Vercel-Cache-Tag` on Vercel, `CDN-Cache-Control` and
   `Cache-Tag` elsewhere; an `ETag`; `X-Payload-Cache-Tags`.
+- In GraphQL, pass `select: true` (`Posts(select: true) { docs { title } }`): without it Payload
+  reads whole documents, joins included, and the answer is tagged for all of it.
+- Content that changes on a clock without a write (a release time): give the route
+  `lifetime: ({ body }) => secondsUntilNextChange`, or set `read: { http: { maxAge } }`.
 
 ### Signed-in page, split
 
@@ -357,6 +362,11 @@ import { createRemoteClient } from 'payload-cache/remote'
 export const cms = createRemoteClient({ url: process.env.CMS_API_URL! }) // e.g. https://cms.example.com/cms-api
 ```
 
+`cms.get(path, options?)` reads REST; `cms.graphql(query, variables?, options?)` reads GraphQL
+over GET (the CMS route needs its `graphql` option) and throws on `errors`. A cache scope holds 128
+tags in all: with several reads in one scope, pass `{ tags: 'coarse' }` on lists (one pair of tags
+per collection) or `{ maxTags: n }` to give each read its share.
+
 ```ts
 // src/app/api/payload-cache/route.ts
 import { createRevalidateRoute } from 'payload-cache/next'
@@ -448,6 +458,13 @@ The action's response already shows the new value.
   `X-Payload-If-None-Match` (`payload-cache/remote` does).
 - **`vercelTransport()` as the main transport for editors.** The purge API allows about 5 calls per
   minute per endpoint. Keep `nextTransport()` (same app) or `webhookTransport()` (separate apps).
+- **Several `cms.get` calls in one `"use cache: remote"` scope with exact tags.** Their tags add up,
+  and above 128 Vercel does not store the entry. Use `tags: 'coarse'` or `maxTags` (see above).
+- **A plugin that adds collections after `payloadCache()` ran.** Those collections have no write
+  hooks; the plugin warns at startup. Run that plugin first, or untrack the collection.
+- **`combineTransports(nextTransport(), …)` in a CMS with no cached pages.** Every write outside a
+  request logs a fallback warning. Use the other transport alone, or
+  `nextTransport({ outsideRequest: 'ignore' })`.
 - **Adding `payload-cache` to `serverExternalPackages`.** Tags are then never attached.
 - **Pointing clients at Payload's `/api` and expecting caching.** Only the routes you mount cache.
 - **`"use cache: private"` for per-user server caching.** It caches in the browser only.

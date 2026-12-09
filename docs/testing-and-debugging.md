@@ -95,6 +95,10 @@ them. To check that a particular cached read would be refreshed, compute its tag
 
 ## Running this repository's tests
 
+`bun run check:dependencies` audits production dependencies and ignores two advisories in the
+MongoDB driver (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm). Only the examples and tests install
+that driver, through `@payloadcms/db-mongodb`; the published package does not depend on it.
+
 From the repository root, after `bun install`:
 
 ```bash

@@ -2,6 +2,7 @@
  * @description `payload-cache/remote`: the client a separate Next.js app reads `createApiRoute` with, and the
  * conditional-request helpers the routes share.
  */
+import type { SanitizedConfig } from 'payload'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
@@ -10,6 +11,8 @@ import {
 	fromStore,
 	requestKey,
 } from '../../src/next/public-api-conditional.js'
+import { applyLifetime, shortest, uncacheableFor } from '../../src/next/public-api-options.js'
+import type { HttpScope } from '../../src/plugin/http-scope.js'
 import type { CacheStore } from '../../src/remote/index.js'
 import { compactQuery, createRemoteClient } from '../../src/remote/index.js'
 
@@ -239,7 +242,47 @@ describe('createRemoteClient', () => {
 	})
 })
 
+/** @description An HTTP scope with the given CDN options, as the route hands it to `applyLifetime`. */
+const httpScope = (http: HttpScope['http']): HttpScope => ({
+	allowUsers: true,
+	cacheable: true,
+	http,
+	reasons: [],
+	tags: new Set(),
+})
+
 describe('conditional requests', () => {
+	// @lat: [[tests#Remote client#A lifetime bounds per-caller answers too]]
+	it('applies a lifetime to 200 answers only, with or without CDN options', () => {
+		const request = new Request('http://localhost/cms-api/posts')
+		const options = {
+			config: Promise.reject<SanitizedConfig>(new Error('unused')),
+			lifetime: () => 30.7,
+		}
+		options.config.catch(() => {})
+		// `createApiRoute` answers have no CDN options: only the store entry is bounded.
+		const perCaller = httpScope(null)
+		const ok = { body: '{}', request, response: new Response('{}') }
+		expect(applyLifetime(options, perCaller, ok)).toBe(30.7)
+		expect(perCaller.http).toBeNull()
+		expect(shortest(86_400, undefined, 30.7)).toBe(30)
+		expect(shortest(null, undefined)).toBeNull()
+		const cdn = httpScope({
+			headers: { cacheControl: 'CDN-Cache-Control', tags: 'Cache-Tag' },
+			maxAge: 60,
+			staleWhileRevalidate: 120,
+		})
+		expect(applyLifetime(options, cdn, ok)).toBe(30.7)
+		expect(cdn.http).toMatchObject({ maxAge: 30, staleWhileRevalidate: 0 })
+		const missing = { ...ok, response: new Response('{}', { status: 404 }) }
+		expect(applyLifetime(options, httpScope(null), missing)).toBeUndefined()
+		expect(uncacheableFor(undefined, 0)).toStrictEqual({ uncacheable: 'lifetime is over' })
+		expect(uncacheableFor('the GraphQL response has errors', 30)).toStrictEqual({
+			uncacheable: 'the GraphQL response has errors',
+		})
+		expect(uncacheableFor(undefined, 30)).toStrictEqual({})
+	})
+
 	// @lat: [[tests#Remote client#ETags compare weakly]]
 	it('compares ETags weakly, in lists and with *', () => {
 		expect(etagMatches('W/"abc"', '"abc"')).toBe(true)

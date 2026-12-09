@@ -220,6 +220,7 @@ export const SHARED_OPTIONS_KEY = 'payloadCache'
 const INTERNAL_COLLECTIONS = new Set([
 	'payload-jobs',
 	'payload-kv',
+	'payload-llm-instructions',
 	'payload-locked-documents',
 	'payload-migrations',
 	'payload-mcp-api-keys',
