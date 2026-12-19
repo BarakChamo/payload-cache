@@ -379,7 +379,7 @@ On Vercel, `read.http` uses the Vercel-specific header names so the Vercel CDN h
 
 ### Lifetimes are capped by read.maxAge
 
-`read.maxAge` lowers longer CDN and `unstable_cache` lifetimes and keeps shorter ones; `false` lifts the cap.
+`read.maxAge` lowers longer CDN and `unstable_cache` lifetimes and keeps shorter ones; `false` lifts the cap. The client `clientMaxAge` never exceeds the cap or the CDN `maxAge`.
 
 ### Signed-in caching is opt-in per entity
 
@@ -625,6 +625,14 @@ The Vercel purge is repeated in the background after the race window.
 
 Without a token and project, the transport reports `unavailable` instead of calling the API.
 
+### The edge cache transport purges through the request context
+
+[[packages/payload-cache/src/vercel/index.ts#vercelEdgeCacheTransport]] deletes hard tags, invalidates soft ones (immediate batches delete all), runs after commit and repeats after the race window.
+
+### The edge cache transport is unavailable off Vercel
+
+Without a Vercel request context it reports `unavailable` so the fallback runs, instead of the silent no-op of `@vercel/functions`; purge API errors report `error`.
+
 ### Runtime Cache expiry repeats after the race window
 
 The Runtime Cache transport expires its tags again after `raceWindowMs`, in the background, so an ETag or read stored from old content during the write is expired too.
@@ -822,7 +830,7 @@ A global without read options is never tagged by the read hooks.
 
 ### Anonymous lists get CDN headers and tags
 
-An opted-in collection listed anonymously gets CDN cache headers and its tags in the response.
+An opted-in collection listed anonymously gets CDN cache headers and its tags, and a browser `Cache-Control` from its `clientMaxAge` and `clientStaleWhileRevalidate`.
 
 ### Over-limit queries are refused before reading
 
@@ -842,7 +850,7 @@ Custom endpoints under an opted-in collection are not exposed through the public
 
 ### Opted-in globals are cacheable over REST
 
-A global with `read.http` is served cacheable, tagged with its global tag.
+A global with `read.http` is served cacheable, tagged with its global tag; without client options browsers must revalidate every time.
 
 ### Missing documents give an uncacheable 404
 

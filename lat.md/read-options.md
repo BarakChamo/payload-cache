@@ -38,8 +38,12 @@ Globals are tagged before the read as well as after it
 an empty global without running `afterRead` when access is a query no row matches, and that
 answer must expire on the first publish.
 
-The routes' `lifetime` option bounds one answer by a clock (a release time): it lowers the CDN
-`max-age` and the ETag entry's lifetime and turns `stale-while-revalidate` off. The ETag entry
+Browsers get `max-age=0, must-revalidate` unless `read.http.clientMaxAge` allows reuse; no purge
+reaches a client, so it is capped by the CDN `maxAge` and merged by minimum across a response's
+reads ([[packages/payload-cache/src/next/public-api-response.ts#clientCacheControl]]).
+
+The routes' `lifetime` option bounds one answer by a clock (a release time): it lowers the CDN and
+client `max-age` and the ETag entry's lifetime and turns both `stale-while-revalidate`s off. The ETag entry
 never outlives the `http.maxAge` the CDN was given.
 
 ## Signed-in reads and conditional requests

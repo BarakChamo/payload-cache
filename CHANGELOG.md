@@ -3,6 +3,31 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
+## 0.6.0
+
+Two additions for apps whose clients read `createPublicApiRoute` through Vercel's CDN.
+
+### Added
+
+- **`vercelEdgeCacheTransport()`** in `payload-cache/vercel`
+  ([#23](https://github.com/BarakChamo/payload-cache/issues/23)). Purges the CDN and ISR through
+  the running Vercel Function's purge API (what `invalidateByTag` and `dangerouslyDeleteByTag` from
+  `@vercel/functions` call): soft tags are marked stale, hard and immediate ones deleted. No token,
+  no REST rate limit, no package needed. Outside a Vercel Function it reports itself unavailable,
+  so the fallback runs, instead of resolving without purging.
+- **`read.http.clientMaxAge` and `clientStaleWhileRevalidate`**
+  ([#24](https://github.com/BarakChamo/payload-cache/issues/24)). The browser `Cache-Control` of
+  `createPublicApiRoute` answers was always `public, max-age=0, must-revalidate`; these let
+  browsers and app HTTP caches reuse an answer briefly, saving a round-trip per screen on slow
+  networks. No purge reaches a client, so the value is how stale a client may be after a write.
+  Capped by `maxAge` and `read.maxAge`, the smallest across a response's reads wins, and a route
+  `lifetime` lowers it. Defaults keep the old header.
+
+### Upgrading
+
+- Nothing to change. The `/payload-cache/status` endpoint lists the two new options per
+  collection.
+
 ## 0.5.0
 
 Fixes found while running the plugin in a two-service app (a Payload CMS and a separate Next.js

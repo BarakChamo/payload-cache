@@ -53,6 +53,10 @@ several.
 - [[packages/payload-cache/src/vercel/index.ts#vercelTransport]]: Vercel REST purge-by-tag, chunked
   to [[packages/payload-cache/src/vercel/index.ts#VERCEL_TAGS_PER_CALL]] with 429 backoff; meant for
   rare out-of-request writes because Vercel rate-limits it.
+- [[packages/payload-cache/src/vercel/index.ts#vercelEdgeCacheTransport]]: the running Vercel
+  Function's purge API (behind `invalidateByTag` in `@vercel/functions`), read from the
+  `@vercel/request-context` global like `waitUntil`, so it needs no package. Without that context
+  it reports `unavailable`, because the package's functions would silently resolve.
 - [[packages/payload-cache/src/vercel/runtime-cache.ts#vercelRuntimeCacheTransport]]: expires tags
   in the Vercel Runtime Cache, for `vercelRuntimeStore` entries (the reader's store and the API
   routes' ETag store).
@@ -77,8 +81,8 @@ checked.
 
 ## Renders in flight
 
-The in-process transport, the revalidate route, the Vercel transport and the Runtime Cache transport
-send every batch a second time [[packages/payload-cache/src/core/race.ts#DEFAULT_RACE_WINDOW_MS|raceWindowMs]]
+The in-process transport, the revalidate route, both Vercel purge transports and the Runtime Cache
+transport send every batch a second time [[packages/payload-cache/src/core/race.ts#DEFAULT_RACE_WINDOW_MS|raceWindowMs]]
 later, to expire entries whose read started before the write.
 
 Next.js stamps an entry with the time it is stored, not when its render began, so a render that read

@@ -268,12 +268,19 @@ describe('conditional requests', () => {
 		expect(shortest(86_400, undefined, 30.7)).toBe(30)
 		expect(shortest(null, undefined)).toBeNull()
 		const cdn = httpScope({
+			clientMaxAge: 45,
+			clientStaleWhileRevalidate: 300,
 			headers: { cacheControl: 'CDN-Cache-Control', tags: 'Cache-Tag' },
 			maxAge: 60,
 			staleWhileRevalidate: 120,
 		})
 		expect(applyLifetime(options, cdn, ok)).toBe(30.7)
-		expect(cdn.http).toMatchObject({ maxAge: 30, staleWhileRevalidate: 0 })
+		expect(cdn.http).toMatchObject({
+			clientMaxAge: 30,
+			clientStaleWhileRevalidate: 0,
+			maxAge: 30,
+			staleWhileRevalidate: 0,
+		})
 		const missing = { ...ok, response: new Response('{}', { status: 404 }) }
 		expect(applyLifetime(options, httpScope(null), missing)).toBeUndefined()
 		expect(uncacheableFor(undefined, 0)).toStrictEqual({ uncacheable: 'lifetime is over' })

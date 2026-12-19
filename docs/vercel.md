@@ -35,6 +35,12 @@ payloadCache({
 Set `VERCEL_TOKEN` (sensitive), `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID` in the project's
 environment variables. Without them the fallback reports itself unavailable and logs the tags.
 
+When apps or browsers read `createPublicApiRoute` through the CDN, add
+[`vercelEdgeCacheTransport()`](transports.md#vercel-purge-from-a-function) so writes purge those
+CDN copies too: `transport: combineTransports(nextTransport(), vercelEdgeCacheTransport())`. For
+clients on slow networks, `read.http.clientMaxAge` lets them reuse an answer for a few seconds
+instead of revalidating on every screen.
+
 ## Separate Payload deployment
 
 A frontend in another project can read Payload over HTTP with precise caching: see

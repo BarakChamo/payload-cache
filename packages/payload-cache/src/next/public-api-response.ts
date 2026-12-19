@@ -108,6 +108,21 @@ function skipReason(
 	return undefined
 }
 
+/**
+ * @description `Cache-Control` for browsers and app caches, which no purge reaches: by default
+ * they revalidate every time and the CDN holds the copy.
+ */
+function clientCacheControl(http: {
+	clientMaxAge: number
+	clientStaleWhileRevalidate: number
+}): string {
+	const maxAge = Math.max(0, Math.floor(http.clientMaxAge))
+	const swr = Math.max(0, Math.floor(http.clientStaleWhileRevalidate))
+	return swr > 0
+		? `public, max-age=${maxAge}, stale-while-revalidate=${swr}`
+		: `public, max-age=${maxAge}, must-revalidate`
+}
+
 export interface FinishInput {
 	body: BodyInit | null
 	config: SanitizedConfig
@@ -169,8 +184,7 @@ export async function finish({
 		)
 		out.set(scope.http.headers.tags, tags.join(','))
 		out.set(CACHE_TAGS_HEADER, tags.join(','))
-		// Browsers revalidate every time; the CDN holds the copy.
-		out.set('Cache-Control', 'public, max-age=0, must-revalidate')
+		out.set('Cache-Control', clientCacheControl(scope.http))
 		out.set(
 			PUBLIC_API_CACHE_HEADER,
 			collapsed ? 'cacheable; collapsed to collection tags' : 'cacheable',

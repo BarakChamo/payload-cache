@@ -81,6 +81,11 @@ export function recordHttpRead(
 	const prev = scope.http
 	scope.http = prev
 		? {
+				clientMaxAge: Math.min(prev.clientMaxAge, read.http.clientMaxAge),
+				clientStaleWhileRevalidate: Math.min(
+					prev.clientStaleWhileRevalidate,
+					read.http.clientStaleWhileRevalidate,
+				),
 				headers: prev.headers,
 				maxAge: Math.min(prev.maxAge, read.http.maxAge),
 				staleWhileRevalidate: Math.min(prev.staleWhileRevalidate, read.http.staleWhileRevalidate),
