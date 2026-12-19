@@ -57,6 +57,27 @@ export interface ResolvedReadOptions {
 	users: boolean
 }
 
+/** @description `read.http` with its defaults, lifetimes capped by `read.maxAge`. */
+function resolveHttp(
+	opts: HttpCacheOptions,
+	cap: null | number | undefined,
+	onVercel: boolean,
+): NonNullable<ResolvedReadOptions['http']> {
+	const maxAge = Math.min(opts.maxAge ?? 86_400, cap ?? Infinity)
+	return {
+		// No purge reaches a client: never longer than the CDN keeps it.
+		clientMaxAge: Math.min(opts.clientMaxAge ?? 0, maxAge),
+		clientStaleWhileRevalidate: opts.clientStaleWhileRevalidate ?? 0,
+		headers: {
+			cacheControl:
+				opts.headers?.cacheControl ?? (onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'),
+			tags: opts.headers?.tags ?? (onVercel ? 'Vercel-Cache-Tag' : 'Cache-Tag'),
+		},
+		maxAge,
+		staleWhileRevalidate: opts.staleWhileRevalidate ?? 604_800,
+	}
+}
+
 /**
  * @description Merge the plugin-wide `read` option with an entity's own. Each key is resolved separately:
  * the entity's value wins when set.
@@ -72,22 +93,12 @@ export function resolveReadOptions(
 		entity?.[key] ?? global?.[key]
 	const http = pick('http')
 	const localApi = pick('localApi')
-	const httpOpts = typeof http === 'object' ? http : {}
-	const httpOn = Boolean(http)
 	const localApiOn = Boolean(localApi)
 	return {
-		http: httpOn
-			? {
-					headers: {
-						cacheControl:
-							httpOpts.headers?.cacheControl ??
-							(onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'),
-						tags: httpOpts.headers?.tags ?? (onVercel ? 'Vercel-Cache-Tag' : 'Cache-Tag'),
-					},
-					maxAge: Math.min(httpOpts.maxAge ?? 86_400, cap ?? Infinity),
-					staleWhileRevalidate: httpOpts.staleWhileRevalidate ?? 604_800,
-				}
-			: null,
+		http:
+			http === undefined || http === false
+				? null
+				: resolveHttp(http === true ? {} : http, cap, onVercel),
 		localApi: localApiOn
 			? {
 					revalidate: capLifetime(

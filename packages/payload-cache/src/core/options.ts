@@ -87,6 +87,20 @@ export interface HttpCacheOptions {
 	/** @description Seconds the CDN may serve a stale response while it revalidates. @default 604800. */
 	staleWhileRevalidate?: number
 	/**
+	 * @description Seconds browsers and app HTTP caches (OkHttp, `URLCache`) may reuse a response
+	 * without asking again. Writes cannot purge these caches, so this is how stale a client may
+	 * be after a write; on slow networks it saves a round-trip per screen. Never above `maxAge`.
+	 * `0`: clients revalidate every time (with `If-None-Match`, answered 304 when unchanged).
+	 *
+	 * @default 0
+	 */
+	clientMaxAge?: number
+	/**
+	 * @description Seconds a client may keep using a response past `clientMaxAge` while it
+	 * revalidates in the background. @default 0.
+	 */
+	clientStaleWhileRevalidate?: number
+	/**
 	 * @description Header names. Defaults to Vercel's (`Vercel-CDN-Cache-Control`, `Vercel-Cache-Tag`) when
 	 * running on Vercel, otherwise `CDN-Cache-Control` and `Cache-Tag` (Cloudflare and others).
 	 */

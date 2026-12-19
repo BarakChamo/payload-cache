@@ -37,6 +37,8 @@ describe('resolveReadOptions', () => {
 	// @lat: [[tests#Read options#HTTP caching uses generic CDN headers off Vercel]]
 	it('Given http: true, when resolved off Vercel, then generic CDN header names and defaults are used', () => {
 		expect(resolveReadOptions({ http: true }, undefined, { onVercel: false }).http).toStrictEqual({
+			clientMaxAge: 0,
+			clientStaleWhileRevalidate: 0,
 			headers: { cacheControl: 'CDN-Cache-Control', tags: 'Cache-Tag' },
 			maxAge: 86_400,
 			staleWhileRevalidate: 604_800,
@@ -68,6 +70,14 @@ describe('resolveReadOptions', () => {
 			{ http: { maxAge: 3600 }, localApi: { revalidate: 1200 } },
 		)
 		expect(capped.http?.maxAge).toBe(600)
+		// Client caches are never purged: never longer than the CDN max-age or the cap.
+		expect(
+			resolveReadOptions({ maxAge: 600 }, { http: { clientMaxAge: 900, maxAge: 3600 } }).http
+				?.clientMaxAge,
+		).toBe(600)
+		expect(
+			resolveReadOptions(undefined, { http: { clientMaxAge: 90, maxAge: 60 } }).http?.clientMaxAge,
+		).toBe(60)
 		expect(capped.localApi?.revalidate).toBe(600)
 		const shorter = resolveReadOptions({ maxAge: 600 }, { http: { maxAge: 60 }, localApi: true })
 		expect(shorter.http?.maxAge).toBe(60)

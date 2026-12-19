@@ -43,9 +43,10 @@ point is a separate module, so bundles stay small and optional dependencies stay
 
 ## `payload-cache/vercel`
 
-| Export                      | Description                                                                                                                                                                                                                                                                                                   |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vercelTransport(options?)` | Invalidates through `invalidate-by-tags` and `dangerously-delete-by-tags`. It reads `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID` by default. Vercel rate-limits this API to a few calls per minute, so use it for rare writes and as a fallback. See [Transports](transports.md#vercel-rest-api). |
+| Export                               | Description                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vercelEdgeCacheTransport(options?)` | Purges the CDN and ISR through the running Vercel Function's purge API (`invalidateByTag`, `dangerouslyDeleteByTag`), with no token or rate limit to speak of. Only inside a Vercel Function. See [Transports](transports.md#vercel-purge-from-a-function).                                                   |
+| `vercelTransport(options?)`          | Invalidates through `invalidate-by-tags` and `dangerously-delete-by-tags`. It reads `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID` by default. Vercel rate-limits this API to a few calls per minute, so use it for rare writes and as a fallback. See [Transports](transports.md#vercel-rest-api). |
 
 ## `payload-cache/vercel/runtime-cache`
 

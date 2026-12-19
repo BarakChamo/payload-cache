@@ -90,9 +90,12 @@ export function applyLifetime(
 	}
 	const limit = options.lifetime?.({ body: answer.body, request: answer.request })
 	if (limit !== undefined && scope.http) {
+		const seconds = Math.max(0, Math.floor(limit))
 		scope.http = {
 			...scope.http,
-			maxAge: Math.min(scope.http.maxAge, Math.max(0, Math.floor(limit))),
+			clientMaxAge: Math.min(scope.http.clientMaxAge, seconds),
+			clientStaleWhileRevalidate: 0,
+			maxAge: Math.min(scope.http.maxAge, seconds),
 			staleWhileRevalidate: 0,
 		}
 	}

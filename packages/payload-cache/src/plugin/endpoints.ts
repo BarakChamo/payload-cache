@@ -121,6 +121,8 @@ function readModes(reads: ReadCaching, kind: 'collection' | 'global', slugs: str
 					{
 						http: r.http
 							? {
+									clientMaxAge: r.http.clientMaxAge,
+									clientStaleWhileRevalidate: r.http.clientStaleWhileRevalidate,
 									maxAge: r.http.maxAge,
 									staleWhileRevalidate: r.http.staleWhileRevalidate,
 								}

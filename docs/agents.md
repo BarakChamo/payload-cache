@@ -56,7 +56,7 @@ pages per user; payload-cache doesn't support them.
 | `payload-cache`                      | `payloadCache`, `purgeCache`, `getTags`, `nextTransport`, `webhookTransport`, `combineTransports`, `waitForInvalidations` | Yes                                  |
 | `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `nextTransport`                         | For `createCache` and the API routes |
 | `payload-cache/remote`               | `createRemoteClient`, `coarseTags`                                                                                        | No                                   |
-| `payload-cache/vercel`               | `vercelTransport`                                                                                                         | No                                   |
+| `payload-cache/vercel`               | `vercelTransport`, `vercelEdgeCacheTransport`                                                                             | No                                   |
 | `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport` (need `@vercel/functions`)                                            | No                                   |
 | `payload-cache/testing`              | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy`                                                              | With the plugin, in tests            |
 | `payload-cache/client`               | `CachePanel`; the plugin registers it, don't import it                                                                    | Payload admin                        |

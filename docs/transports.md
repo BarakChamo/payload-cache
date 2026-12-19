@@ -8,6 +8,7 @@ request and hands the batch to `transport`; if that can't run, it hands it to `f
 | `nextTransport()` (default)                      | `payload-cache` or `payload-cache/next` | Payload runs inside the Next.js app that serves the pages                                                                                             |
 | `webhookTransport()` + `createRevalidateRoute()` | `payload-cache`, `payload-cache/next`   | Payload and the frontend are separate deployments; as a fallback for out-of-request writes                                                            |
 | `vercelTransport()`                              | `payload-cache/vercel`                  | Occasional writes from outside the app (scripts, jobs, a separate CMS with few edits); works from anywhere with an API token. Rate limited: see below |
+| `vercelEdgeCacheTransport()`                     | `payload-cache/vercel`                  | Purging the CDN (`createPublicApiRoute` answers) and ISR from inside a Vercel Function, with no token or REST rate limit                              |
 | `vercelRuntimeCacheTransport()`                  | `payload-cache/vercel/runtime-cache`    | Expiring `vercelRuntimeStore` entries from inside a Vercel Function, without Next.js                                                                  |
 | `combineTransports(a, b, …)`                     | `payload-cache`                         | Several caches at once                                                                                                                                |
 | `memoryTransport()`                              | `payload-cache/testing`                 | Tests                                                                                                                                                 |
@@ -130,6 +131,30 @@ the function alive for a minute-long `retry-after`.
 Use a token scoped to the project's team with the least access that can purge the cache. Store it as
 a sensitive environment variable. Without a token or project id the transport reports itself
 unavailable and the fallback runs.
+
+## Vercel purge from a function
+
+```ts
+import { combineTransports, nextTransport, payloadCache } from 'payload-cache'
+import { vercelEdgeCacheTransport, vercelTransport } from 'payload-cache/vercel'
+
+payloadCache({
+	transport: combineTransports(nextTransport(), vercelEdgeCacheTransport()),
+	fallback: vercelTransport(), // writes outside a request: seeds, migrations, scripts
+})
+```
+
+`vercelEdgeCacheTransport()` calls the purge API of the running Vercel Function, the one behind
+`invalidateByTag` and `dangerouslyDeleteByTag` from `@vercel/functions`: soft tags are marked stale,
+hard and immediate ones deleted. Use it when Payload runs on Vercel and clients read
+`createPublicApiRoute` through the CDN, so a write purges the CDN copies tagged with
+`Vercel-Cache-Tag`. It needs no token and no package, and in-function purges get Vercel's much
+higher limit (see [limits on Vercel](vercel.md#limits-that-matter)). It runs after commit, in the
+background, and repeats after `raceWindowMs` (default 2000) like the others.
+
+It works only inside a Vercel Function invocation. Elsewhere (local development, a script) it
+reports itself unavailable and the fallback runs; `@vercel/functions` would instead resolve without
+purging anything.
 
 ## Fallbacks
 

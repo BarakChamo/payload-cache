@@ -317,7 +317,18 @@ describe('read.http: createPublicApiRoute', () => {
 	beforeAll(async () => {
 		fakeNext()
 		t = await startPayload('reads_http', {
-			collections: { posts: { read: { http: { maxAge: 60, staleWhileRevalidate: 120 } } } },
+			collections: {
+				posts: {
+					read: {
+						http: {
+							clientMaxAge: 30,
+							clientStaleWhileRevalidate: 300,
+							maxAge: 60,
+							staleWhileRevalidate: 120,
+						},
+					},
+				},
+			},
 			globals: { header: { read: { http: true } } },
 		})
 		await t.reset()
@@ -335,6 +346,7 @@ describe('read.http: createPublicApiRoute', () => {
 		const body: unknown = await res.json()
 		expect(pluck(at(body, 'docs'), 'slug')).toStrictEqual(['hello'])
 		expect(res.headers.get('CDN-Cache-Control')).toBe('max-age=60, stale-while-revalidate=120')
+		expect(res.headers.get('Cache-Control')).toBe('public, max-age=30, stale-while-revalidate=300')
 		const tags = tagsOf(res)
 		expect(tags).toContain(tg.all())
 		expect(tags.some((x) => x.startsWith(`${tg.base}:v:posts:slug=`))).toBe(true)
@@ -459,6 +471,8 @@ describe('read.http: createPublicApiRoute', () => {
 		const res = await call('globals/header')
 		expect(res.status).toBe(200)
 		expect(tagsOf(res)).toContain(tg.global('header', 'en'))
+		// Without client options, browsers revalidate every time.
+		expect(res.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate')
 	})
 
 	// @lat: [[tests#Read caching scenarios#Missing documents give an uncacheable 404]]

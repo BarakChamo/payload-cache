@@ -19,7 +19,7 @@ import {
 	verifyWebhook,
 	webhookTransport,
 } from '../../src/transports/webhook.js'
-import { vercelTransport } from '../../src/vercel/index.js'
+import { vercelEdgeCacheTransport, vercelTransport } from '../../src/vercel/index.js'
 import { vercelRuntimeCacheTransport, vercelRuntimeStore } from '../../src/vercel/runtime-cache.js'
 import { fakeReq, must } from './helpers.js'
 
@@ -490,6 +490,66 @@ describe('vercelTransport', () => {
 		} finally {
 			vi.unstubAllEnvs()
 		}
+	})
+})
+
+describe('vercelEdgeCacheTransport', () => {
+	const contextKey = Symbol.for('@vercel/request-context')
+	const withPurge = (purge: unknown) => {
+		Reflect.set(globalThis, contextKey, { get: () => ({ purge }) })
+	}
+	afterEach(() => {
+		Reflect.deleteProperty(globalThis, contextKey)
+	})
+
+	// @lat: [[tests#Transports#The edge cache transport purges through the request context]]
+	it('deletes hard tags, invalidates soft ones, and repeats after raceWindowMs', async () => {
+		const calls: [string, string[], unknown][] = []
+		withPurge({
+			dangerouslyDeleteByTag: async (tags: string[], options: unknown) => {
+				calls.push(['delete', tags, options])
+			},
+			invalidateByTag: async (tags: string[]) => {
+				calls.push(['invalidate', tags, undefined])
+			},
+		})
+		const t = vercelEdgeCacheTransport({ raceWindowMs: 30 })
+		expect(t.afterCommit).toBe(true)
+		await expect(t.send(batch({ hard: ['pc:h'], soft: ['pc:s'] }), ctx)).resolves.toStrictEqual({
+			ok: true,
+		})
+		expect(calls).toStrictEqual([
+			['delete', ['pc:h'], { revalidationDeadlineSeconds: 0 }],
+			['invalidate', ['pc:s'], undefined],
+		])
+		await waitForInvalidations()
+		expect(calls).toHaveLength(4)
+		calls.length = 0
+		await vercelEdgeCacheTransport({ raceWindowMs: 0 }).send(
+			batch({ hard: ['pc:h'], immediate: true, soft: ['pc:s'] }),
+			ctx,
+		)
+		expect(calls).toStrictEqual([['delete', ['pc:h', 'pc:s'], { revalidationDeadlineSeconds: 0 }]])
+	})
+
+	// @lat: [[tests#Transports#The edge cache transport is unavailable off Vercel]]
+	it('reports unavailable outside a Vercel Function, and errors from the purge API', async () => {
+		const t = vercelEdgeCacheTransport({ raceWindowMs: 0 })
+		await expect(t.send(batch({ soft: ['pc:s'] }), ctx)).resolves.toMatchObject({
+			ok: false,
+			reason: 'unavailable',
+		})
+		await expect(t.send(batch({ hard: [], soft: [] }), ctx)).resolves.toStrictEqual({ ok: true })
+		withPurge({
+			dangerouslyDeleteByTag: async () => {},
+			invalidateByTag: async () => {
+				throw new Error('boom')
+			},
+		})
+		await expect(t.send(batch({ soft: ['pc:s'] }), ctx)).resolves.toMatchObject({
+			ok: false,
+			reason: 'error',
+		})
 	})
 })
 
