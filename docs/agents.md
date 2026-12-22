@@ -451,17 +451,30 @@ payloadCache({
 })
 ```
 
-**Mount the check route:**
+**Mount the check route (public mode for mobile/browser clients):**
 
 ```ts
 // app/api/payload-cache/check/route.ts
 import { createCheckRoute } from 'payload-cache/next'
-import { memoryVersionStore } from 'payload-cache'
 
 // The store instance must be the same one the plugin uses.
-// In practice, export it from a shared module.
-const store = memoryVersionStore()
+// In practice, export it from a shared module (e.g. src/lib/version-store.ts).
+import { store } from '@/lib/version-store'
 
+// Public: no secret needed. tagPrefix is required to scope accessible tags.
+export const POST = createCheckRoute({ store, tagPrefix: 'pc:' })
+
+// GET with CDN caching — mobile clients on slow networks get the full map from the Edge.
+export const GET = createCheckRoute({
+  store,
+  tagPrefix: 'pc:',
+  cache: { maxAge: 60 },
+})
+```
+
+For server-to-server callers, pass `secret` for HMAC authentication:
+
+```ts
 export const POST = createCheckRoute({
   secret: process.env.PAYLOAD_CACHE_SECRET,
   store,
@@ -471,11 +484,10 @@ export const POST = createCheckRoute({
 **Client side — check and re-fetch only what changed:**
 
 ```ts
-// The client signs the request with the same HMAC scheme as webhookTransport.
-// signWebhook is exported from payload-cache for building your own client.
+// No signing needed in public mode — just POST with the tags.
 const response = await fetch('/api/payload-cache/check', {
   method: 'POST',
-  headers: { 'content-type': 'application/json', 'x-payload-cache-signature': sig },
+  headers: { 'content-type': 'application/json' },
   body: JSON.stringify({
     tags: { 'pc:c:posts': 3, 'pc:d:posts:1': 1, 'pc:g:header': 0 },
   }),
@@ -499,11 +511,15 @@ Best practices:
 - **Share the store instance** between the plugin and the check route. Two separate
   `memoryVersionStore()` calls create two separate maps — the route would never see the plugin's
   increments. Export one instance from a shared module.
-- **The secret must match `webhookTransport`'s.** The check route uses the same HMAC scheme, so a
-  client that can sign webhook requests can sign check requests too.
+- **Use public mode for mobile and browser clients.** Don't ship `PAYLOAD_CACHE_SECRET` in a
+  client bundle — anyone can extract it. Omit `secret` and set `tagPrefix` instead. The version
+  map contains opaque counters for public collections, not sensitive data.
+- **Add `cache` on the GET route for slow networks.** `cache: { maxAge: 60 }` lets the Edge serve
+  the full version map without hitting the function — a single ~20ms CDN round-trip for a cold
+  start on 2G/3G.
 - **Store client versions locally.** After each check, persist the returned `versions` object.
   Send it back on the next check. Versions are monotonic: they only go up.
-- **GET for cold starts.** A client with no stored versions can `GET /api/payload-cache/check?t=…&sig=…`
+- **GET for cold starts.** A client with no stored versions can `GET /api/payload-cache/check`
   to receive the full version map, then POST diffs from there.
 
 ## Mistakes to avoid

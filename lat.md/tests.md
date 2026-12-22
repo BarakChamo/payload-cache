@@ -577,6 +577,10 @@ When `tagPrefix` is set, only tags starting with that prefix are accepted and re
 
 When the server version is 0 but the client holds a higher version (store was reset due to TTL expiry, region change, or cold start), the check route treats the tag as stale rather than fresh.
 
+### Public mode skips authentication
+
+When `createCheckRoute` is called without a `secret`, requests are accepted without HMAC verification. `tagPrefix` is required to scope accessible tags.
+
 ## Transports
 
 Each transport must apply the profile split, survive renders in flight, and refuse forged or foreign

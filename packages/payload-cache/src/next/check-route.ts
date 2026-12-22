@@ -1,14 +1,18 @@
 import { SIGNATURE_HEADER, verifyWebhook } from '../transports/webhook.js'
 import type { VersionStore } from '../core/version-store.js'
+import { readEnv } from '../core/env.js'
 
 export interface CheckRouteOptions {
-	/** @description The secret shared with the client's `signRequest`. */
-	secret: string | undefined
+	/**
+	 * @description The secret shared with the client's `signRequest`. Omit for a public
+	 * (unauthenticated) endpoint — requires `tagPrefix` so only opted-in tags are exposed.
+	 */
+	secret?: string | undefined
 	/** @description The version store (the same one passed to `payloadCache({ versionMap: { store } })`). */
 	store: VersionStore
 	/**
-	 * @description Only accept tags with this prefix (your plugin's `prefix[:namespace]:`). @default
-	 * any.
+	 * @description Only accept tags with this prefix (your plugin's `prefix[:namespace]:`).
+	 * Required when `secret` is omitted (public mode). @default any (authenticated mode).
 	 */
 	tagPrefix?: string
 	/**
@@ -16,6 +20,17 @@ export interface CheckRouteOptions {
 	 * unbounded lookups. @default 256
 	 */
 	maxTags?: number
+	/**
+	 * @description CDN cache settings for GET responses (full version map). When set, GET answers
+	 * carry `CDN-Cache-Control` (or `Vercel-CDN-Cache-Control` on Vercel) so the Edge serves them
+	 * without hitting the function. POST is never cached.
+	 */
+	cache?: {
+		/** @description Seconds the CDN may serve the GET response. @default 60 */
+		maxAge?: number
+		/** @description Seconds the CDN may serve stale while revalidating. @default 0 */
+		staleWhileRevalidate?: number
+	}
 }
 
 const DEFAULT_MAX_TAGS = 256
@@ -24,37 +39,44 @@ interface CheckRequest {
 	tags?: Record<string, unknown>
 }
 
+function isAuthenticated(secret: string | undefined): secret is string {
+	return secret !== undefined && secret.length >= 32
+}
+
 /**
  * @description Route handler that checks tag freshness for clients. Mount it in the Next.js app:
  *
  * ```ts
- * // app/api/payload-cache/check/route.ts
- * import { createCheckRoute } from 'payload-cache/next'
- * export const POST = createCheckRoute({ secret: process.env.PAYLOAD_CACHE_SECRET })
+ * // Authenticated (server-to-server):
+ * export const POST = createCheckRoute({ secret: process.env.PAYLOAD_CACHE_SECRET, store })
+ *
+ * // Public (mobile/browser clients):
+ * export const POST = createCheckRoute({ store, tagPrefix: 'pc:' })
+ * export const GET = createCheckRoute({ store, tagPrefix: 'pc:', cache: { maxAge: 60 } })
  * ```
  */
 export function createCheckRoute(
 	options: CheckRouteOptions,
 ): (request: Request) => Promise<Response> {
+	const authenticated = isAuthenticated(options.secret)
+	if (!authenticated && !options.tagPrefix) {
+		throw new Error(
+			'[payload-cache] createCheckRoute: public mode (no secret) requires tagPrefix to scope accessible tags',
+		)
+	}
+
 	return async (request: Request) => {
 		const store = options.store
-		const secret = options.secret
-		if (secret === undefined || secret.length < 32) {
-			return Response.json(
-				{ error: 'payload-cache check route has no secret configured' },
-				{ status: 500 },
-			)
-		}
-
 		const method = request.method.toUpperCase()
 
 		if (method === 'GET') {
-			// Full map for cold-start clients. Verify signature from query param.
-			const url = new URL(request.url)
-			const sig = url.searchParams.get('sig')
-			const ts = url.searchParams.get('t') ?? ''
-			if (!sig || !(await verifyWebhook(secret, ts, `t=${ts},v1=${sig}`))) {
-				return Response.json({ error: 'invalid signature' }, { status: 401 })
+			if (authenticated) {
+				const url = new URL(request.url)
+				const sig = url.searchParams.get('sig')
+				const ts = url.searchParams.get('t') ?? ''
+				if (!sig || !(await verifyWebhook(options.secret!, ts, `t=${ts},v1=${sig}`))) {
+					return Response.json({ error: 'invalid signature' }, { status: 401 })
+				}
 			}
 			const all = await store.getAll()
 			const versions: Record<string, number> = {}
@@ -64,13 +86,27 @@ export function createCheckRoute(
 					versions[tag] = v
 				}
 			}
-			return Response.json({ versions })
+			const headers: Record<string, string> = { 'content-type': 'application/json' }
+			if (options.cache) {
+				const maxAge = options.cache.maxAge ?? 60
+				const swr = options.cache.staleWhileRevalidate ?? 0
+				let directive = `public, max-age=${maxAge}`
+				if (swr > 0) {
+					directive += `, stale-while-revalidate=${swr}`
+				}
+				const onVercel = readEnv('VERCEL') !== undefined
+				headers[onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'] = directive
+				headers['Cache-Control'] = 'public, max-age=0, must-revalidate'
+			}
+			return new Response(JSON.stringify({ versions }), { status: 200, headers })
 		}
 
 		// POST: check specific tags
 		const body = await request.text()
-		if (!(await verifyWebhook(secret, body, request.headers.get(SIGNATURE_HEADER)))) {
-			return Response.json({ error: 'invalid signature' }, { status: 401 })
+		if (authenticated) {
+			if (!(await verifyWebhook(options.secret!, body, request.headers.get(SIGNATURE_HEADER)))) {
+				return Response.json({ error: 'invalid signature' }, { status: 401 })
+			}
 		}
 
 		let payload: CheckRequest

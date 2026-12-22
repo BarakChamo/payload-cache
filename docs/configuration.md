@@ -297,11 +297,26 @@ export const POST = createCheckRoute({
 })
 ```
 
-| Option      | Type                  | Default | Description                                                       |
-| ----------- | --------------------- | ------- | ----------------------------------------------------------------- |
-| `secret`    | `string \| undefined` | —       | Shared secret for HMAC signing (same as `webhookTransport`).      |
-| `store`     | `VersionStore`        | —       | The same store instance passed to `payloadCache({ versionMap })`. |
-| `tagPrefix` | `string`              | any     | Only accept tags with this prefix.                                |
+| Option      | Type                  | Default | Description                                                                     |
+| ----------- | --------------------- | ------- | ------------------------------------------------------------------------------- |
+| `secret`    | `string \| undefined` | —       | Shared secret for HMAC signing. Omit for public (unauthenticated) access.       |
+| `store`     | `VersionStore`        | —       | The same store instance passed to `payloadCache({ versionMap })`.               |
+| `tagPrefix` | `string`              | any     | Only accept tags with this prefix. **Required** when `secret` is omitted.       |
+| `maxTags`   | `number`              | `256`   | Maximum tags a single POST may check.                                           |
+| `cache`     | `{ maxAge?, staleWhileRevalidate? }` | — | CDN cache settings for GET responses. When set, GET carries `CDN-Cache-Control`. |
+
+For mobile apps and browser clients that cannot hold a shared secret, omit `secret` and set
+`tagPrefix`:
+
+```ts
+// Public check route — no HMAC required
+export const POST = createCheckRoute({ store, tagPrefix: 'pc:' })
+export const GET = createCheckRoute({
+  store,
+  tagPrefix: 'pc:',
+  cache: { maxAge: 60 }, // Edge-cacheable for 60s
+})
+```
 
 **POST** — check specific tags:
 

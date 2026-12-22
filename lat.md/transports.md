@@ -131,3 +131,7 @@ a successful transport send, in `incrementVersions`.
 The staleness comparison handles store resets: when the server version is 0 but the client holds
 a higher version (TTL expiry, region change), the tag is reported as stale rather than fresh.
 `maxTags` (default 256) caps the number of tags a single POST may check.
+
+Public mode (no `secret`) skips HMAC verification, requiring `tagPrefix` to scope accessible tags.
+With `cache: { maxAge }`, GET responses carry `CDN-Cache-Control` (or `Vercel-CDN-Cache-Control`
+on Vercel) so the Edge serves them without hitting the function.

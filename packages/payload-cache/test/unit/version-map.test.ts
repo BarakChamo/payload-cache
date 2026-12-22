@@ -234,16 +234,76 @@ describe('createCheckRoute', () => {
 		expect(res.status).toBe(401)
 	})
 
-	it('rejects missing secret', async () => {
+	it('public mode (no secret) requires tagPrefix', () => {
 		const store = memoryVersionStore()
-		const handler = createCheckRoute({ secret: undefined, store })
+		expect(() => createCheckRoute({ store })).toThrow('tagPrefix')
+	})
+
+	// @lat: [[tests#Version map#Public mode skips authentication]]
+	it('public mode skips HMAC verification', async () => {
+		const store = memoryVersionStore()
+		await store.increment(['pc:c:posts'])
+		const handler = createCheckRoute({ store, tagPrefix: 'pc:' })
+		// POST without any signature header
 		const res = await handler(
 			new Request('http://localhost/api/payload-cache/check', {
 				method: 'POST',
-				body: '{}',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ tags: { 'pc:c:posts': 0 } }),
 			}),
 		)
-		expect(res.status).toBe(500)
+		expect(res.status).toBe(200)
+		const json = (await res.json()) as { stale: string[] }
+		expect(json.stale).toEqual(['pc:c:posts'])
+	})
+
+	it('public GET returns full map without signature', async () => {
+		const store = memoryVersionStore()
+		await store.increment(['pc:c:posts'])
+		const handler = createCheckRoute({ store, tagPrefix: 'pc:' })
+		const res = await handler(
+			new Request('http://localhost/api/payload-cache/check', { method: 'GET' }),
+		)
+		expect(res.status).toBe(200)
+		const json = (await res.json()) as { versions: Record<string, number> }
+		expect(json.versions['pc:c:posts']).toBe(1)
+	})
+
+	it('public mode still filters by tagPrefix', async () => {
+		const store = memoryVersionStore()
+		await store.increment(['pc:c:posts', 'other:c:posts'])
+		const handler = createCheckRoute({ store, tagPrefix: 'pc:' })
+		const res = await handler(
+			new Request('http://localhost/api/payload-cache/check', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ tags: { 'pc:c:posts': 0, 'other:c:posts': 0 } }),
+			}),
+		)
+		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
+		expect(json.stale).toEqual(['pc:c:posts'])
+		expect(json.versions).not.toHaveProperty('other:c:posts')
+	})
+
+	it('GET with cache option adds CDN-Cache-Control header', async () => {
+		const store = memoryVersionStore()
+		await store.increment(['pc:c:posts'])
+		const handler = createCheckRoute({ store, tagPrefix: 'pc:', cache: { maxAge: 30, staleWhileRevalidate: 10 } })
+		const res = await handler(
+			new Request('http://localhost/api/payload-cache/check', { method: 'GET' }),
+		)
+		expect(res.status).toBe(200)
+		expect(res.headers.get('CDN-Cache-Control')).toBe('public, max-age=30, stale-while-revalidate=10')
+		expect(res.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate')
+	})
+
+	it('GET without cache option has no CDN-Cache-Control header', async () => {
+		const store = memoryVersionStore()
+		const handler = createCheckRoute({ store, tagPrefix: 'pc:' })
+		const res = await handler(
+			new Request('http://localhost/api/payload-cache/check', { method: 'GET' }),
+		)
+		expect(res.headers.get('CDN-Cache-Control')).toBeNull()
 	})
 
 	// @lat: [[tests#Version map#Check route filters by tagPrefix]]
