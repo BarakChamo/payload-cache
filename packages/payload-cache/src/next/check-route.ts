@@ -11,7 +11,14 @@ export interface CheckRouteOptions {
 	 * any.
 	 */
 	tagPrefix?: string
+	/**
+	 * @description Maximum tags a single POST may check. Bounds latency and protects the store from
+	 * unbounded lookups. @default 256
+	 */
+	maxTags?: number
 }
+
+const DEFAULT_MAX_TAGS = 256
 
 interface CheckRequest {
 	tags?: Record<string, unknown>
@@ -79,6 +86,7 @@ export function createCheckRoute(
 		}
 
 		const { tagPrefix } = options
+		const maxTags = options.maxTags ?? DEFAULT_MAX_TAGS
 		const requestedTags: string[] = []
 		const clientVersions = new Map<string, number>()
 		for (const [tag, version] of Object.entries(clientTags)) {
@@ -90,6 +98,9 @@ export function createCheckRoute(
 			}
 			requestedTags.push(tag)
 			clientVersions.set(tag, version)
+			if (requestedTags.length >= maxTags) {
+				break
+			}
 		}
 
 		const serverVersions = await store.get(requestedTags)
@@ -99,7 +110,9 @@ export function createCheckRoute(
 			const sv = serverVersions.get(tag) ?? 0
 			versions[tag] = sv
 			const cv = clientVersions.get(tag) ?? 0
-			if (sv > cv) {
+			// sv > cv: server has a newer version.
+			// sv === 0 && cv > 0: store was reset (TTL, region change); treat as unknown → stale.
+			if (sv > cv || (sv === 0 && cv > 0)) {
 				stale.push(tag)
 			}
 		}

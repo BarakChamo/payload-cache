@@ -573,6 +573,10 @@ Requests with invalid or missing HMAC signatures get 401. Missing secrets get 50
 
 When `tagPrefix` is set, only tags starting with that prefix are accepted and returned.
 
+### Store reset marks tags as stale
+
+When the server version is 0 but the client holds a higher version (store was reset due to TTL expiry, region change, or cold start), the check route treats the tag as stale rather than fresh.
+
 ## Transports
 
 Each transport must apply the profile split, survive renders in flight, and refuse forged or foreign

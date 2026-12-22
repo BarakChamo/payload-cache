@@ -16,6 +16,10 @@ const MANIFEST_KEY = '__version_manifest__'
  * @description A `VersionStore` backed by Vercel Runtime Cache. Regional, survives cold starts and
  * deploys. Each tag version is stored as its own entry for fast atomic increments; the manifest
  * key tracks which tags exist for `getAll()`.
+ *
+ * Runtime Cache has no atomic read-modify-write, so two concurrent increments of the same tag
+ * can race (last write wins). This is acceptable: the worst case is a version that advances by 1
+ * instead of 2, which only delays one client's stale detection by one write cycle.
  */
 export function vercelRuntimeVersionStore(
 	options: VercelRuntimeVersionStoreOptions = {},
@@ -30,38 +34,64 @@ export function vercelRuntimeVersionStore(
 	return {
 		async increment(tags) {
 			const store = await getStore()
+			// Read all current values in parallel
+			const reads = await Promise.all(
+				tags.map(async (tag) => {
+					const val = ((await store.get(tagKey(tag))) as number | undefined) ?? 0
+					return [tag, val] as const
+				}),
+			)
+			// Write all incremented values in parallel
 			const result = new Map<string, number>()
-			// Read current manifest to track known tags
-			const manifest: string[] =
-				((await store.get(MANIFEST_KEY)) as string[] | undefined) ?? []
-			const manifestSet = new Set(manifest)
-			for (const tag of tags) {
-				const key = tagKey(tag)
-				const current = ((await store.get(key)) as number | undefined) ?? 0
+			const writes: Promise<void>[] = []
+			for (const [tag, current] of reads) {
 				const next = current + 1
-				await store.set(key, next, { name: '', tags: [], ttl })
 				result.set(tag, next)
-				manifestSet.add(tag)
+				writes.push(store.set(tagKey(tag), next, { name: '', tags: [], ttl }))
 			}
-			await store.set(MANIFEST_KEY, [...manifestSet], { name: '', tags: [], ttl })
+			// Update manifest: read, merge, write (best-effort; concurrent adds may race)
+			writes.push(
+				(async () => {
+					const manifest: string[] =
+						((await store.get(MANIFEST_KEY)) as string[] | undefined) ?? []
+					const manifestSet = new Set(manifest)
+					let changed = false
+					for (const tag of tags) {
+						if (!manifestSet.has(tag)) {
+							manifestSet.add(tag)
+							changed = true
+						}
+					}
+					if (changed) {
+						await store.set(MANIFEST_KEY, [...manifestSet], { name: '', tags: [], ttl })
+					}
+				})(),
+			)
+			await Promise.all(writes)
 			return result
 		},
 		async get(tags) {
 			const store = await getStore()
-			const result = new Map<string, number>()
-			for (const tag of tags) {
-				const val = ((await store.get(tagKey(tag))) as number | undefined) ?? 0
-				result.set(tag, val)
-			}
-			return result
+			const entries = await Promise.all(
+				tags.map(async (tag) => {
+					const val = ((await store.get(tagKey(tag))) as number | undefined) ?? 0
+					return [tag, val] as const
+				}),
+			)
+			return new Map(entries)
 		},
 		async getAll() {
 			const store = await getStore()
 			const manifest: string[] =
 				((await store.get(MANIFEST_KEY)) as string[] | undefined) ?? []
+			const entries = await Promise.all(
+				manifest.map(async (tag) => {
+					const val = ((await store.get(tagKey(tag))) as number | undefined) ?? 0
+					return [tag, val] as const
+				}),
+			)
 			const result = new Map<string, number>()
-			for (const tag of manifest) {
-				const val = ((await store.get(tagKey(tag))) as number | undefined) ?? 0
+			for (const [tag, val] of entries) {
 				if (val > 0) {
 					result.set(tag, val)
 				}

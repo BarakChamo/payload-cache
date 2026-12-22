@@ -189,6 +189,34 @@ describe('createCheckRoute', () => {
 		expect(json.stale).toEqual([])
 	})
 
+	// @lat: [[tests#Version map#Store reset marks tags as stale]]
+	it('treats server=0, client>0 as stale (store reset)', async () => {
+		const store = memoryVersionStore()
+		// Server has never seen this tag (version 0), but client has version 5
+		const res = await makeRequest(store, { tags: { 'pc:c:posts': 5 } })
+		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
+		expect(json.stale).toEqual(['pc:c:posts'])
+		expect(json.versions['pc:c:posts']).toBe(0)
+	})
+
+	it('caps tags at maxTags', async () => {
+		const store = memoryVersionStore()
+		await store.increment(['a', 'b', 'c', 'd', 'e'])
+		const handler = createCheckRoute({ secret: SECRET, store, maxTags: 3 })
+		const tags: Record<string, number> = { a: 0, b: 0, c: 0, d: 0, e: 0 }
+		const raw = JSON.stringify({ tags })
+		const sig = await signWebhook(SECRET, raw)
+		const res = await handler(
+			new Request('http://localhost/check', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
+				body: raw,
+			}),
+		)
+		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
+		expect(Object.keys(json.versions).length).toBe(3)
+	})
+
 	// @lat: [[tests#Version map#Check route rejects bad signatures]]
 	it('rejects invalid signature', async () => {
 		const store = memoryVersionStore()

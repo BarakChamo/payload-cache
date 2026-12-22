@@ -112,7 +112,12 @@ tags of opted-in entities; field, value, membership and other fine-grained tags 
 [[packages/payload-cache/src/core/version-store.ts#VersionStore]] — the interface.
 [[packages/payload-cache/src/core/version-store.ts#memoryVersionStore]] — in-memory, single-process.
 [[packages/payload-cache/src/vercel/version-store.ts#vercelRuntimeVersionStore]] — Vercel Runtime
-Cache, regional, survives cold starts.
+Cache, regional, survives cold starts. All store operations (`get`, `increment`, `getAll`) run
+tag lookups in parallel with `Promise.all` to avoid sequential N+1 round-trips.
+
+The Vercel store's manifest and per-tag writes are not atomic: two concurrent increments of the
+same tag can race (last write wins, advancing by 1 instead of 2). This is acceptable because the
+worst case is one delayed stale detection, corrected by the next write.
 
 The [[packages/payload-cache/src/plugin/dispatcher.ts#Dispatcher]] increments tracked tags after
 a successful transport send, in `incrementVersions`.
@@ -122,3 +127,7 @@ a successful transport send, in `incrementVersions`.
 [[packages/payload-cache/src/next/check-route.ts#createCheckRoute]] — HMAC-authenticated route.
 `POST` with `{ tags: { tag: version } }` returns `{ stale, versions }`.
 `GET` returns the full version map (cold-start clients).
+
+The staleness comparison handles store resets: when the server version is 0 but the client holds
+a higher version (TTL expiry, region change), the tag is reported as stale rather than fresh.
+`maxTags` (default 256) caps the number of tags a single POST may check.
