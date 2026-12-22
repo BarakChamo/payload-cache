@@ -28,6 +28,7 @@ import { payloadCache } from 'payload-cache'
 | `read.localApi`  | `boolean \| { revalidate }`                     | `false`                                | **Experimental.** Cache Local API reads made while a page renders. See [Local API caching](without-the-reader.md#local-api-caching-experimental).                                                                                                                                                                                                                                                            |
 | `read.users`     | `boolean`                                       | `false`                                | Cache signed-in reads: per caller through `createApiRoute`, and per user with `cms.as(user)`. Every write then also expires its collection's signed-in tag. See [Signed-in users](signed-in-users.md).                                                                                                                                                                                                       |
 | `read.maxAge`    | `number \| false`                               | `86400` (1 day)                        | The longest anything the plugin reads into a cache goes without a refresh, in seconds. Lowers the `revalidate` of `"use cache"` scopes that read through `cms` or `read.tag` (never raises it), and caps `unstable_cache` revalidation, store entries and the CDN `max-age` of `read.http`. A `"use cache"` scope that only wraps one keeps its own `cacheLife`. `false` turns the cap off.                  |
+| `versionMap`     | `{ collections?, globals?, store }`             | —                                      | Track tag versions so clients can check which of their cached data is stale. See [Version map](#version-map).                                                                                                                                                                                                                                                                                                |
 
 ### `CollectionCacheOptions` and `GlobalCacheOptions`
 
@@ -216,6 +217,110 @@ read.
 A custom store implements `CacheStore`: `name`, `get(key)`, `set(key, value, { tags, ttl })`
 (`ttl` in seconds, the longest it may keep the entry) and, optionally, `expiredBy`, the name of the
 transport whose sends expire its entries. Your transport must expire the same tags in that store.
+
+## Version map
+
+The version map lets clients (mobile apps, SPAs, other services) check which of their locally
+cached data is stale without re-fetching every resource. The plugin tracks a monotonic version
+counter per cache tag: each invalidation increments the counter. A client sends its last-known
+versions; the server responds with which tags have moved.
+
+The feature is **opt-in**: without `versionMap` in the plugin options, nothing changes.
+
+### Plugin option: `versionMap`
+
+| Key           | Type            | Default | Description                                                       |
+| ------------- | --------------- | ------- | ----------------------------------------------------------------- |
+| `collections` | `string[]`      | —       | Only these collections' tags are version-tracked.                 |
+| `globals`     | `string[]`      | —       | Only these globals' tags are version-tracked.                     |
+| `store`       | `VersionStore`  | —       | Storage backend for the version counters. Required.               |
+
+Only coarse tags (document `d:`, collection `c:`, global `g:`) of the listed collections and
+globals are tracked. Field-level, value, membership, existence, scope, signed-in, and custom tags
+are excluded, keeping the tracked set small.
+
+```ts
+import { payloadCache, memoryVersionStore } from 'payload-cache'
+
+payloadCache({
+  versionMap: {
+    collections: ['posts', 'categories'],
+    globals: ['header'],
+    store: memoryVersionStore(),
+  },
+})
+```
+
+On Vercel, use the Runtime Cache store for regional persistence across cold starts:
+
+```ts
+import { vercelRuntimeVersionStore } from 'payload-cache/vercel/runtime-cache'
+
+payloadCache({
+  versionMap: {
+    collections: ['posts'],
+    store: vercelRuntimeVersionStore(),
+  },
+})
+```
+
+### Version stores
+
+| Store                                  | Import                               | Use when                                                               |
+| -------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
+| `memoryVersionStore()`                 | `payload-cache`                      | Self-hosted, single instance; versions reset on restart                |
+| `vercelRuntimeVersionStore(options?)`  | `payload-cache/vercel/runtime-cache` | On Vercel: regional, survives cold starts, sub-ms latency              |
+
+`vercelRuntimeVersionStore` options:
+
+| Option      | Type     | Default                       | Description                             |
+| ----------- | -------- | ----------------------------- | --------------------------------------- |
+| `namespace` | `string` | `'payload-cache-versions'`    | Runtime Cache namespace.                |
+| `ttl`       | `number` | `86400`                       | Entry lifetime in seconds.              |
+
+A custom store implements `VersionStore`: `increment(tags: string[])`, `get(tags: string[])` (returns `Map<string, number>`),
+and `getAll()` (returns `Map<string, number>`).
+
+### Check route: `createCheckRoute({ secret, store })`
+
+```ts
+// app/api/payload-cache/check/route.ts
+import { createCheckRoute } from 'payload-cache/next'
+import { memoryVersionStore } from 'payload-cache'
+
+// Use the same store instance as the plugin
+const store = memoryVersionStore()
+
+export const POST = createCheckRoute({
+  secret: process.env.PAYLOAD_CACHE_SECRET,
+  store,
+})
+```
+
+| Option      | Type                  | Default | Description                                                       |
+| ----------- | --------------------- | ------- | ----------------------------------------------------------------- |
+| `secret`    | `string \| undefined` | —       | Shared secret for HMAC signing (same as `webhookTransport`).      |
+| `store`     | `VersionStore`        | —       | The same store instance passed to `payloadCache({ versionMap })`. |
+| `tagPrefix` | `string`              | any     | Only accept tags with this prefix.                                |
+
+**POST** — check specific tags:
+
+```json
+// Request body (HMAC-signed)
+{ "tags": { "pc:c:posts": 3, "pc:d:posts:1": 1 } }
+
+// Response
+{ "stale": ["pc:d:posts:1"], "versions": { "pc:c:posts": 3, "pc:d:posts:1": 5 } }
+```
+
+**GET** — full version map for cold-start clients. Signature in query params: `?t=<timestamp>&sig=<hmac>`.
+
+```json
+// Response
+{ "versions": { "pc:c:posts": 3, "pc:d:posts:1": 5, "pc:g:header": 1 } }
+```
+
+Authentication uses the same HMAC-SHA256 scheme as `webhookTransport` (`signWebhook` / `verifyWebhook`).
 
 ## Environment variables
 

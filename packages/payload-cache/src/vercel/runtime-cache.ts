@@ -77,6 +77,9 @@ export interface VercelRuntimeCacheTransportOptions {
  * Only works inside a Vercel Function invocation. Named `vercel-runtime-cache`, or
  * `vercel-runtime-cache:<namespace>` with a namespace other than the default.
  */
+export { vercelRuntimeVersionStore } from './version-store.js'
+export type { VercelRuntimeVersionStoreOptions } from './version-store.js'
+
 export function vercelRuntimeCacheTransport(
 	options: VercelRuntimeCacheTransportOptions = {},
 ): Transport {

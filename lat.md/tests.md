@@ -545,6 +545,34 @@ An error thrown by `onInvalidate` is logged and never fails the write.
 
 Waiting for the commit ends when the transaction id is removed, or after the timeout with a warning that the send happens before the commit.
 
+## Version map
+
+Tag-version tracking for client-side cache validation. See [[transports#Version map]].
+
+### Memory store starts at zero and increments
+
+Tags not yet incremented return version 0. Each increment raises the version by 1 and returns the new value.
+
+### Filter keeps only coarse tags of opted-in collections and globals
+
+Document (`d:`), collection (`c:`) and global (`g:`) tags of opted-in entities pass through. Field, value, membership, scope, existence, signed-in and custom tags are excluded.
+
+### Dispatcher increments on success, not on failure
+
+After a successful transport send, tracked tags are incremented. A failed send leaves versions unchanged.
+
+### Check route returns stale tags
+
+The `POST` handler compares client versions to server versions and returns the subset where the server is ahead, plus the full current versions map.
+
+### Check route rejects bad signatures
+
+Requests with invalid or missing HMAC signatures get 401. Missing secrets get 500.
+
+### Check route filters by tagPrefix
+
+When `tagPrefix` is set, only tags starting with that prefix are accepted and returned.
+
 ## Transports
 
 Each transport must apply the profile split, survive renders in flight, and refuse forged or foreign

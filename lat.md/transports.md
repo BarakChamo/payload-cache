@@ -94,3 +94,31 @@ e2e race hammer reproduced this; see [[testing#End-to-end suite]]. The repeat ru
 `revalidateTag` is silently dropped. Cost: one more stale serve for soft edits and about two seconds
 of extra function lifetime. Store entries race the same way: an ETag computed from the old content
 and stored after the expiry would answer 304 until the next write.
+
+## Version map
+
+Optional tag-version tracking for client-side cache validation. Mobile and native clients call
+a check endpoint with their cached tag versions; the server responds with which are stale.
+
+### Scoping
+
+Only opted-in collections and globals are tracked, at document and collection granularity.
+
+[[packages/payload-cache/src/core/version-filter.ts#filterVersionTags]] keeps `d:`, `c:` and `g:`
+tags of opted-in entities; field, value, membership and other fine-grained tags are excluded.
+
+### Version store
+
+[[packages/payload-cache/src/core/version-store.ts#VersionStore]] — the interface.
+[[packages/payload-cache/src/core/version-store.ts#memoryVersionStore]] — in-memory, single-process.
+[[packages/payload-cache/src/vercel/version-store.ts#vercelRuntimeVersionStore]] — Vercel Runtime
+Cache, regional, survives cold starts.
+
+The [[packages/payload-cache/src/plugin/dispatcher.ts#Dispatcher]] increments tracked tags after
+a successful transport send, in `incrementVersions`.
+
+### Check route
+
+[[packages/payload-cache/src/next/check-route.ts#createCheckRoute]] — HMAC-authenticated route.
+`POST` with `{ tags: { tag: version } }` returns `{ stale, versions }`.
+`GET` returns the full version map (cold-start clients).

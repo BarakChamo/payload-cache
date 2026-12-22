@@ -45,6 +45,9 @@ Work through these rules in order. Several can apply to one app.
    set `fallback` to `vercelTransport()`, `webhookTransport()` or `'job'`.
 8. **On Vercel, using `vercelRuntimeStore()`** anywhere in the CMS app: add
    `vercelRuntimeCacheTransport()` with the same namespace to the plugin's transport.
+9. **Mobile/SPA clients need to know what's stale** without re-fetching everything:
+   `versionMap: { collections: ['posts'], store: memoryVersionStore() }` +
+   `createCheckRoute({ secret, store })`. See [Version map](configuration.md#version-map).
 
 Never cache: the admin panel, Payload's own `/api`, drafts. Never build caching by role or whole
 pages per user; payload-cache doesn't support them.
@@ -53,11 +56,11 @@ pages per user; payload-cache doesn't support them.
 
 | Import                               | Exports you will use                                                                                                      | Needs Payload installed              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `payload-cache`                      | `payloadCache`, `purgeCache`, `getTags`, `nextTransport`, `webhookTransport`, `combineTransports`, `waitForInvalidations` | Yes                                  |
-| `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `nextTransport`                         | For `createCache` and the API routes |
+| `payload-cache`                      | `payloadCache`, `purgeCache`, `getTags`, `nextTransport`, `webhookTransport`, `combineTransports`, `waitForInvalidations`, `memoryVersionStore` | Yes                                  |
+| `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `createCheckRoute`, `nextTransport`     | For `createCache` and the API routes |
 | `payload-cache/remote`               | `createRemoteClient`, `coarseTags`                                                                                        | No                                   |
 | `payload-cache/vercel`               | `vercelTransport`, `vercelEdgeCacheTransport`                                                                             | No                                   |
-| `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport` (need `@vercel/functions`)                                            | No                                   |
+| `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport`, `vercelRuntimeVersionStore` (need `@vercel/functions`)               | No                                   |
 | `payload-cache/testing`              | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy`                                                              | With the plugin, in tests            |
 | `payload-cache/client`               | `CachePanel`; the plugin registers it, don't import it                                                                    | Payload admin                        |
 

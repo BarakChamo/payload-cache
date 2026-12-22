@@ -9,6 +9,9 @@ import type {
 	Transport,
 	TransportResult,
 } from '../core/types.js'
+import type { VersionMapScope } from '../core/version-filter.js'
+import { filterVersionTags } from '../core/version-filter.js'
+import type { VersionStore } from '../core/version-store.js'
 
 export const JOB_TASK_SLUG = 'payload-cache-invalidate'
 
@@ -18,6 +21,7 @@ export interface DispatcherOptions {
 	profiles: { hard: InvalidationProfile; soft: InvalidationProfile }
 	log: Logger
 	onInvalidate?: (report: InvalidationReport) => Promise<void> | void
+	versionMap?: { store: VersionStore; scope: VersionMapScope }
 }
 
 const inflight = new Set<Promise<unknown>>()
@@ -158,6 +162,26 @@ export class Dispatcher {
 		return this.options.transport.name
 	}
 
+	public get versionStore(): VersionStore | undefined {
+		return this.options.versionMap?.store
+	}
+
+	private async incrementVersions(batch: InvalidationBatch): Promise<void> {
+		const vm = this.options.versionMap
+		if (!vm) {
+			return
+		}
+		const allTags = [...batch.soft, ...batch.hard]
+		const tracked = filterVersionTags(allTags, vm.scope)
+		if (tracked.length > 0) {
+			try {
+				await vm.store.increment(tracked)
+			} catch (error) {
+				this.options.log.warn(`version map increment failed: ${String(error)}`)
+			}
+		}
+	}
+
 	public async dispatch(
 		batch: InvalidationBatch,
 		payload: unknown,
@@ -209,6 +233,7 @@ export class Dispatcher {
 					soft: batch.soft,
 				},
 			)
+			await this.incrementVersions(batch)
 			await this.report({ batch, result, transport: transportName })
 			return
 		}
