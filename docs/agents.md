@@ -432,6 +432,80 @@ await payload.update({
 
 The action's response already shows the new value.
 
+### Version map for mobile and SPA clients
+
+When a mobile app or SPA caches Payload data locally (in SQLite, AsyncStorage, or an HTTP cache the
+app controls), the version map lets it check what's stale without re-fetching everything.
+
+**Plugin side — opt in to tracking:**
+
+```ts
+import { payloadCache, memoryVersionStore } from 'payload-cache'
+
+payloadCache({
+  versionMap: {
+    collections: ['posts', 'categories'],
+    globals: ['header'],
+    store: memoryVersionStore(), // or vercelRuntimeVersionStore() on Vercel
+  },
+})
+```
+
+**Mount the check route:**
+
+```ts
+// app/api/payload-cache/check/route.ts
+import { createCheckRoute } from 'payload-cache/next'
+import { memoryVersionStore } from 'payload-cache'
+
+// The store instance must be the same one the plugin uses.
+// In practice, export it from a shared module.
+const store = memoryVersionStore()
+
+export const POST = createCheckRoute({
+  secret: process.env.PAYLOAD_CACHE_SECRET,
+  store,
+})
+```
+
+**Client side — check and re-fetch only what changed:**
+
+```ts
+// The client signs the request with the same HMAC scheme as webhookTransport.
+// signWebhook is exported from payload-cache for building your own client.
+const response = await fetch('/api/payload-cache/check', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'x-payload-cache-signature': sig },
+  body: JSON.stringify({
+    tags: { 'pc:c:posts': 3, 'pc:d:posts:1': 1, 'pc:g:header': 0 },
+  }),
+})
+const { stale, versions } = await response.json()
+// stale: ['pc:d:posts:1'] — only this tag has a newer version
+// versions: { 'pc:c:posts': 3, 'pc:d:posts:1': 5, 'pc:g:header': 0 }
+// → re-fetch only posts:1; the rest is still fresh
+```
+
+Best practices:
+
+- **List only collections clients actually cache.** Every listed collection adds tags to track;
+  unlisted ones cost nothing. Don't track collections clients read per request.
+- **Check at coarse granularity first.** Send collection tags (`pc:c:posts`) before document tags.
+  If the collection tag is fresh, every document in it is too — skip the document-level check.
+  If it's stale, send the document tags to find exactly which ones changed.
+- **Use `vercelRuntimeVersionStore()` on Vercel** for persistence across cold starts and instances.
+  `memoryVersionStore()` resets to zero on restart, which makes every tag look fresh until the next
+  write — fine for development, not for production with multiple instances.
+- **Share the store instance** between the plugin and the check route. Two separate
+  `memoryVersionStore()` calls create two separate maps — the route would never see the plugin's
+  increments. Export one instance from a shared module.
+- **The secret must match `webhookTransport`'s.** The check route uses the same HMAC scheme, so a
+  client that can sign webhook requests can sign check requests too.
+- **Store client versions locally.** After each check, persist the returned `versions` object.
+  Send it back on the next check. Versions are monotonic: they only go up.
+- **GET for cold starts.** A client with no stored versions can `GET /api/payload-cache/check?t=…&sig=…`
+  to receive the full version map, then POST diffs from there.
+
 ## Mistakes to avoid
 
 - **Reading with a user inside `"use cache"` without the user in the key**, such as
@@ -473,6 +547,14 @@ The action's response already shows the new value.
 - **`"use cache: private"` for per-user server caching.** It caches in the browser only.
 - **Testing caching under `next dev`.** Caching behaves like production only after
   `next build && next start`.
+- **Two separate `memoryVersionStore()` calls for the plugin and the check route.** Each call
+  creates a new, independent store. The check route would never see the plugin's increments.
+  Export one instance from a shared module and pass it to both.
+- **Tracking every collection in `versionMap`.** Only list collections whose data clients cache
+  locally. Tracking collections clients read per request wastes memory and increment cycles.
+- **`memoryVersionStore()` in production with multiple instances.** Each instance has its own map;
+  a client hitting a different instance sees version 0. Use `vercelRuntimeVersionStore()` on
+  Vercel, or a custom store backed by Redis or a database for multi-instance self-hosted setups.
 
 ## Verify a setup
 
