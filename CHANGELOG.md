@@ -3,6 +3,21 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
+## 0.6.1
+
+### Fixed
+
+- **`vercelEdgeCacheTransport()` no longer logs an error on every write off Vercel**
+  ([#27](https://github.com/BarakChamo/payload-cache/issues/27)). Outside a Vercel Function, with
+  the `VERCEL` env variable unset (local development, CI, tests), it now does nothing and says so
+  at debug level. On Vercel it still reports a missing purge API. The new `outsideRequest: 'ignore'
+  | 'report'` option overrides either default.
+- **The reader passes `context` to Payload**
+  ([#26](https://github.com/BarakChamo/payload-cache/issues/26)). `find`, `findOne`, `findByID`
+  and `findGlobal` accept `context`, which reaches other plugins' hooks as `req.context` (for
+  example `{ skipKV: true }` for payload-kv). The reader's own marker still wins, and reads with
+  different context are cached apart.
+
 ## 0.6.0
 
 Two additions for apps whose clients read `createPublicApiRoute` through Vercel's CDN.

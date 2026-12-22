@@ -5,7 +5,9 @@ API (`find`, `findOne`, `findByID`, `findGlobal`, `count`) that caches and tags 
 
 User guide: [[docs/reading.md]]. Reads are marked with
 [[packages/payload-cache/src/next/reader-support.ts#READER_CONTEXT]] so the plugin's own read hooks
-skip them and nothing is tagged twice.
+skip them and nothing is tagged twice. A caller's `context` (for other plugins' hooks, such as
+payload-kv's `skipKV`) is merged under that marker, which always wins, and is part of the cache key
+because the arguments are.
 
 ## Backend selection
 

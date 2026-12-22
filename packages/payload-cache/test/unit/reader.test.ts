@@ -269,6 +269,35 @@ describe('createCache', () => {
 		expect(m.tagged).toContain(t.doc('posts', 1, 'en'))
 	})
 
+	// @lat: [[tests#Reader#Caller context reaches Payload and keys the cache]]
+	it('forwards a caller context to Payload, keeps the read marker, and caches it apart', async () => {
+		const { calls, payload } = fakePayload()
+		const m = scopeModules({ mode: 'outside' })
+		const map = new Map<string, unknown>()
+		const store = {
+			get: async (k: string) => map.get(k),
+			name: 'map',
+			set: async (k: string, v: unknown) => {
+				map.set(k, v)
+			},
+		}
+		const cms = createCache({ payload, store }, m.internals)
+		await cms.find({ collection: 'posts', context: { payloadCacheRead: 'x', skipKV: true } })
+		await cms.findByID({ collection: 'posts', context: { skipKV: true }, id: 1 })
+		await cms.findGlobal({ context: { skipKV: true }, slug: 'header' })
+		for (const call of calls) {
+			expect(field(call.args, 'context')).toStrictEqual({
+				payloadCacheRead: 'reader',
+				skipKV: true,
+			})
+		}
+		await cms.find({ collection: 'posts' })
+		await cms.find({ collection: 'posts', context: { payloadCacheRead: 'x', skipKV: true } })
+		// The read without context is a new entry; the repeat with context is a store hit.
+		expect(calls).toHaveLength(4)
+		expect(field(calls[3]?.args, 'context')).toStrictEqual({ payloadCacheRead: 'reader' })
+	})
+
 	// @lat: [[tests#Reader#A failing store never breaks reads]]
 	it('a failing store never breaks reads', async () => {
 		const { payload } = fakePayload()

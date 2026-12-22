@@ -533,8 +533,20 @@ describe('vercelEdgeCacheTransport', () => {
 	})
 
 	// @lat: [[tests#Transports#The edge cache transport is unavailable off Vercel]]
-	it('reports unavailable outside a Vercel Function, and errors from the purge API', async () => {
-		const t = vercelEdgeCacheTransport({ raceWindowMs: 0 })
+	it('ignores writes off Vercel, reports them on Vercel, and reports purge API errors', async () => {
+		vi.stubEnv('VERCEL', undefined)
+		await expect(
+			vercelEdgeCacheTransport({ raceWindowMs: 0 }).send(batch(), ctx),
+		).resolves.toStrictEqual({ ok: true })
+		vi.stubEnv('VERCEL', '1')
+		try {
+			await expect(
+				vercelEdgeCacheTransport({ raceWindowMs: 0 }).send(batch(), ctx),
+			).resolves.toMatchObject({ ok: false, reason: 'unavailable' })
+		} finally {
+			vi.unstubAllEnvs()
+		}
+		const t = vercelEdgeCacheTransport({ outsideRequest: 'report', raceWindowMs: 0 })
 		await expect(t.send(batch({ soft: ['pc:s'] }), ctx)).resolves.toMatchObject({
 			ok: false,
 			reason: 'unavailable',

@@ -25,6 +25,12 @@ interface CommonArgs {
 	populate?: Record<string, unknown>
 	/** @description Overrides the reader's `access` for this call. */
 	overrideAccess?: boolean
+	/**
+	 * @description Passed to Payload as `req.context`, for hooks of other plugins (for example
+	 * `{ skipKV: true }` for payload-kv). Part of the cache key, so reads with different context are
+	 * cached apart. The plugin's own read marker always wins.
+	 */
+	context?: Record<string, unknown>
 }
 
 export interface FindArgs<TSlug extends CollectionSlug> extends CommonArgs {

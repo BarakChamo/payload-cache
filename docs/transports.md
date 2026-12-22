@@ -152,9 +152,16 @@ hard and immediate ones deleted. Use it when Payload runs on Vercel and clients 
 higher limit (see [limits on Vercel](vercel.md#limits-that-matter)). It runs after commit, in the
 background, and repeats after `raceWindowMs` (default 2000) like the others.
 
-It works only inside a Vercel Function invocation. Elsewhere (local development, a script) it
-reports itself unavailable and the fallback runs; `@vercel/functions` would instead resolve without
-purging anything.
+It works only inside a Vercel Function invocation. Off Vercel (local development, CI, tests: the
+`VERCEL` env variable unset) it does nothing and says so at debug level, since there is no Vercel
+CDN entry to purge; one config then works everywhere. On Vercel, a missing purge API is reported as
+unavailable. When it is the plugin's only transport, the fallback runs; inside
+`combineTransports` it runs after commit, so the failure is logged instead. Set `outsideRequest:
+'report'` to report it off Vercel too, or `'ignore'` to never report it.
+
+A script run on your machine against the production database purges nothing through this
+transport. Give such a script a config whose transport is `vercelTransport()`, or use
+`vercelEdgeCacheTransport({ outsideRequest: 'report' })` alone with `fallback: vercelTransport()`.
 
 ## Fallbacks
 
