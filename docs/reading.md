@@ -25,9 +25,11 @@ export const cms = createCache({ config })
 | `cms.payload()`        | `getPayload({ config })`                          | the Payload instance                                    |
 
 Arguments are the Local API's: `depth`, `locale`, `fallbackLocale`, `select`, `populate`, `joins`,
-`where`, `sort`, `limit`, `page`, `pagination` and `trash`. `user`, `draft` and `req` are left out
-on purpose: the reader decides those so that shared cache entries never hold private data. Types
-come from your generated `payload-types.ts`.
+`where`, `sort`, `limit`, `page`, `pagination`, `trash` and, except on `count`, `context`. `context`
+reaches other plugins' hooks as `req.context` (`{ skipKV: true }` for payload-kv) and is part of the
+cache key. The reader's own marker in it always wins. `user`, `draft` and `req` are left out on
+purpose: the reader decides those so that shared cache entries never hold private data. Types come
+from your generated `payload-types.ts`.
 
 `findOne` tags only the document it returns, plus the query tags. That's tighter than `find` with
 `limit: 1`.

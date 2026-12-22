@@ -161,7 +161,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 							draft: extra.draft,
 							overrideAccess: extra.overrideAccess,
 							...as(extra),
-							context: READER_CONTEXT,
+							context: { ...args.context, ...READER_CONTEXT },
 						}),
 				)
 				return localApiResult(result)
@@ -178,7 +178,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 							draft: extra.draft,
 							overrideAccess: extra.overrideAccess,
 							...as(extra),
-							context: READER_CONTEXT,
+							context: { ...args.context, ...READER_CONTEXT },
 						})
 						return doc ?? null
 					},
@@ -196,7 +196,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 							draft: extra.draft,
 							overrideAccess: extra.overrideAccess,
 							...as(extra),
-							context: READER_CONTEXT,
+							context: { ...args.context, ...READER_CONTEXT },
 						}),
 				)
 				return localApiResult(result)
@@ -219,7 +219,7 @@ export function createCache(options: CreateCacheOptions, internals: ReaderIntern
 							limit: 1,
 							overrideAccess: extra.overrideAccess,
 							...as(extra),
-							context: READER_CONTEXT,
+							context: { ...args.context, ...READER_CONTEXT },
 							pagination: false,
 						})
 						return res.docs[0] ?? null

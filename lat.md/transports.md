@@ -53,10 +53,12 @@ several.
 - [[packages/payload-cache/src/vercel/index.ts#vercelTransport]]: Vercel REST purge-by-tag, chunked
   to [[packages/payload-cache/src/vercel/index.ts#VERCEL_TAGS_PER_CALL]] with 429 backoff; meant for
   rare out-of-request writes because Vercel rate-limits it.
-- [[packages/payload-cache/src/vercel/index.ts#vercelEdgeCacheTransport]]: the running Vercel
+- [[packages/payload-cache/src/vercel/edge-cache.ts#vercelEdgeCacheTransport]]: the running Vercel
   Function's purge API (behind `invalidateByTag` in `@vercel/functions`), read from the
   `@vercel/request-context` global like `waitUntil`, so it needs no package. Without that context
-  it reports `unavailable`, because the package's functions would silently resolve.
+  `outsideRequest` decides: off Vercel (`VERCEL` unset) it reports success, as there is no CDN to
+  purge and dev/test logs stay quiet; on Vercel it reports `unavailable`, since the package's
+  functions would silently resolve and a purge would be lost.
 - [[packages/payload-cache/src/vercel/runtime-cache.ts#vercelRuntimeCacheTransport]]: expires tags
   in the Vercel Runtime Cache, for `vercelRuntimeStore` entries (the reader's store and the API
   routes' ETag store).

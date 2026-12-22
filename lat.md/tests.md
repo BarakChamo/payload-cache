@@ -410,6 +410,10 @@ tags, so classic ISR apps stay correct.
 A read outside any cache scope returns a plain uncached result and logs a one-time warning, rather
 than silently caching nothing.
 
+### Caller context reaches Payload and keys the cache
+
+A `context` passed to `find`, `findByID` or `findGlobal` reaches Payload merged under the reader's own marker, and reads with different context get different cache entries.
+
 ### A failing store never breaks reads
 
 When the key-value store throws on get or set, the reader logs and reads through Payload; caching is
@@ -627,11 +631,11 @@ Without a token and project, the transport reports `unavailable` instead of call
 
 ### The edge cache transport purges through the request context
 
-[[packages/payload-cache/src/vercel/index.ts#vercelEdgeCacheTransport]] deletes hard tags, invalidates soft ones (immediate batches delete all), runs after commit and repeats after the race window.
+[[packages/payload-cache/src/vercel/edge-cache.ts#vercelEdgeCacheTransport]] deletes hard tags, invalidates soft ones (immediate batches delete all), runs after commit and repeats after the race window.
 
 ### The edge cache transport is unavailable off Vercel
 
-Without a Vercel request context it reports `unavailable` so the fallback runs, instead of the silent no-op of `@vercel/functions`; purge API errors report `error`.
+Without a Vercel request context it reports success off Vercel (no CDN to purge, no error noise in dev and tests) and `unavailable` on Vercel or with `outsideRequest: 'report'`; purge API errors report `error`.
 
 ### Runtime Cache expiry repeats after the race window
 
