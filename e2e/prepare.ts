@@ -24,7 +24,7 @@ export interface Combo {
 
 export const PAYLOAD_VERSIONS: Record<Combo['payload'], string> = {
 	'3': '3.94.2',
-	'4': '4.0.0-beta.12',
+	'4': '4.0.0-beta.15',
 }
 
 export function tarball(): string {
