@@ -54,15 +54,15 @@ pages per user; payload-cache doesn't support them.
 
 ## Entry points
 
-| Import                               | Exports you will use                                                                                                      | Needs Payload installed              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| Import                               | Exports you will use                                                                                                                            | Needs Payload installed              |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | `payload-cache`                      | `payloadCache`, `purgeCache`, `getTags`, `nextTransport`, `webhookTransport`, `combineTransports`, `waitForInvalidations`, `memoryVersionStore` | Yes                                  |
-| `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `createCheckRoute`, `nextTransport`     | For `createCache` and the API routes |
-| `payload-cache/remote`               | `createRemoteClient`, `coarseTags`                                                                                        | No                                   |
-| `payload-cache/vercel`               | `vercelTransport`, `vercelEdgeCacheTransport`                                                                             | No                                   |
-| `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport`, `vercelRuntimeVersionStore` (need `@vercel/functions`)               | No                                   |
-| `payload-cache/testing`              | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy`                                                              | With the plugin, in tests            |
-| `payload-cache/client`               | `CachePanel`; the plugin registers it, don't import it                                                                    | Payload admin                        |
+| `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `createCheckRoute`, `nextTransport`                           | For `createCache` and the API routes |
+| `payload-cache/remote`               | `createRemoteClient`, `coarseTags`                                                                                                              | No                                   |
+| `payload-cache/vercel`               | `vercelTransport`, `vercelEdgeCacheTransport`                                                                                                   | No                                   |
+| `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport`, `vercelRuntimeVersionStore` (need `@vercel/functions`)                                     | No                                   |
+| `payload-cache/testing`              | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy`                                                                                    | With the plugin, in tests            |
+| `payload-cache/client`               | `CachePanel`; the plugin registers it, don't import it                                                                                          | Payload admin                        |
 
 Don't import `vercelRuntimeStore` from `payload-cache/vercel`: it lives in
 `payload-cache/vercel/runtime-cache`.
@@ -443,11 +443,11 @@ app controls), the version map lets it check what's stale without re-fetching ev
 import { payloadCache, memoryVersionStore } from 'payload-cache'
 
 payloadCache({
-  versionMap: {
-    collections: ['posts', 'categories'],
-    globals: ['header'],
-    store: memoryVersionStore(), // or vercelRuntimeVersionStore() on Vercel
-  },
+	versionMap: {
+		collections: ['posts', 'categories'],
+		globals: ['header'],
+		store: memoryVersionStore(), // or vercelRuntimeVersionStore() on Vercel
+	},
 })
 ```
 
@@ -466,9 +466,9 @@ export const POST = createCheckRoute({ store, tagPrefix: 'pc:' })
 
 // GET with CDN caching — mobile clients on slow networks get the full map from the Edge.
 export const GET = createCheckRoute({
-  store,
-  tagPrefix: 'pc:',
-  cache: { maxAge: 60 },
+	store,
+	tagPrefix: 'pc:',
+	cache: { maxAge: 60 },
 })
 ```
 
@@ -476,8 +476,8 @@ For server-to-server callers, pass `secret` for HMAC authentication:
 
 ```ts
 export const POST = createCheckRoute({
-  secret: process.env.PAYLOAD_CACHE_SECRET,
-  store,
+	secret: process.env.PAYLOAD_CACHE_SECRET,
+	store,
 })
 ```
 
@@ -486,15 +486,16 @@ export const POST = createCheckRoute({
 ```ts
 // No signing needed in public mode — just POST with the tags.
 const response = await fetch('/api/payload-cache/check', {
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({
-    tags: { 'pc:c:posts': 3, 'pc:d:posts:1': 1, 'pc:g:header': 0 },
-  }),
+	method: 'POST',
+	headers: { 'content-type': 'application/json' },
+	body: JSON.stringify({
+		// The versions the last check returned; 0 for a tag you have no version for.
+		tags: { 'pc:c:posts': 1798761600000, 'pc:d:posts:1': 1798761600000, 'pc:g:header': 0 },
+	}),
 })
 const { stale, versions } = await response.json()
-// stale: ['pc:d:posts:1'] — only this tag has a newer version
-// versions: { 'pc:c:posts': 3, 'pc:d:posts:1': 5, 'pc:g:header': 0 }
+// stale: ['pc:d:posts:1'] — only this tag's version differs
+// versions: { 'pc:c:posts': 1798761600000, 'pc:d:posts:1': 1798765200000, 'pc:g:header': 0 }
 // → re-fetch only posts:1; the rest is still fresh
 ```
 
@@ -506,19 +507,23 @@ Best practices:
   If the collection tag is fresh, every document in it is too — skip the document-level check.
   If it's stale, send the document tags to find exactly which ones changed.
 - **Use `vercelRuntimeVersionStore()` on Vercel** for persistence across cold starts and instances.
-  `memoryVersionStore()` resets to zero on restart, which makes every tag look fresh until the next
-  write — fine for development, not for production with multiple instances.
+  `memoryVersionStore()` forgets every version on restart, so clients refetch what they hold — fine
+  for development, not for production with multiple instances.
 - **Share the store instance** between the plugin and the check route. Two separate
   `memoryVersionStore()` calls create two separate maps — the route would never see the plugin's
   increments. Export one instance from a shared module.
 - **Use public mode for mobile and browser clients.** Don't ship `PAYLOAD_CACHE_SECRET` in a
-  client bundle — anyone can extract it. Omit `secret` and set `tagPrefix` instead. The version
-  map contains opaque counters for public collections, not sensitive data.
+  client bundle — anyone can extract it. Leave `secret` out and set `tagPrefix` instead. The route
+  then shows anyone the tracked tags (they contain document ids) and when each was last written, so
+  track only public collections. Don't pass an undefined `secret`: the route answers 500.
 - **Add `cache` on the GET route for slow networks.** `cache: { maxAge: 60 }` lets the Edge serve
   the full version map without hitting the function — a single ~20ms CDN round-trip for a cold
   start on 2G/3G.
 - **Store client versions locally.** After each check, persist the returned `versions` object.
-  Send it back on the next check. Versions are monotonic: they only go up.
+  Send it back on the next check. Versions are opaque: compare nothing yourself, and store them as
+  64-bit integers or doubles, because they are millisecond timestamps.
+- **Drop client data older than the store's `ttl`** (1 day by default), or raise `ttl`. Past it the
+  server has forgotten the write, and a client holding version 0 for that tag looks fresh.
 - **GET for cold starts.** A client with no stored versions can `GET /api/payload-cache/check`
   to receive the full version map, then POST diffs from there.
 

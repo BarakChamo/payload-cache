@@ -7,6 +7,7 @@ import type { CollectionConfig, Config, GlobalConfig, PayloadRequest, TaskConfig
 import { field, isRecord } from '../core/guards.js'
 import type { PayloadCacheOptions } from '../core/options.js'
 import type { InvalidationBatch } from '../core/types.js'
+import { incrementVersions, resolveVersionMap } from '../core/version-filter.js'
 import { nextTransport } from '../transports/next.js'
 import { JOB_TASK_SLUG } from './dispatcher.js'
 import type { ReadCaching } from './reads.js'
@@ -104,6 +105,11 @@ export function invalidationTask(runtime: CacheRuntime, options: PayloadCacheOpt
 						`Run jobs through the /api/payload-jobs/run endpoint (e.g. Vercel Cron) so they execute inside a request.`,
 				)
 			}
+			await incrementVersions(
+				resolveVersionMap(options.versionMap, runtime.tagger.base),
+				batch,
+				runtime.log(req.payload),
+			)
 			return { output: {} }
 		},
 		inputSchema: [{ name: 'batch', required: true, type: 'json' }],

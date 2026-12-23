@@ -549,37 +549,125 @@ Waiting for the commit ends when the transaction id is removed, or after the tim
 
 Tag-version tracking for client-side cache validation. See [[transports#Version map]].
 
-### Memory store starts at zero and increments
+### Stores start at zero and rise with every write
 
-Tags not yet incremented return version 0. Each increment raises the version by 1 and returns the new value.
+An unwritten tag has version 0. Every write raises it, to the write's time or by one when the clock has not moved, in both built-in stores.
 
-### Filter keeps only coarse tags of opted-in collections and globals
+### The full map lists only written tags
 
-Document (`d:`), collection (`c:`) and global (`g:`) tags of opted-in entities pass through. Field, value, membership, scope, existence, signed-in and custom tags are excluded.
+`getAll` returns the written tags with their versions, in both built-in stores.
 
-### Dispatcher increments on success, not on failure
+### The Vercel manifest outlives the tags it lists
 
-After a successful transport send, tracked tags are incremented. A failed send leaves versions unchanged.
+Every write renews the manifest, so a tag that is still live never goes missing from the full map. Tags whose version expired drop out, so the manifest stays bounded.
+
+### The Vercel store ignores values it did not write
+
+Malformed cache values, and the tag list 0.8.0 stored as its manifest, count as missing instead of breaking reads.
+
+### Filter keeps coarse tags of opted-in entities
+
+Document (`d:`), collection (`c:`) and global (`g:`) tags of opted-in entities pass through; other entities' tags do not.
+
+### Filter drops every finer or wider tag kind
+
+Field, value, membership, scope, existence, signed-in and all-content tags are excluded, as are tags of another prefix.
+
+### Filter understands namespaces and locales
+
+Tags are matched under the configured base, and a locale suffix does not hide the entity.
+
+### A delivered batch raises its tracked tags
+
+After a successful send, the tracked soft and hard tags of the batch rise and nothing else does.
+
+### A failed send leaves versions unchanged
+
+When neither the transport nor the fallback delivers the batch, clients are not told to refetch content that is still cached.
+
+### A batch the fallback delivers raises versions
+
+Writes outside a request reach the frontend through the fallback, so they must raise versions too, whether it runs inline or after commit.
+
+### The queued job raises versions when it runs
+
+With the `'job'` fallback nothing rises when the write is queued, only once the job has delivered the batch.
+
+### Store errors never fail the write
+
+A throwing version store is logged as a warning, and the invalidation is still reported as delivered.
+
+### Without the option nothing is tracked
+
+With no `versionMap`, batches are delivered as before and the dispatcher has no version store.
+
+### The plugin option reaches the dispatcher
+
+The `versionMap` option is resolved against the plugin's prefix and namespace, and tracks only the listed entities.
 
 ### Check route returns stale tags
 
-The `POST` handler compares client versions to server versions and returns the subset where the server is ahead, plus the full current versions map.
+The `POST` handler returns the tags whose server version differs from the client's, plus the current version of every tag asked for.
 
-### Check route rejects bad signatures
+### A reset store reports held versions as stale
 
-Requests with invalid or missing HMAC signatures get 401. Missing secrets get 500.
+When the server has no version for a tag the client holds one for, the tag is stale.
+
+### A write after a reset is stale for every older client
+
+After a store loses its data, the next write must not produce a version a client already holds, however many writes came before.
+
+### A Vercel version that expired and was rewritten is stale
+
+A Runtime Cache version that expired between two writes comes back higher, so a client holding the first one refetches.
+
+### A counting store behind the client is stale
+
+A custom store that counts from zero can fall behind a client after a reset; the route reports the difference as stale.
+
+### A client that stores the answer becomes fresh
+
+A write makes a client's tag stale, and storing the returned versions makes it fresh until the next write.
+
+### Check route caps the tags of one POST
+
+At most `maxTags` tags are looked up, which bounds the work one request can cause.
 
 ### Check route filters by tagPrefix
 
-When `tagPrefix` is set, only tags starting with that prefix are accepted and returned.
+When `tagPrefix` is set, only tags starting with that prefix are accepted and returned, by `POST` and `GET`.
 
-### Store reset marks tags as stale
+### Check route ignores versions that are not numbers
 
-When the server version is 0 but the client holds a higher version (store was reset due to TTL expiry, region change, or cold start), the check route treats the tag as stale rather than fresh.
+Entries with a non-numeric version are skipped, and an empty `tags` object is a valid request.
+
+### Check route answers 400 to malformed bodies
+
+A body that is not JSON, not an object, or has no `tags` object gets 400 in both modes. The public route parses unauthenticated input, so it must never throw.
+
+### Check route rejects bad signatures
+
+`POST` and `GET` with a missing or wrong HMAC signature get 401.
+
+### A signed GET returns the full map
+
+A `GET` whose query carries a valid timestamp and signature gets every version.
+
+### A misconfigured secret never opens the route
+
+A `secret` option that is undefined, empty or under 32 characters answers 500, so an unset environment variable can't turn an authenticated route public.
+
+### Public mode requires tagPrefix
+
+Leaving `secret` out without a non-empty `tagPrefix` throws when the route is created.
 
 ### Public mode skips authentication
 
-When `createCheckRoute` is called without a `secret`, requests are accepted without HMAC verification. `tagPrefix` is required to scope accessible tags.
+When the `secret` option is left out, unsigned `POST` and `GET` requests are answered.
+
+### GET carries CDN headers only with the cache option
+
+`cache` adds `Vercel-CDN-Cache-Control` on Vercel and `CDN-Cache-Control` elsewhere; without it the answer has no cache headers.
 
 ## Transports
 

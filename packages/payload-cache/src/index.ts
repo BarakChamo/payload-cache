@@ -45,7 +45,7 @@ export { combineTransports } from './transports/combine.js'
 
 export type { RequestCacheContext } from './plugin/runtime.js'
 export { memoryVersionStore } from './core/version-store.js'
-export type { VersionStore } from './core/version-store.js'
+export type { VersionMapOptions, VersionStore } from './core/version-store.js'
 
 /**
  * @description The tag builders for a Payload instance or config, matching the plugin's prefix and namespace.

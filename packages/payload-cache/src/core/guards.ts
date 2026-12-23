@@ -1,3 +1,5 @@
+import type { JsonObject } from 'payload'
+
 /**
  * @description Narrowing helpers for data read structurally: Payload configs (whose shape differs
  * between Payload 3 and 4), stored documents, query arguments, request bodies and Next.js
@@ -7,6 +9,11 @@
 /** @description Any non-null object, read by key. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null
+}
+
+/** @description A document as `extraTags` receives it, or undefined when there is none. */
+export function jsonObject(value: unknown): JsonObject | undefined {
+	return isRecord(value) ? value : undefined
 }
 
 /** @description A plain record: not an array and not a Date. */

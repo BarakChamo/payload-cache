@@ -1,7 +1,7 @@
-import type { JsonObject, Payload, PayloadRequest } from 'payload'
+import type { Payload, PayloadRequest } from 'payload'
 
 import { envFlag } from '../core/env.js'
-import { isRecord } from '../core/guards.js'
+import { isRecord, jsonObject } from '../core/guards.js'
 import { createLogger } from '../core/logger.js'
 import type { CollectionCacheOptions, PayloadCacheOptions } from '../core/options.js'
 import { isTrackedByDefault, usesSignedInReads } from '../core/options.js'
@@ -9,17 +9,12 @@ import { getSchemaIndex } from '../core/schema.js'
 import type { Tagger } from '../core/tags.js'
 import { createTagger } from '../core/tags.js'
 import type { InvalidationBatch, Logger } from '../core/types.js'
-import type { VersionMapScope } from '../core/version-filter.js'
+import { resolveVersionMap } from '../core/version-filter.js'
 import type { ChangeEvent, WriteInput } from '../core/write-tags.js'
 import { computeWriteTags, unknownWriteTags } from '../core/write-tags.js'
 import { nextTransport } from '../transports/next.js'
 import { Dispatcher } from './dispatcher.js'
 import type { RequestFields } from './hook-types.js'
-
-/** @description A document as `extraTags` receives it, or undefined when there is none. */
-function jsonObject(value: unknown): JsonObject | undefined {
-	return isRecord(value) ? value : undefined
-}
 
 /**
  * @description A stored document as the snapshots read it: null when absent, undefined when
@@ -101,19 +96,10 @@ export class RuntimeCore {
 	private readonly dispatcherFor = new WeakMap<object, Dispatcher>()
 	private readonly debug: boolean
 
-	private readonly versionMapScope: VersionMapScope | undefined
-
 	public constructor(options: PayloadCacheOptions) {
 		this.options = options
 		this.tagger = createTagger({ namespace: options.namespace, prefix: options.prefix })
 		this.debug = options.debug ?? envFlag('PAYLOAD_CACHE_DEBUG')
-		if (options.versionMap) {
-			this.versionMapScope = {
-				base: this.tagger.base,
-				collections: new Set(options.versionMap.collections ?? []),
-				globals: new Set(options.versionMap.globals ?? []),
-			}
-		}
 	}
 
 	public log(payload: null | Pick<Payload, 'logger'> | undefined): Logger {
@@ -132,10 +118,7 @@ export class RuntimeCore {
 					soft: this.options.profiles?.soft ?? 'max',
 				},
 				transport: this.options.transport ?? nextTransport(),
-				versionMap:
-					this.options.versionMap && this.versionMapScope
-						? { scope: this.versionMapScope, store: this.options.versionMap.store }
-						: undefined,
+				versionMap: resolveVersionMap(this.options.versionMap, this.tagger.base),
 			})
 			this.dispatcherFor.set(payload, d)
 		}
