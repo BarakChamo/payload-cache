@@ -21,10 +21,10 @@ what to click.
   request through Payload's own `/api`, which is never cached, so a click on "watched" or a
   sign-in pushes nothing.
 
-The route has no `store`. With one, a repeat request would get its 304 without running the
-query, but the frontend only asks again when one of its cache entries refreshes, so that would
-save little here, and it would need a matching transport (`vercelRuntimeCacheTransport()`)
-next to the webhook.
+The route has no `store`. A store would answer a repeat request with a 304 without running the
+query, but the frontend only asks again when one of its cache entries refreshes, so it would save
+little here. It would also need a matching transport (`vercelRuntimeCacheTransport()`) next to the
+webhook.
 
 ## Collections and access
 

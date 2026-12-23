@@ -40,8 +40,7 @@ Each signed-in entry also carries the user document's tag, so a change to the us
 removed permission) expires everything cached for them.
 
 So signed-in entries refresh on more writes than anonymous ones: precisely for public changes,
-per collection for everything else. That is the price of correctness. Anonymous entries are not
-affected.
+per collection for everything else. Anonymous entries are not affected.
 
 ## Split the page
 

@@ -4,7 +4,24 @@ Status: **implemented**. This is the original proposal of 2026-12-03, kept for i
 rationale. The package was published as `payload-cache`, not `payload-data-cache`. The open
 questions were settled by the [spikes](spikes.md) and the end-to-end tests; answers are inline
 [below](#open-questions-to-settle-with-spikes). Where this document and the
-[docs](../README.md#documentation) disagree, the docs describe the shipped behaviour.
+[docs](../README.md#documentation) disagree, the docs describe the shipped behaviour. This file is
+not kept in step with the code; start with [concepts](concepts.md) and
+[configuration](configuration.md) for how things work today (0.8.1).
+
+Names that changed on the way, in the order they appear below:
+
+- tag prefix `pdc:` → `pc:`, and the tag kinds grew (see [tags](concepts.md#tags));
+- per-read tag budget default 64 → 32 (see [tag budget](concepts.md#tag-budget));
+- `payload-data-cache/next` `createReader` → `payload-cache/next` `createCache`;
+- `context: { pdc: false }` → `context: { payloadCache: { skip: true } }` (or `false`);
+- `withCacheFlush` → `await waitForInvalidations()` in scripts, plus a `fallback` transport for
+  writes outside a request (see [transports](transports.md));
+- `invalidateNow(changeSet)` → `context: { payloadCache: { immediate: true } }`;
+- `PDC_DEBUG=1` → `PAYLOAD_CACHE_DEBUG=1`;
+- the runtime-cache backend → `vercelRuntimeStore()` in `payload-cache/vercel/runtime-cache`;
+- "later" REST/GraphQL CDN tagging shipped as `read.http` with `createPublicApiRoute`.
+
+The dev-only tag inspector and `cms.cached.*` were not built.
 
 ## Goal
 

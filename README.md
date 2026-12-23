@@ -171,6 +171,8 @@ Automatic by default, with escape hatches when you need them:
 - Custom tags and `dependsOn` cover pages that depend on data the reader didn't read.
 - `purgeCache()`, an admin dashboard panel and an authenticated endpoint purge one document, a
   collection, a global, specific tags or everything.
+- An opt-in version map (`versionMap` and `createCheckRoute`) lets mobile apps and SPAs ask which
+  of their locally cached data is stale. See [Version map](docs/configuration.md#version-map).
 
 → [Invalidation](docs/invalidation.md)
 

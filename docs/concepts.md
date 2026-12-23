@@ -65,7 +65,7 @@ Every tag is sent with one of two **profiles**:
   version once while a fresh one renders in the background. Used for edits.
 - **Hard** (default `{ expire: 0 }`): the entry expires immediately and the next visitor waits for a
   fresh render. Used when content is **taken down**: unpublished, trashed or deleted documents, and
-  locales that stopped being public. This is so removed content is never served again.
+  locales that stopped being public, so removed content is never served again.
 
 Mark a single write as urgent with `context: { payloadCache: { immediate: true } }`; see
 [Invalidation](invalidation.md#immediate-read-your-own-writes). Change the defaults with
@@ -79,9 +79,10 @@ invalidation would otherwise count as fresh and be served until the next write. 
 editor saves twice in quick succession while visitors re-render the page; our end-to-end tests
 reproduced it.
 
-The in-process transport, `createRevalidateRoute` and `vercelTransport` therefore send every
-invalidation a second time, `raceWindowMs` (default 2000) after the request: from Next.js's
-`after()`, or in the background for `vercelTransport`. The cost:
+The in-process transport, `createRevalidateRoute`, `vercelTransport`, `vercelEdgeCacheTransport`
+and `vercelRuntimeCacheTransport` therefore send every invalidation a second time, `raceWindowMs`
+(default 2000) after the request: from Next.js's `after()`, or in the background for the Vercel
+transports. The cost:
 
 - a soft edit can serve stale content once more;
 - the function stays alive about two seconds longer (through `waitUntil` on Vercel).
@@ -101,7 +102,7 @@ Next.js accepts at most 128 tags per `cacheTag()` call. A `"use cache: remote"` 
   collection (`pc:c:posts`);
 - at most 64 tags per read in total.
 
-Collapsed reads are still correct. They're just refreshed by any change to those collections. Raise
+Collapsed reads are still correct, but any change to those collections refreshes them. Raise
 `tagBudget` for plain `"use cache"` and ISR pages, which have no total limit. Keep it low when
 several reads share a `"use cache: remote"` scope.
 

@@ -124,8 +124,11 @@ Why a separate route and not `/api` itself:
   CDN headers. Populated relationships are tagged like any other read, so editing an author purges
   the post responses that embed it.
 
-Options: `http: { maxAge, staleWhileRevalidate, headers: { cacheControl, tags } }`. If several reads
-in one response have different settings, the shortest lifetimes win.
+Options, under `http`: `maxAge`, `staleWhileRevalidate`, `clientMaxAge`,
+`clientStaleWhileRevalidate` and `headers: { cacheControl, tags }`. `clientMaxAge` (default 0) lets
+browsers and apps reuse an answer for that many seconds; no purge reaches them, so it is how stale a
+client may be after a write. If several reads in one response have different settings, the shortest
+lifetimes win.
 
 ### What the route accepts
 

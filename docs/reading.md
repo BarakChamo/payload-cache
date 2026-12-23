@@ -23,6 +23,7 @@ export const cms = createCache({ config })
 | `cms.tag(...tags)`     | `cacheTag`                                        | attaches your own tags to the current cache scope       |
 | `cms.tags()`           | —                                                 | tag builders matching the plugin's prefix and namespace |
 | `cms.payload()`        | `getPayload({ config })`                          | the Payload instance                                    |
+| `cms.as(user)`         | —                                                 | the same reader, reading as that signed-in user         |
 
 Arguments are the Local API's: `depth`, `locale`, `fallbackLocale`, `select`, `populate`, `joins`,
 `where`, `sort`, `limit`, `page`, `pagination`, `trash` and, except on `count`, `context`. `context`
@@ -30,6 +31,9 @@ reaches other plugins' hooks as `req.context` (`{ skipKV: true }` for payload-kv
 cache key. The reader's own marker in it always wins. `user`, `draft` and `req` are left out on
 purpose: the reader decides those so that shared cache entries never hold private data. Types come
 from your generated `payload-types.ts`.
+
+`cms.as({ collection, id })` needs `read.users` and belongs in a cached function that takes the id
+as an argument. See [Cache per-user data](signed-in-users.md#cache-per-user-data).
 
 `findOne` tags only the document it returns, plus the query tags. That's tighter than `find` with
 `limit: 1`.

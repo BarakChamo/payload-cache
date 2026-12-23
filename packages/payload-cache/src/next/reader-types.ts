@@ -153,8 +153,8 @@ export interface CreateCacheOptions {
 	 */
 	store?: CacheStore
 	/**
-	 * @description `revalidate` for the `unstable_cache` backend, in seconds, or false for tag-only. @default
-	 * false.
+	 * @description `revalidate` for the `unstable_cache` backend, in seconds, or false for tag-only.
+	 * Always capped at `read.maxAge`, so false (the default) means `read.maxAge`.
 	 */
 	revalidate?: false | number
 	/**

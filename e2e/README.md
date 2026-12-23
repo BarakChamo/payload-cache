@@ -25,10 +25,10 @@ run), `--no-pack` (reuse the last tarball), `--only scenarios|q5`.
 
 ## What a run does
 
-1. `npm run pack:local` in `packages/payload-cache` and installs the tarball into a copy of the
-   example under `$TMPDIR/payload-cache-e2e/<example>-p<version>/` (`E2E_APPS_DIR` overrides it)
-   (checked byte for byte against the tarball; never a symlink). For Payload 4 it pins `payload` and
-   `@payloadcms/*` to 4.0.0-beta.15.
+1. Runs `npm run pack:local` in `packages/payload-cache` and installs the tarball into a copy of
+   the example under `$TMPDIR/payload-cache-e2e/<example>-p<version>/` (`E2E_APPS_DIR` overrides
+   it). The installed package is checked byte for byte against the tarball and is never a symlink.
+   For Payload 4 it pins `payload` and `@payloadcms/*` to 4.0.0-beta.15.
 2. Deletes the work copy's `.next` (cached data from an earlier run would describe the previous
    database), creates a fresh database, `payload run src/seed.ts`, `next build`, `next start` on a
    free port. For the website example it then checks `.next/prerender-manifest.json`: no
@@ -81,6 +81,7 @@ E2E_ADMIN_PASSWORD=… node e2e/remote.ts --url https://your-deployment.vercel.a
   [--imprecise]            # the without-cache-components example (collection-level tags)
   [--resolve 76.76.21.21]  # pin the host to an IP when local DNS is wrong
   [--q5 12] [--q5-concurrency 6] [--only scenarios|q5]
+  [--q5-pattern single|burst]  # run one race-hammer pattern only (default both)
   [--transport vercel]     # the deployment uses vercelTransport (checked on the status endpoint)
   [--write-gap 30000]      # minimum ms between writes, and
   [--q5-pause 20000]       # between race-hammer iterations: stays under the purge API's rate limit

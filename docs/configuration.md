@@ -21,7 +21,7 @@ import { payloadCache } from 'payload-cache'
 | `onInvalidate`   | `(report) => void`                              | —                                      | Called after every batch with `{ batch, transport, result, fallback? }`. Errors are caught and logged.                                                                                                                                                                                                                                                                                                       |
 | `debug`          | `boolean`                                       | `false`                                | Log every read and write decision. Env: `PAYLOAD_CACHE_DEBUG=1`.                                                                                                                                                                                                                                                                                                                                             |
 | `admin.panel`    | `boolean`                                       | `true`                                 | Add the purge panel to the admin dashboard.                                                                                                                                                                                                                                                                                                                                                                  |
-| `admin.access`   | `({ req }) => boolean`                          | logged-in admin user                   | Who may call the purge and status endpoints (`/api/payload-cache/status` lists each collection's and global's read modes).                                                                                                                                                                                                                                                                                   |
+| `admin.access`   | `({ req }) => boolean \| Promise<boolean>`      | logged-in admin user                   | Who may call the purge and status endpoints (`/api/payload-cache/status` lists each collection's and global's read modes).                                                                                                                                                                                                                                                                                   |
 | `read.tagBudget` | `number`                                        | `32`                                   | Document tags one read may carry before its most numerous collections collapse to collection tags. At most `48` (a read carries at most 64 tags); larger values are reported at startup. `createCache` picks it up from the config.                                                                                                                                                                          |
 | `read.tag`       | `boolean`                                       | `false`                                | Tag plain Local API reads inside `"use cache"`. See [Caching without `cms`](without-the-reader.md#tag-plain-local-api-reads).                                                                                                                                                                                                                                                                                |
 | `read.http`      | `boolean \| HttpCacheOptions`                   | `false`                                | Serve anonymous REST reads (and GraphQL queries over GET) through `createPublicApiRoute` with CDN cache headers. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest).                                                                                                                                                                                                                     |
@@ -185,7 +185,7 @@ See [Transports](transports.md) for when to use each.
 | `vercelEdgeCacheTransport(options?)`    | `payload-cache/vercel`                  | `raceWindowMs` (default `2000`); `outsideRequest` (`'ignore'` off Vercel, `'report'` on Vercel): what to do outside a Vercel Function invocation. Purges the CDN and ISR through the Vercel Function's purge API.                                                                                    |
 | `vercelRuntimeCacheTransport(options?)` | `payload-cache/vercel/runtime-cache`    | `namespace` (default `'payload-cache'`, the same as the store's); `raceWindowMs` (default `2000`). Works only inside a Vercel Function invocation.                                                                                                                                                   |
 | `combineTransports(...transports)`      | `payload-cache`                         | Sends each batch to every transport. Its name joins theirs with `+`.                                                                                                                                                                                                                                 |
-| `memoryTransport()`                     | `payload-cache/testing`                 | None. Records `batches` and the `soft`, `hard` and `all` tag sets; `clear()` resets them.                                                                                                                                                                                                            |
+| `memoryTransport(options?)`             | `payload-cache/testing`                 | `result` (default `{ ok: true }`): what every `send` returns, e.g. a failure to exercise the fallback. Records `batches` and the `soft`, `hard` and `all` tag sets; `clear()` resets them.                                                                                                           |
 
 A custom transport implements `Transport`:
 
@@ -225,7 +225,7 @@ cached data is stale without re-fetching every resource. The plugin keeps a vers
 and each invalidation raises it. A client sends its last-known versions; the server responds with
 which tags have changed.
 
-The feature is **opt-in**: without `versionMap` in the plugin options, nothing changes.
+It's off unless you set `versionMap` in the plugin options.
 
 ### Plugin option: `versionMap`
 
@@ -237,7 +237,7 @@ The feature is **opt-in**: without `versionMap` in the plugin options, nothing c
 
 Only coarse tags (document `d:`, collection `c:`, global `g:`) of the listed collections and
 globals are tracked. Field-level, value, membership, existence, scope, signed-in, and custom tags
-are excluded, keeping the tracked set small. Purging a whole collection or everything
+are left out, which keeps the tracked set small. Purging a whole collection or everything
 (`purgeCache`, the admin panel) sends only scope tags, so it doesn't raise any version.
 
 ```ts
@@ -312,13 +312,13 @@ export const POST = createCheckRoute({
 })
 ```
 
-| Option      | Type                                 | Default | Description                                                                                     |
-| ----------- | ------------------------------------ | ------- | ----------------------------------------------------------------------------------------------- |
-| `secret`    | `string`                             | —       | Shared secret for HMAC signing, at least 32 characters. Leave the option out for public access. |
-| `store`     | `VersionStore`                       | —       | The same store instance passed to `payloadCache({ versionMap })`.                               |
-| `tagPrefix` | `string`                             | any     | Only accept tags with this prefix. **Required** when `secret` is left out.                      |
-| `maxTags`   | `number`                             | `256`   | Maximum tags a single POST may check. Tags past the limit are left out of the answer.           |
-| `cache`     | `{ maxAge?, staleWhileRevalidate? }` | —       | CDN cache settings for GET responses. When set, GET carries `CDN-Cache-Control`.                |
+| Option      | Type                                 | Default | Description                                                                                                                                                                            |
+| ----------- | ------------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `secret`    | `string`                             | —       | Shared secret for HMAC signing, at least 32 characters. Leave the option out for public access.                                                                                        |
+| `store`     | `VersionStore`                       | —       | The same store instance passed to `payloadCache({ versionMap })`.                                                                                                                      |
+| `tagPrefix` | `string`                             | any     | Only accept tags with this prefix. **Required** when `secret` is left out.                                                                                                             |
+| `maxTags`   | `number`                             | `256`   | Maximum tags a single POST may check. Tags past the limit are left out of the answer.                                                                                                  |
+| `cache`     | `{ maxAge?, staleWhileRevalidate? }` | —       | CDN caching for GET responses: `CDN-Cache-Control` (`Vercel-CDN-Cache-Control` on Vercel) with `maxAge` (default `60`) and `staleWhileRevalidate` (default `0`). POST is never cached. |
 
 If `secret` is present but undefined, empty or shorter than 32 characters (an unset environment
 variable), the route answers 500. It never falls back to public access.
@@ -339,7 +339,7 @@ export const GET = createCheckRoute({
 Anyone can read a public route: it shows the tags of the tracked collections, which include
 document ids, and when each was last written.
 
-**POST** — check specific tags:
+**POST** checks specific tags:
 
 ```json
 // Request body (HMAC-signed)
@@ -354,8 +354,8 @@ document ids, and when each was last written.
 
 A tag is stale when its version differs from the client's. A body with no `tags` object gets a 400.
 
-**GET** — full version map for cold-start clients. When the route has a secret, the signature goes
-in the query: `?t=<timestamp>&sig=<hmac>`.
+**GET** returns the full version map, for clients with nothing stored yet. When the route has a
+secret, the signature goes in the query: `?t=<timestamp>&sig=<hmac>`.
 
 ```json
 // Response
