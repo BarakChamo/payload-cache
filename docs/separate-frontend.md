@@ -13,6 +13,9 @@ Payload over HTTP. `payload-cache/remote` gives it the same precise caching:
 
 `payload-cache/remote` doesn't depend on Payload: the frontend needs only Next.js.
 
+Payload and the frontend as two services of **one** Vercel project need no push at all: see
+[Several services in one project](vercel.md#several-services-in-one-project).
+
 Runnable example: [a TV catalogue in two apps](examples.md#two-apps-a-separate-frontend).
 
 ## The client

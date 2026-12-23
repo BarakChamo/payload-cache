@@ -1,0 +1,47 @@
+name: Payload beta
+
+# Runs the SQLite suite against the newest Payload 4 beta, which CI does not: CI pins one version
+# (compat/payload4). A failure here means a new beta broke the plugin; it blocks no pull request.
+# When it passes on a newer beta, move the pins (compat/payload4, e2e/prepare.ts, docs).
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PC_DB: sqlite
+      PC_ORACLE_ITERATIONS: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Install the newest Payload 4 beta
+        working-directory: compat/payload4
+        run: |
+          version=$(npm view payload@beta version)
+          case "${version}" in
+            4.*) echo "Payload ${version}" >> "${GITHUB_STEP_SUMMARY}" ;;
+            *) echo "::error::payload@beta is ${version}, not a Payload 4 version"; exit 1 ;;
+          esac
+          sed -i -E "s/\"4\.0\.0-beta\.[0-9]+\"/\"${version}\"/" package.json
+          bun install
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: npx tsc -p compat/payload4/tsconfig.json
+      - name: Unit and integration tests
+        if: ${{ !cancelled() }}
+        working-directory: compat/payload4
+        run: npx vitest run

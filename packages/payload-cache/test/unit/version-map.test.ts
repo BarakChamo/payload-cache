@@ -1,73 +1,196 @@
-import { describe, expect, it, vi } from 'vitest'
+import type { Payload } from 'payload'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { filterVersionTags } from '../../src/core/version-filter.js'
-import { memoryVersionStore } from '../../src/core/version-store.js'
-import type { VersionStore } from '../../src/core/version-store.js'
+import { isPlainObject } from '../../src/core/guards.js'
+import type { PayloadCacheOptions } from '../../src/core/options.js'
 import type { InvalidationBatch, Transport } from '../../src/core/types.js'
-import { Dispatcher } from '../../src/plugin/dispatcher.js'
-import { memoryTransport } from '../../src/transports/memory.js'
+import { filterVersionTags } from '../../src/core/version-filter.js'
+import type { VersionStore } from '../../src/core/version-store.js'
+import { memoryVersionStore } from '../../src/core/version-store.js'
+import type { CheckRouteOptions } from '../../src/next/check-route.js'
 import { createCheckRoute } from '../../src/next/check-route.js'
-import { signWebhook, SIGNATURE_HEADER } from '../../src/transports/webhook.js'
-import { payloadCache } from '../../src/plugin/index.js'
-import { applyPlugin } from './helpers.js'
+import type { DispatcherOptions } from '../../src/plugin/dispatcher.js'
+import { Dispatcher, waitForInvalidations } from '../../src/plugin/dispatcher.js'
+import { RuntimeCore } from '../../src/plugin/runtime-core.js'
+import { CacheRuntime } from '../../src/plugin/runtime.js'
+import { invalidationTask } from '../../src/plugin/wiring.js'
+import { memoryTransport } from '../../src/transports/memory.js'
+import { SIGNATURE_HEADER, signWebhook } from '../../src/transports/webhook.js'
+import { vercelRuntimeVersionStore } from '../../src/vercel/version-store.js'
+import { fakeReq } from './helpers.js'
+
+/** @description Stands in for Vercel Runtime Cache: entries expire by `ttl` on the (fake) clock. */
+const runtimeCache = new Map<string, { expires: number; value: unknown }>()
+vi.mock('@vercel/functions', () => ({
+	getCache: ({ namespace }: { namespace: string }) => ({
+		get: async (key: string) => {
+			const entry = runtimeCache.get(`${namespace}/${key}`)
+			return entry && entry.expires > Date.now() ? entry.value : null
+		},
+		set: async (key: string, value: unknown, { ttl }: { ttl: number }) => {
+			runtimeCache.set(`${namespace}/${key}`, { expires: Date.now() + ttl * 1000, value })
+		},
+	}),
+}))
+
+const SECRET = 'a'.repeat(32)
+const NOW = Date.parse('2027-01-01T00:00:00Z')
+const HOUR = 3_600_000
+const POSTS = 'pc:c:posts'
+const POST_1 = 'pc:d:posts:1'
+const HEADER = 'pc:g:header'
+const ROUTE = 'http://localhost/api/payload-cache/check'
+
+const scope = {
+	base: 'pc',
+	collections: new Set(['posts', 'media']),
+	globals: new Set(['header']),
+}
+const failing: Transport = { name: 'fail', send: async () => ({ ok: false, reason: 'error' }) }
 
 type LogFn = (msg: string, extra?: Record<string, unknown>) => void
-const log = () => ({
+const makeLog = () => ({
 	debug: vi.fn<LogFn>(),
 	error: vi.fn<LogFn>(),
 	info: vi.fn<LogFn>(),
 	warn: vi.fn<LogFn>(),
 })
-const profiles = { hard: { expire: 0 }, soft: 'max' }
 
-describe('memoryVersionStore', () => {
-	// @lat: [[tests#Version map#Memory store starts at zero and increments]]
-	it('starts tags at version 0', async () => {
-		const store = memoryVersionStore()
-		const result = await store.get(['pc:d:posts:1', 'pc:c:posts'])
-		expect(result.get('pc:d:posts:1')).toBe(0)
-		expect(result.get('pc:c:posts')).toBe(0)
+const makeDispatcher = (options: Partial<DispatcherOptions> = {}) =>
+	new Dispatcher({
+		fallback: 'log',
+		log: makeLog(),
+		profiles: { hard: { expire: 0 }, soft: 'max' },
+		transport: memoryTransport(),
+		...options,
 	})
 
-	it('increments and returns new versions', async () => {
-		const store = memoryVersionStore()
-		const r1 = await store.increment(['pc:d:posts:1'])
-		expect(r1.get('pc:d:posts:1')).toBe(1)
-		const r2 = await store.increment(['pc:d:posts:1', 'pc:c:posts'])
-		expect(r2.get('pc:d:posts:1')).toBe(2)
-		expect(r2.get('pc:c:posts')).toBe(1)
+/** @description Run the plugin's queued-invalidation task with this job input. */
+async function runJob(options: PayloadCacheOptions, input: unknown): Promise<void> {
+	const { handler } = invalidationTask(new CacheRuntime(options), options)
+	if (typeof handler !== 'function') {
+		throw new TypeError('the task handler is expected to be a function')
+	}
+	await Reflect.apply(handler, undefined, [{ input, req: fakeReq({}) }])
+}
+
+const softBatch = (...soft: string[]): InvalidationBatch => ({
+	events: [],
+	hard: [],
+	reason: 'write',
+	soft,
+})
+
+interface Answer {
+	stale: string[]
+	versions: Record<string, number>
+}
+
+/** @description A check route's JSON answer, checked to have the documented shape. */
+async function answerOf(res: Response): Promise<Answer> {
+	expect(res.status).toBe(200)
+	const json: unknown = await res.json()
+	if (!isPlainObject(json) || !isPlainObject(json.versions)) {
+		throw new Error('the check route answered without versions')
+	}
+	const versions: Record<string, number> = {}
+	for (const [tag, version] of Object.entries(json.versions)) {
+		versions[tag] = Number(version)
+	}
+	return { stale: Array.isArray(json.stale) ? json.stale.map(String) : [], versions }
+}
+
+/** @description POST a raw body, signed with `secret` when one is given. */
+async function post(options: CheckRouteOptions, body: string, secret?: string): Promise<Response> {
+	const headers: Record<string, string> =
+		secret === undefined ? {} : { [SIGNATURE_HEADER]: await signWebhook(secret, body) }
+	return createCheckRoute(options)(new Request(ROUTE, { body, headers, method: 'POST' }))
+}
+
+/** @description What a signed check of these client versions answers. */
+const check = async (store: VersionStore, tags: Record<string, unknown>): Promise<Answer> =>
+	answerOf(await post({ secret: SECRET, store }, JSON.stringify({ tags }), SECRET))
+
+const get = async (options: CheckRouteOptions, query = ''): Promise<Response> =>
+	createCheckRoute(options)(new Request(`${ROUTE}${query}`))
+
+beforeEach(() => {
+	vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+	runtimeCache.clear()
+})
+afterEach(() => {
+	vi.unstubAllEnvs()
+	vi.useRealTimers()
+})
+
+describe('version stores', () => {
+	const stores = { memory: memoryVersionStore, 'vercel-runtime': vercelRuntimeVersionStore }
+
+	// @lat: [[tests#Version map#Stores start at zero and rise with every write]]
+	it.each(Object.entries(stores))('%s: starts at zero and rises', async (_name, makeStore) => {
+		const store = makeStore()
+		await expect(store.get([POSTS, POST_1])).resolves.toStrictEqual(
+			new Map([
+				[POSTS, 0],
+				[POST_1, 0],
+			]),
+		)
+		// The clock stands still, so the second write must still raise the version.
+		await expect(store.increment([POSTS])).resolves.toStrictEqual(new Map([[POSTS, NOW]]))
+		await expect(store.increment([POSTS])).resolves.toStrictEqual(new Map([[POSTS, NOW + 1]]))
+		vi.setSystemTime(NOW + HOUR)
+		await expect(store.increment([POSTS])).resolves.toStrictEqual(new Map([[POSTS, NOW + HOUR]]))
 	})
 
-	it('getAll returns only incremented tags', async () => {
-		const store = memoryVersionStore()
-		await store.increment(['pc:d:posts:1'])
-		await store.increment(['pc:c:media'])
-		const all = await store.getAll()
-		expect(all.size).toBe(2)
-		expect(all.get('pc:d:posts:1')).toBe(1)
-		expect(all.get('pc:c:media')).toBe(1)
+	// @lat: [[tests#Version map#The full map lists only written tags]]
+	it.each(Object.entries(stores))('%s: getAll lists written tags', async (_name, makeStore) => {
+		const store = makeStore()
+		await store.increment([POST_1])
+		await store.increment([POSTS])
+		await expect(store.getAll()).resolves.toStrictEqual(
+			new Map([
+				[POST_1, NOW],
+				[POSTS, NOW],
+			]),
+		)
+	})
+
+	// @lat: [[tests#Version map#The Vercel manifest outlives the tags it lists]]
+	it('keeps live tags in the manifest and drops expired ones', async () => {
+		const store = vercelRuntimeVersionStore()
+		await store.increment([POSTS, POST_1])
+		vi.setSystemTime(NOW + 20 * HOUR)
+		await store.increment([POSTS])
+		// The first manifest would have expired by now; posts is still live, posts:1 is not.
+		vi.setSystemTime(NOW + 30 * HOUR)
+		await expect(store.getAll()).resolves.toStrictEqual(new Map([[POSTS, NOW + 20 * HOUR]]))
+		await store.increment([HEADER])
+		const manifest = runtimeCache.get('payload-cache-versions/__version_manifest__')?.value
+		expect(manifest).toStrictEqual({ [HEADER]: NOW + 30 * HOUR, [POSTS]: NOW + 20 * HOUR })
+	})
+
+	// @lat: [[tests#Version map#The Vercel store ignores values it did not write]]
+	it('treats malformed and older-format cache values as missing', async () => {
+		const expires = NOW + HOUR
+		runtimeCache.set(`payload-cache-versions/v:${POSTS}`, { expires, value: 'garbage' })
+		// 0.8.0 stored the manifest as a list of tags.
+		runtimeCache.set('payload-cache-versions/__version_manifest__', { expires, value: [POSTS] })
+		const store = vercelRuntimeVersionStore()
+		await expect(store.getAll()).resolves.toStrictEqual(new Map())
+		await expect(store.increment([POSTS])).resolves.toStrictEqual(new Map([[POSTS, NOW]]))
+		await expect(store.getAll()).resolves.toStrictEqual(new Map([[POSTS, NOW]]))
 	})
 })
 
 describe('filterVersionTags', () => {
-	// @lat: [[tests#Version map#Filter keeps only coarse tags of opted-in collections and globals]]
-	const scope = {
-		base: 'pc',
-		collections: new Set(['posts', 'media']),
-		globals: new Set(['nav']),
-	}
-
-	it('keeps document and collection tags for opted-in collections', () => {
-		const tags = ['pc:d:posts:1', 'pc:c:posts', 'pc:d:media:5', 'pc:c:users']
-		expect(filterVersionTags(tags, scope)).toEqual(['pc:d:posts:1', 'pc:c:posts', 'pc:d:media:5'])
+	// @lat: [[tests#Version map#Filter keeps coarse tags of opted-in entities]]
+	it('keeps document, collection and global tags of opted-in entities', () => {
+		const tags = [POST_1, POSTS, 'pc:d:media:5', HEADER, 'pc:c:users', 'pc:g:settings']
+		expect(filterVersionTags(tags, scope)).toStrictEqual([POST_1, POSTS, 'pc:d:media:5', HEADER])
 	})
 
-	it('keeps global tags for opted-in globals', () => {
-		const tags = ['pc:g:nav', 'pc:g:settings']
-		expect(filterVersionTags(tags, scope)).toEqual(['pc:g:nav'])
-	})
-
-	it('filters out field, value, membership, scope, existence and signed-in tags', () => {
+	// @lat: [[tests#Version map#Filter drops every finer or wider tag kind]]
+	it('drops field, value, membership, scope, existence, signed-in and all tags', () => {
 		const tags = [
 			'pc:f:posts:title',
 			'pc:v:posts:status=abc',
@@ -76,569 +199,310 @@ describe('filterVersionTags', () => {
 			'pc:e:posts',
 			'pc:a:c:posts',
 			'pc:all',
+			'other:c:posts',
 		]
-		expect(filterVersionTags(tags, scope)).toEqual([])
+		expect(filterVersionTags(tags, scope)).toStrictEqual([])
 	})
 
-	it('handles namespaced tags', () => {
-		const nsScope = { base: 'pc:myns', collections: new Set(['posts']), globals: new Set<string>() }
-		const tags = ['pc:myns:d:posts:1', 'pc:myns:c:posts', 'pc:myns:f:posts:title']
-		expect(filterVersionTags(tags, nsScope)).toEqual(['pc:myns:d:posts:1', 'pc:myns:c:posts'])
-	})
-
-	it('handles locale-suffixed tags', () => {
-		const tags = ['pc:d:posts:1@en', 'pc:g:nav@fr']
-		expect(filterVersionTags(tags, scope)).toEqual(['pc:d:posts:1@en', 'pc:g:nav@fr'])
+	// @lat: [[tests#Version map#Filter understands namespaces and locales]]
+	it('handles namespaced and locale-suffixed tags', () => {
+		const namespaced = { ...scope, base: 'pc:site' }
+		expect(filterVersionTags(['pc:site:c:posts', POSTS], namespaced)).toStrictEqual([
+			'pc:site:c:posts',
+		])
+		const localized = ['pc:d:posts:1@en', 'pc:c:posts@en', 'pc:g:header@fr']
+		expect(filterVersionTags(localized, scope)).toStrictEqual(localized)
 	})
 })
 
-describe('Dispatcher version map integration', () => {
-	// @lat: [[tests#Version map#Dispatcher increments on success, not on failure]]
-	it('increments version store on successful send', async () => {
+describe('tracking writes', () => {
+	// @lat: [[tests#Version map#A delivered batch raises its tracked tags]]
+	it('raises soft and hard tracked tags after a successful send', async () => {
 		const store = memoryVersionStore()
-		const scope = { base: 'pc', collections: new Set(['posts']), globals: new Set<string>() }
-		const batch: InvalidationBatch = {
-			events: [],
-			hard: [],
-			reason: 'write',
-			soft: ['pc:c:posts', 'pc:d:posts:1', 'pc:f:posts:title', 'pc:m:posts'],
+		await makeDispatcher({ versionMap: { scope, store } }).dispatch(
+			{ ...softBatch(POST_1, 'pc:f:posts:title', 'pc:c:users'), hard: [HEADER] },
+			{},
+		)
+		await expect(store.getAll()).resolves.toStrictEqual(
+			new Map([
+				[POST_1, NOW],
+				[HEADER, NOW],
+			]),
+		)
+	})
+
+	// @lat: [[tests#Version map#A failed send leaves versions unchanged]]
+	it('raises nothing when the transport and the fallback fail', async () => {
+		const store = memoryVersionStore()
+		const versionMap = { scope, store }
+		await makeDispatcher({ transport: failing, versionMap }).dispatch(softBatch(POSTS), {})
+		await makeDispatcher({ fallback: failing, transport: failing, versionMap }).dispatch(
+			softBatch(POSTS),
+			{},
+		)
+		await expect(store.getAll()).resolves.toStrictEqual(new Map())
+	})
+
+	// @lat: [[tests#Version map#A batch the fallback delivers raises versions]]
+	it.each([false, true])('raises tags the fallback delivered, afterCommit: %s', async (after) => {
+		const store = memoryVersionStore()
+		const fallback: Transport = { ...memoryTransport(), afterCommit: after }
+		const d = makeDispatcher({ fallback, transport: failing, versionMap: { scope, store } })
+		await d.dispatch(softBatch(POSTS), {})
+		await waitForInvalidations()
+		await expect(store.getAll()).resolves.toStrictEqual(new Map([[POSTS, NOW]]))
+	})
+
+	// @lat: [[tests#Version map#The queued job raises versions when it runs]]
+	it('raises tags once the queued job delivers them', async () => {
+		const store = memoryVersionStore()
+		const transport = memoryTransport()
+		const options = { transport, versionMap: { collections: ['posts'], store } }
+		const queue = vi.fn<(job: { input: unknown }) => Promise<void>>(async () => {})
+		const d = makeDispatcher({ fallback: 'job', transport: failing, versionMap: { scope, store } })
+		await d.dispatch(softBatch(POSTS), { jobs: { queue } })
+		await expect(store.getAll()).resolves.toStrictEqual(new Map())
+
+		await runJob(options, queue.mock.calls[0]?.[0].input)
+		expect(transport.all).toStrictEqual(new Set([POSTS]))
+		await expect(store.getAll()).resolves.toStrictEqual(new Map([[POSTS, NOW]]))
+	})
+
+	// @lat: [[tests#Version map#Store errors never fail the write]]
+	it('logs a store error and still reports the invalidation', async () => {
+		const store: VersionStore = {
+			...memoryVersionStore(),
+			increment: async () => {
+				throw new Error('store down')
+			},
 		}
-		const d = new Dispatcher({
-			fallback: 'log',
-			log: log(),
-			profiles,
+		const log = makeLog()
+		const onInvalidate = vi.fn<NonNullable<DispatcherOptions['onInvalidate']>>()
+		const d = makeDispatcher({ log, onInvalidate, versionMap: { scope, store } })
+		await d.dispatch(softBatch(POSTS), {})
+		expect(log.warn).toHaveBeenCalledWith('version map increment failed: Error: store down')
+		expect(onInvalidate).toHaveBeenCalledTimes(1)
+	})
+
+	// @lat: [[tests#Version map#Without the option nothing is tracked]]
+	it('delivers batches without a version store', async () => {
+		const transport = memoryTransport()
+		const log = makeLog()
+		const d = makeDispatcher({ log, transport })
+		await d.dispatch(softBatch(POSTS), {})
+		expect(d.versionStore).toBeUndefined()
+		expect(transport.all).toStrictEqual(new Set([POSTS]))
+		expect(log.warn).not.toHaveBeenCalled()
+	})
+
+	// @lat: [[tests#Version map#The plugin option reaches the dispatcher]]
+	it('scopes the option to the listed entities under the configured tag base', async () => {
+		const store = memoryVersionStore()
+		const runtime = new RuntimeCore({
+			namespace: 'site',
 			transport: memoryTransport(),
-			versionMap: { scope, store },
+			versionMap: { collections: ['posts'], store },
 		})
-		await d.dispatch(batch, {})
-		const versions = await store.get(['pc:c:posts', 'pc:d:posts:1', 'pc:f:posts:title'])
-		expect(versions.get('pc:c:posts')).toBe(1)
-		expect(versions.get('pc:d:posts:1')).toBe(1)
-		// field tag not tracked
-		expect(versions.get('pc:f:posts:title')).toBe(0)
-	})
-
-	it('does not increment on failed send', async () => {
-		const store = memoryVersionStore()
-		const scope = { base: 'pc', collections: new Set(['posts']), globals: new Set<string>() }
-		const batch: InvalidationBatch = {
-			events: [],
-			hard: ['pc:c:posts'],
-			reason: 'write',
-			soft: [],
-		}
-		const failing: Transport = { name: 'fail', send: async () => ({ ok: false, reason: 'error' }) }
-		const d = new Dispatcher({
-			fallback: 'log',
-			log: log(),
-			profiles,
-			transport: failing,
-			versionMap: { scope, store },
-		})
-		await d.dispatch(batch, {})
-		const versions = await store.get(['pc:c:posts'])
-		expect(versions.get('pc:c:posts')).toBe(0)
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the dispatcher only reads the logger
+		const payload = {} as unknown as Payload
+		await runtime
+			.dispatcher(payload)
+			.dispatch(softBatch('pc:site:c:posts', 'pc:site:c:media', 'pc:site:g:header', POSTS), {})
+		await expect(store.getAll()).resolves.toStrictEqual(new Map([['pc:site:c:posts', NOW]]))
 	})
 })
 
-describe('createCheckRoute', () => {
+describe('createCheckRoute: comparing versions', () => {
 	// @lat: [[tests#Version map#Check route returns stale tags]]
-	const SECRET = 'a'.repeat(32)
-
-	async function makeRequest(
-		store: VersionStore,
-		body: unknown,
-		method = 'POST',
-	): Promise<Response> {
-		const handler = createCheckRoute({ secret: SECRET, store })
-		const raw = JSON.stringify(body)
-		const sig = await signWebhook(SECRET, raw)
-		return handler(
-			new Request('http://localhost/api/payload-cache/check', {
-				method,
-				headers: {
-					'Content-Type': 'application/json',
-					[SIGNATURE_HEADER]: sig,
-				},
-				body: raw,
-			}),
-		)
-	}
-
-	it('returns stale tags when server version is higher', async () => {
+	it('returns the tags whose version differs, and every current version', async () => {
 		const store = memoryVersionStore()
-		await store.increment(['pc:d:posts:1', 'pc:c:posts'])
-		await store.increment(['pc:d:posts:1'])
+		await store.increment([POSTS, POST_1])
+		await store.increment([POST_1])
+		await expect(check(store, { [HEADER]: 0, [POSTS]: NOW, [POST_1]: NOW })).resolves.toStrictEqual(
+			{
+				stale: [POST_1],
+				versions: { [HEADER]: 0, [POSTS]: NOW, [POST_1]: NOW + 1 },
+			},
+		)
+	})
 
-		const res = await makeRequest(store, {
-			tags: { 'pc:d:posts:1': 1, 'pc:c:posts': 1 },
+	// @lat: [[tests#Version map#A reset store reports held versions as stale]]
+	it('reports a tag the server no longer knows as stale', async () => {
+		await expect(check(memoryVersionStore(), { [POSTS]: NOW })).resolves.toStrictEqual({
+			stale: [POSTS],
+			versions: { [POSTS]: 0 },
 		})
-		expect(res.status).toBe(200)
-		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual(['pc:d:posts:1'])
-		expect(json.versions['pc:d:posts:1']).toBe(2)
-		expect(json.versions['pc:c:posts']).toBe(1)
 	})
 
-	it('returns empty stale when client is up to date', async () => {
-		const store = memoryVersionStore()
-		await store.increment(['pc:c:posts'])
-
-		const res = await makeRequest(store, { tags: { 'pc:c:posts': 1 } })
-		const json = (await res.json()) as { stale: string[] }
-		expect(json.stale).toEqual([])
+	// @lat: [[tests#Version map#A write after a reset is stale for every older client]]
+	it.each([
+		['one write before the reset', 1],
+		['many writes before the reset', 5],
+	])('never reuses a version after a reset: %s', async (_name, writes) => {
+		const before = memoryVersionStore()
+		for (let i = 0; i < writes; i += 1) {
+			await before.increment([POSTS])
+		}
+		const held = await before.getAll()
+		vi.setSystemTime(NOW + HOUR)
+		const after = memoryVersionStore()
+		await after.increment([POSTS])
+		const { stale } = await check(after, Object.fromEntries(held))
+		expect(stale).toStrictEqual([POSTS])
 	})
 
-	// @lat: [[tests#Version map#Store reset marks tags as stale]]
-	it('treats server=0, client>0 as stale (store reset)', async () => {
-		const store = memoryVersionStore()
-		// Server has never seen this tag (version 0), but client has version 5
-		const res = await makeRequest(store, { tags: { 'pc:c:posts': 5 } })
-		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual(['pc:c:posts'])
-		expect(json.versions['pc:c:posts']).toBe(0)
+	// @lat: [[tests#Version map#A Vercel version that expired and was rewritten is stale]]
+	it('stays correct when a Runtime Cache version expires between writes', async () => {
+		const store = vercelRuntimeVersionStore({ ttl: 60 })
+		await store.increment([POSTS])
+		vi.setSystemTime(NOW + HOUR)
+		await store.increment([POSTS])
+		await expect(check(store, { [POSTS]: NOW })).resolves.toStrictEqual({
+			stale: [POSTS],
+			versions: { [POSTS]: NOW + HOUR },
+		})
 	})
 
-	it('caps tags at maxTags', async () => {
-		const store = memoryVersionStore()
-		await store.increment(['a', 'b', 'c', 'd', 'e'])
-		const handler = createCheckRoute({ secret: SECRET, store, maxTags: 3 })
-		const tags: Record<string, number> = { a: 0, b: 0, c: 0, d: 0, e: 0 }
-		const raw = JSON.stringify({ tags })
-		const sig = await signWebhook(SECRET, raw)
-		const res = await handler(
-			new Request('http://localhost/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
-				body: raw,
-			}),
-		)
-		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(Object.keys(json.versions).length).toBe(3)
+	// @lat: [[tests#Version map#A counting store behind the client is stale]]
+	it('reports stale when a custom counting store is behind the client', async () => {
+		const counting: VersionStore = {
+			...memoryVersionStore(),
+			get: async (tags) => new Map(tags.map((tag) => [tag, 1])),
+		}
+		const { stale } = await check(counting, { [POSTS]: 5 })
+		expect(stale).toStrictEqual([POSTS])
 	})
 
-	// @lat: [[tests#Version map#Check route rejects bad signatures]]
-	it('rejects invalid signature', async () => {
+	// @lat: [[tests#Version map#A client that stores the answer becomes fresh]]
+	it('goes stale on a write and fresh once the client stores the answer', async () => {
 		const store = memoryVersionStore()
-		const handler = createCheckRoute({ secret: SECRET, store })
-		const res = await handler(
-			new Request('http://localhost/api/payload-cache/check', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					[SIGNATURE_HEADER]: 'bad',
-				},
-				body: '{}',
-			}),
-		)
-		expect(res.status).toBe(401)
+		const d = makeDispatcher({ versionMap: { scope, store } })
+		const first = await check(store, { [POSTS]: 0, [POST_1]: 0 })
+		expect(first.stale).toStrictEqual([])
+		await d.dispatch(softBatch(POST_1), {})
+		const second = await check(store, first.versions)
+		expect(second.stale).toStrictEqual([POST_1])
+		const third = await check(store, second.versions)
+		expect(third.stale).toStrictEqual([])
 	})
+})
 
-	it('public mode (no secret) requires tagPrefix', () => {
+describe('createCheckRoute: requests', () => {
+	// @lat: [[tests#Version map#Check route caps the tags of one POST]]
+	it('checks at most maxTags tags', async () => {
+		const body = JSON.stringify({ tags: { a: 0, b: 0, c: 0 } })
 		const store = memoryVersionStore()
-		expect(() => createCheckRoute({ store })).toThrow('tagPrefix')
-	})
-
-	// @lat: [[tests#Version map#Public mode skips authentication]]
-	it('public mode skips HMAC verification', async () => {
-		const store = memoryVersionStore()
-		await store.increment(['pc:c:posts'])
-		const handler = createCheckRoute({ store, tagPrefix: 'pc:' })
-		// POST without any signature header
-		const res = await handler(
-			new Request('http://localhost/api/payload-cache/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ tags: { 'pc:c:posts': 0 } }),
-			}),
-		)
-		expect(res.status).toBe(200)
-		const json = (await res.json()) as { stale: string[] }
-		expect(json.stale).toEqual(['pc:c:posts'])
-	})
-
-	it('public GET returns full map without signature', async () => {
-		const store = memoryVersionStore()
-		await store.increment(['pc:c:posts'])
-		const handler = createCheckRoute({ store, tagPrefix: 'pc:' })
-		const res = await handler(
-			new Request('http://localhost/api/payload-cache/check', { method: 'GET' }),
-		)
-		expect(res.status).toBe(200)
-		const json = (await res.json()) as { versions: Record<string, number> }
-		expect(json.versions['pc:c:posts']).toBe(1)
-	})
-
-	it('public mode still filters by tagPrefix', async () => {
-		const store = memoryVersionStore()
-		await store.increment(['pc:c:posts', 'other:c:posts'])
-		const handler = createCheckRoute({ store, tagPrefix: 'pc:' })
-		const res = await handler(
-			new Request('http://localhost/api/payload-cache/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ tags: { 'pc:c:posts': 0, 'other:c:posts': 0 } }),
-			}),
-		)
-		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual(['pc:c:posts'])
-		expect(json.versions).not.toHaveProperty('other:c:posts')
-	})
-
-	it('GET with cache option adds CDN-Cache-Control header', async () => {
-		const store = memoryVersionStore()
-		await store.increment(['pc:c:posts'])
-		const handler = createCheckRoute({ store, tagPrefix: 'pc:', cache: { maxAge: 30, staleWhileRevalidate: 10 } })
-		const res = await handler(
-			new Request('http://localhost/api/payload-cache/check', { method: 'GET' }),
-		)
-		expect(res.status).toBe(200)
-		expect(res.headers.get('CDN-Cache-Control')).toBe('public, max-age=30, stale-while-revalidate=10')
-		expect(res.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate')
-	})
-
-	it('GET without cache option has no CDN-Cache-Control header', async () => {
-		const store = memoryVersionStore()
-		const handler = createCheckRoute({ store, tagPrefix: 'pc:' })
-		const res = await handler(
-			new Request('http://localhost/api/payload-cache/check', { method: 'GET' }),
-		)
-		expect(res.headers.get('CDN-Cache-Control')).toBeNull()
+		const answer = await answerOf(await post({ maxTags: 2, secret: SECRET, store }, body, SECRET))
+		expect(answer.versions).toStrictEqual({ a: 0, b: 0 })
 	})
 
 	// @lat: [[tests#Version map#Check route filters by tagPrefix]]
-	it('filters by tagPrefix', async () => {
+	it('ignores tags outside tagPrefix in POST and GET', async () => {
 		const store = memoryVersionStore()
-		await store.increment(['pc:c:posts', 'other:c:posts'])
-		const handler = createCheckRoute({ secret: SECRET, store, tagPrefix: 'pc:' })
-		const raw = JSON.stringify({ tags: { 'pc:c:posts': 0, 'other:c:posts': 0 } })
-		const sig = await signWebhook(SECRET, raw)
-		const res = await handler(
-			new Request('http://localhost/api/payload-cache/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
-				body: raw,
-			}),
-		)
-		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		// Only pc: tags returned
-		expect(json.stale).toEqual(['pc:c:posts'])
-		expect(json.versions).not.toHaveProperty('other:c:posts')
+		await store.increment([POSTS, 'other:c:posts'])
+		const body = JSON.stringify({ tags: { [POSTS]: 0, 'other:c:posts': 0 } })
+		const signed = { secret: SECRET, store, tagPrefix: 'pc:' }
+		await expect(answerOf(await post(signed, body, SECRET))).resolves.toStrictEqual({
+			stale: [POSTS],
+			versions: { [POSTS]: NOW },
+		})
+		const all = await answerOf(await get({ store, tagPrefix: 'pc:' }))
+		expect(all.versions).toStrictEqual({ [POSTS]: NOW })
 	})
 
-	it('handles empty tags object', async () => {
+	// @lat: [[tests#Version map#Check route ignores versions that are not numbers]]
+	it('skips non-numeric versions and accepts an empty object', async () => {
 		const store = memoryVersionStore()
-		await store.increment(['pc:c:posts'])
-		const res = await makeRequest(store, { tags: {} })
-		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual([])
-		expect(json.versions).toEqual({})
+		await store.increment([POSTS])
+		const empty = { stale: [], versions: {} }
+		await expect(check(store, { [POSTS]: 'bad', [POST_1]: null })).resolves.toStrictEqual(empty)
+		await expect(check(store, {})).resolves.toStrictEqual(empty)
 	})
 
-	it('ignores non-numeric version values in client tags', async () => {
-		const store = memoryVersionStore()
-		await store.increment(['pc:c:posts'])
-		const res = await makeRequest(store, { tags: { 'pc:c:posts': 'bad', 'pc:c:media': null } })
-		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual([])
-		expect(json.versions).toEqual({})
-	})
-
-	it('returns invalid JSON as 400', async () => {
-		const store = memoryVersionStore()
-		const handler = createCheckRoute({ secret: SECRET, store })
-		const body = 'not json'
-		const sig = await signWebhook(SECRET, body)
-		const res = await handler(
-			new Request('http://localhost/api/payload-cache/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
-				body,
-			}),
-		)
-		expect(res.status).toBe(400)
-	})
-
-	it('returns missing tags field as 400', async () => {
-		const store = memoryVersionStore()
-		const res = await makeRequest(store, { notags: true })
-		expect(res.status).toBe(400)
-	})
+	// @lat: [[tests#Version map#Check route answers 400 to malformed bodies]]
+	it.each(['not json', '', 'null', '[]', '1', '{}', '{"tags":null}', '{"tags":[1]}'])(
+		'answers 400 to %j',
+		async (body) => {
+			const store = memoryVersionStore()
+			const signed = await post({ secret: SECRET, store }, body, SECRET)
+			expect(signed.status).toBe(400)
+			const open = await post({ store, tagPrefix: 'pc:' }, body)
+			expect(open.status).toBe(400)
+		},
+	)
 })
 
-describe('opt-in behavior', () => {
-	const base = () => ({
-		collections: [
-			{ fields: [], slug: 'posts' },
-			{ fields: [], slug: 'payload-preferences' },
-		],
-		globals: [{ fields: [], slug: 'header' }],
+describe('createCheckRoute: access', () => {
+	const EMPTY = '{"tags":{}}'
+
+	// @lat: [[tests#Version map#Check route rejects bad signatures]]
+	it('answers 401 to a missing or wrong signature', async () => {
+		const options = { secret: SECRET, store: memoryVersionStore(), tagPrefix: 'pc:' }
+		const statuses = await Promise.all([
+			post(options, EMPTY),
+			post(options, EMPTY, 'b'.repeat(32)),
+			get(options),
+			get(options, `?t=${Math.floor(NOW / 1000)}&sig=bad`),
+		])
+		expect(statuses.map((res) => res.status)).toStrictEqual([401, 401, 401, 401])
 	})
 
-	it('without versionMap, dispatcher has no versionStore', () => {
-		const d = new Dispatcher({
-			fallback: 'log',
-			log: log(),
-			profiles,
-			transport: memoryTransport(),
-		})
-		expect(d.versionStore).toBeUndefined()
-	})
-
-	it('without versionMap, dispatching does not throw or track', async () => {
-		const batch: InvalidationBatch = {
-			events: [],
-			hard: ['pc:c:posts'],
-			reason: 'write',
-			soft: ['pc:d:posts:1'],
-		}
-		const d = new Dispatcher({
-			fallback: 'log',
-			log: log(),
-			profiles,
-			transport: memoryTransport(),
-		})
-		// Should complete without error and without any version tracking
-		await d.dispatch(batch, {})
-	})
-
-	it('plugin config without versionMap does not alter behavior', () => {
-		const config = applyPlugin(payloadCache(), base())
-		// Plugin should still work, endpoints registered, etc.
-		expect(config.endpoints?.map((e) => `${e.method} ${e.path}`)).toContain(
-			'post /payload-cache/purge',
-		)
-	})
-
-	it('plugin config with versionMap wires it into the runtime', () => {
+	// @lat: [[tests#Version map#A signed GET returns the full map]]
+	it('accepts a GET signed in the query', async () => {
 		const store = memoryVersionStore()
-		const config = applyPlugin(
-			payloadCache({
-				versionMap: { collections: ['posts'], globals: ['header'], store },
-			}),
-			base(),
-		)
-		// Plugin should still work
-		expect(config.endpoints?.map((e) => `${e.method} ${e.path}`)).toContain(
-			'post /payload-cache/purge',
-		)
+		await store.increment([POSTS])
+		const t = String(Math.floor(NOW / 1000))
+		const signature = await signWebhook(SECRET, t)
+		const sig = signature.split('v1=').at(-1)
+		const answer = await answerOf(await get({ secret: SECRET, store }, `?t=${t}&sig=${sig}`))
+		expect(answer.versions).toStrictEqual({ [POSTS]: NOW })
 	})
-})
 
-describe('end-to-end: dispatcher \u2192 version store \u2192 check route', () => {
-	const SECRET = 'b'.repeat(32)
-
-	it('write increments versions that the check route then reports as stale', async () => {
+	// @lat: [[tests#Version map#A misconfigured secret never opens the route]]
+	it.each([undefined, '', 'short'])('answers 500 when secret is %j', async (secret) => {
 		const store = memoryVersionStore()
-		const scope = {
-			base: 'pc',
-			collections: new Set(['posts', 'media']),
-			globals: new Set(['header']),
-		}
-		const transport = memoryTransport()
-		const d = new Dispatcher({
-			fallback: 'log',
-			log: log(),
-			profiles,
-			transport,
-			versionMap: { scope, store },
-		})
-
-		// Client starts with version 0 for everything (first visit)
-		const clientVersions: Record<string, number> = {
-			'pc:c:posts': 0,
-			'pc:d:posts:1': 0,
-			'pc:d:media:5': 0,
-			'pc:g:header': 0,
-		}
-
-		// First check: nothing stale (server also at 0)
-		const handler = createCheckRoute({ secret: SECRET, store })
-		let raw = JSON.stringify({ tags: clientVersions })
-		let sig = await signWebhook(SECRET, raw)
-		let res = await handler(
-			new Request('http://localhost/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
-				body: raw,
-			}),
-		)
-		let json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual([])
-
-		// Simulate a write that invalidates posts:1 and the posts list
-		await d.dispatch(
-			{
-				events: [],
-				hard: [],
-				reason: 'write',
-				soft: [
-					'pc:c:posts',
-					'pc:d:posts:1',
-					'pc:f:posts:title',
-					'pc:m:posts',
-					'pc:p:posts',
-				],
-			},
-			{},
-		)
-
-		// Second check: posts:1 and posts list are stale
-		raw = JSON.stringify({ tags: clientVersions })
-		sig = await signWebhook(SECRET, raw)
-		res = await handler(
-			new Request('http://localhost/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
-				body: raw,
-			}),
-		)
-		json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual(['pc:c:posts', 'pc:d:posts:1'])
-		expect(json.versions['pc:c:posts']).toBe(1)
-		expect(json.versions['pc:d:posts:1']).toBe(1)
-		expect(json.versions['pc:d:media:5']).toBe(0)
-		expect(json.versions['pc:g:header']).toBe(0)
-
-		// Client updates its local versions
-		for (const [tag, v] of Object.entries(json.versions)) {
-			clientVersions[tag] = v
-		}
-
-		// Third check: nothing stale anymore
-		raw = JSON.stringify({ tags: clientVersions })
-		sig = await signWebhook(SECRET, raw)
-		res = await handler(
-			new Request('http://localhost/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
-				body: raw,
-			}),
-		)
-		json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual([])
-
-		// Simulate a global update
-		await d.dispatch(
-			{ events: [], hard: ['pc:g:header'], reason: 'write', soft: [] },
-			{},
-		)
-
-		// Fourth check: only header is stale
-		raw = JSON.stringify({ tags: clientVersions })
-		sig = await signWebhook(SECRET, raw)
-		res = await handler(
-			new Request('http://localhost/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
-				body: raw,
-			}),
-		)
-		json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual(['pc:g:header'])
-		expect(json.versions['pc:g:header']).toBe(1)
+		await store.increment([POSTS])
+		const options = { secret, store, tagPrefix: 'pc:' }
+		const answers = await Promise.all([post(options, EMPTY), get(options)])
+		expect(answers.map((res) => res.status)).toStrictEqual([500, 500])
 	})
 
-	it('collections not in scope are never tracked', async () => {
+	// @lat: [[tests#Version map#Public mode requires tagPrefix]]
+	it('throws in public mode without a tagPrefix', () => {
 		const store = memoryVersionStore()
-		// Only posts opted in, not media
-		const scope = {
-			base: 'pc',
-			collections: new Set(['posts']),
-			globals: new Set<string>(),
-		}
-		const d = new Dispatcher({
-			fallback: 'log',
-			log: log(),
-			profiles,
-			transport: memoryTransport(),
-			versionMap: { scope, store },
-		})
-
-		await d.dispatch(
-			{
-				events: [],
-				hard: [],
-				reason: 'write',
-				soft: ['pc:c:posts', 'pc:d:posts:1', 'pc:c:media', 'pc:d:media:5'],
-			},
-			{},
-		)
-
-		const versions = await store.getAll()
-		expect(versions.has('pc:c:posts')).toBe(true)
-		expect(versions.has('pc:d:posts:1')).toBe(true)
-		expect(versions.has('pc:c:media')).toBe(false)
-		expect(versions.has('pc:d:media:5')).toBe(false)
+		expect(() => createCheckRoute({ store })).toThrow('requires tagPrefix')
+		expect(() => createCheckRoute({ store, tagPrefix: '' })).toThrow('requires tagPrefix')
 	})
 
-	it('version store errors do not fail the dispatch', async () => {
-		const failingStore: VersionStore = {
-			async increment() {
-				throw new Error('store down')
-			},
-			async get(tags) {
-				return new Map(tags.map((t) => [t, 0]))
-			},
-			async getAll() {
-				return new Map()
-			},
-		}
-		const scope = { base: 'pc', collections: new Set(['posts']), globals: new Set<string>() }
-		const l = log()
-		const d = new Dispatcher({
-			fallback: 'log',
-			log: l,
-			profiles,
-			transport: memoryTransport(),
-			versionMap: { scope, store: failingStore },
-		})
-
-		// Should not throw
-		await d.dispatch(
-			{ events: [], hard: [], reason: 'write', soft: ['pc:c:posts'] },
-			{},
-		)
-		// Should have warned
-		expect(l.warn).toHaveBeenCalledWith(expect.stringContaining('version map increment failed'))
-	})
-
-	it('multiple writes accumulate versions correctly', async () => {
+	// @lat: [[tests#Version map#Public mode skips authentication]]
+	it('answers unsigned POST and GET in public mode', async () => {
 		const store = memoryVersionStore()
-		const scope = { base: 'pc', collections: new Set(['posts']), globals: new Set<string>() }
-		const d = new Dispatcher({
-			fallback: 'log',
-			log: log(),
-			profiles,
-			transport: memoryTransport(),
-			versionMap: { scope, store },
-		})
+		await store.increment([POSTS])
+		const options = { store, tagPrefix: 'pc:' }
+		const checked = await answerOf(await post(options, JSON.stringify({ tags: { [POSTS]: 0 } })))
+		expect(checked.stale).toStrictEqual([POSTS])
+		const all = await answerOf(await get(options))
+		expect(all.versions).toStrictEqual({ [POSTS]: NOW })
+	})
 
-		// 3 writes to posts:1
-		for (let i = 0; i < 3; i++) {
-			await d.dispatch(
-				{ events: [], hard: [], reason: 'write', soft: ['pc:c:posts', 'pc:d:posts:1'] },
-				{},
-			)
-		}
+	// @lat: [[tests#Version map#GET carries CDN headers only with the cache option]]
+	it('sets the CDN header of the platform, and none without cache', async () => {
+		const options = { store: memoryVersionStore(), tagPrefix: 'pc:' }
+		const plain = await get(options)
+		expect(plain.headers.get('CDN-Cache-Control')).toBeNull()
+		expect(plain.headers.get('Cache-Control')).toBeNull()
 
-		const versions = await store.get(['pc:c:posts', 'pc:d:posts:1'])
-		expect(versions.get('pc:c:posts')).toBe(3)
-		expect(versions.get('pc:d:posts:1')).toBe(3)
-
-		// Client at version 2 sees stale
-		const handler = createCheckRoute({ secret: SECRET, store })
-		const raw = JSON.stringify({ tags: { 'pc:c:posts': 2, 'pc:d:posts:1': 2 } })
-		const sig = await signWebhook(SECRET, raw)
-		const res = await handler(
-			new Request('http://localhost/check', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: sig },
-				body: raw,
-			}),
+		const cache = { maxAge: 30, staleWhileRevalidate: 10 }
+		vi.stubEnv('VERCEL', undefined)
+		const elsewhere = await get({ ...options, cache })
+		expect(elsewhere.headers.get('CDN-Cache-Control')).toBe(
+			'public, max-age=30, stale-while-revalidate=10',
 		)
-		const json = (await res.json()) as { stale: string[]; versions: Record<string, number> }
-		expect(json.stale).toEqual(['pc:c:posts', 'pc:d:posts:1'])
-		expect(json.versions['pc:c:posts']).toBe(3)
+		expect(elsewhere.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate')
+
+		vi.stubEnv('VERCEL', '1')
+		const vercel = await get({ ...options, cache: {} })
+		expect(vercel.headers.get('Vercel-CDN-Cache-Control')).toBe('public, max-age=60')
+		expect(vercel.headers.get('CDN-Cache-Control')).toBeNull()
 	})
 })

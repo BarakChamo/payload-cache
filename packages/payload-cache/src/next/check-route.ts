@@ -1,14 +1,20 @@
-import { SIGNATURE_HEADER, verifyWebhook } from '../transports/webhook.js'
-import type { VersionStore } from '../core/version-store.js'
 import { readEnv } from '../core/env.js'
+import { isNonEmptyString, isPlainObject } from '../core/guards.js'
+import type { VersionStore } from '../core/version-store.js'
+import { SIGNATURE_HEADER, verifyWebhook } from '../transports/webhook.js'
 
 export interface CheckRouteOptions {
 	/**
-	 * @description The secret shared with the client's `signRequest`. Omit for a public
-	 * (unauthenticated) endpoint — requires `tagPrefix` so only opted-in tags are exposed.
+	 * @description The secret shared with the client, which signs with `signWebhook`; at least 32
+	 * characters. Leave the option out for a public (unauthenticated) endpoint, which requires
+	 * `tagPrefix` so only opted-in tags are exposed. When it is present but undefined or too short
+	 * (an unset environment variable), the route answers 500 instead of becoming public.
 	 */
 	secret?: string | undefined
-	/** @description The version store (the same one passed to `payloadCache({ versionMap: { store } })`). */
+	/**
+	 * @description The version store (the same one passed to `payloadCache({ versionMap: { store }
+	 * })`).
+	 */
 	store: VersionStore
 	/**
 	 * @description Only accept tags with this prefix (your plugin's `prefix[:namespace]:`).
@@ -17,7 +23,7 @@ export interface CheckRouteOptions {
 	tagPrefix?: string
 	/**
 	 * @description Maximum tags a single POST may check. Bounds latency and protects the store from
-	 * unbounded lookups. @default 256
+	 * unbounded lookups. @default 256.
 	 */
 	maxTags?: number
 	/**
@@ -26,21 +32,47 @@ export interface CheckRouteOptions {
 	 * without hitting the function. POST is never cached.
 	 */
 	cache?: {
-		/** @description Seconds the CDN may serve the GET response. @default 60 */
+		/** @description Seconds the CDN may serve the GET response. @default 60. */
 		maxAge?: number
-		/** @description Seconds the CDN may serve stale while revalidating. @default 0 */
+		/** @description Seconds the CDN may serve stale while revalidating. @default 0. */
 		staleWhileRevalidate?: number
 	}
 }
 
 const DEFAULT_MAX_TAGS = 256
 
-interface CheckRequest {
-	tags?: Record<string, unknown>
+const refuse = (status: number, error: string) => Response.json({ error }, { status })
+
+/** @description Whether a GET carries a valid `?t=<timestamp>&sig=<hmac>`. */
+async function hasSignedQuery(secret: string, request: Request): Promise<boolean> {
+	const query = new URL(request.url).searchParams
+	const timestamp = query.get('t') ?? ''
+	return verifyWebhook(secret, timestamp, `t=${timestamp},v1=${query.get('sig') ?? ''}`)
 }
 
-function isAuthenticated(secret: string | undefined): secret is string {
-	return secret !== undefined && secret.length >= 32
+function cdnHeaders(cache: CheckRouteOptions['cache']): Record<string, string> {
+	if (!cache) {
+		return {}
+	}
+	const swr = cache.staleWhileRevalidate ?? 0
+	const name = readEnv('VERCEL') === undefined ? 'CDN-Cache-Control' : 'Vercel-CDN-Cache-Control'
+	return {
+		'Cache-Control': 'public, max-age=0, must-revalidate',
+		[name]: `public, max-age=${cache.maxAge ?? 60}${swr > 0 ? `, stale-while-revalidate=${swr}` : ''}`,
+	}
+}
+
+/** @description The `tags` object of a POST body, or the reason it can't be read. */
+function parseTags(body: string): Record<string, unknown> | string {
+	let payload: unknown
+	try {
+		payload = JSON.parse(body)
+	} catch {
+		return 'invalid JSON'
+	}
+	return isPlainObject(payload) && isPlainObject(payload.tags)
+		? payload.tags
+		: 'missing or invalid "tags" object'
 }
 
 /**
@@ -58,101 +90,51 @@ function isAuthenticated(secret: string | undefined): secret is string {
 export function createCheckRoute(
 	options: CheckRouteOptions,
 ): (request: Request) => Promise<Response> {
-	const authenticated = isAuthenticated(options.secret)
-	if (!authenticated && !options.tagPrefix) {
+	const { cache, maxTags = DEFAULT_MAX_TAGS, secret, store, tagPrefix = '' } = options
+	// Public only when the option is left out: `secret: process.env.UNSET` must not open the route.
+	const isPublic = !('secret' in options)
+	if (isPublic && !isNonEmptyString(tagPrefix)) {
 		throw new Error(
 			'[payload-cache] createCheckRoute: public mode (no secret) requires tagPrefix to scope accessible tags',
 		)
 	}
 
-	return async (request: Request) => {
-		const store = options.store
-		const method = request.method.toUpperCase()
+	const answerAll = async () => {
+		const all = await store.getAll()
+		const versions = Object.fromEntries([...all].filter(([tag]) => tag.startsWith(tagPrefix)))
+		return Response.json({ versions }, { headers: cdnHeaders(cache) })
+	}
 
-		if (method === 'GET') {
-			if (authenticated) {
-				const url = new URL(request.url)
-				const sig = url.searchParams.get('sig')
-				const ts = url.searchParams.get('t') ?? ''
-				if (!sig || !(await verifyWebhook(options.secret!, ts, `t=${ts},v1=${sig}`))) {
-					return Response.json({ error: 'invalid signature' }, { status: 401 })
-				}
-			}
-			const all = await store.getAll()
-			const versions: Record<string, number> = {}
-			const { tagPrefix } = options
-			for (const [tag, v] of all) {
-				if (tagPrefix === undefined || tag.startsWith(tagPrefix)) {
-					versions[tag] = v
-				}
-			}
-			const headers: Record<string, string> = { 'content-type': 'application/json' }
-			if (options.cache) {
-				const maxAge = options.cache.maxAge ?? 60
-				const swr = options.cache.staleWhileRevalidate ?? 0
-				let directive = `public, max-age=${maxAge}`
-				if (swr > 0) {
-					directive += `, stale-while-revalidate=${swr}`
-				}
-				const onVercel = readEnv('VERCEL') !== undefined
-				headers[onVercel ? 'Vercel-CDN-Cache-Control' : 'CDN-Cache-Control'] = directive
-				headers['Cache-Control'] = 'public, max-age=0, must-revalidate'
-			}
-			return new Response(JSON.stringify({ versions }), { status: 200, headers })
+	const answerTags = async (body: string) => {
+		const tags = parseTags(body)
+		if (typeof tags === 'string') {
+			return refuse(400, tags)
 		}
-
-		// POST: check specific tags
-		const body = await request.text()
-		if (authenticated) {
-			if (!(await verifyWebhook(options.secret!, body, request.headers.get(SIGNATURE_HEADER)))) {
-				return Response.json({ error: 'invalid signature' }, { status: 401 })
-			}
-		}
-
-		let payload: CheckRequest
-		try {
-			payload = JSON.parse(body) as CheckRequest
-		} catch {
-			return Response.json({ error: 'invalid JSON' }, { status: 400 })
-		}
-
-		const clientTags = payload.tags
-		if (!clientTags || typeof clientTags !== 'object') {
-			return Response.json({ error: 'missing or invalid "tags" object' }, { status: 400 })
-		}
-
-		const { tagPrefix } = options
-		const maxTags = options.maxTags ?? DEFAULT_MAX_TAGS
-		const requestedTags: string[] = []
-		const clientVersions = new Map<string, number>()
-		for (const [tag, version] of Object.entries(clientTags)) {
-			if (typeof version !== 'number') {
-				continue
-			}
-			if (tagPrefix !== undefined && !tag.startsWith(tagPrefix)) {
-				continue
-			}
-			requestedTags.push(tag)
-			clientVersions.set(tag, version)
-			if (requestedTags.length >= maxTags) {
-				break
-			}
-		}
-
-		const serverVersions = await store.get(requestedTags)
-		const stale: string[] = []
-		const versions: Record<string, number> = {}
-		for (const tag of requestedTags) {
-			const sv = serverVersions.get(tag) ?? 0
-			versions[tag] = sv
-			const cv = clientVersions.get(tag) ?? 0
-			// sv > cv: server has a newer version.
-			// sv === 0 && cv > 0: store was reset (TTL, region change); treat as unknown → stale.
-			if (sv > cv || (sv === 0 && cv > 0)) {
-				stale.push(tag)
-			}
-		}
-
+		const requested = Object.entries(tags)
+			.filter(([tag, version]) => typeof version === 'number' && tag.startsWith(tagPrefix))
+			.slice(0, maxTags)
+		const current = await store.get(requested.map(([tag]) => tag))
+		const versions = Object.fromEntries(requested.map(([tag]) => [tag, current.get(tag) ?? 0]))
+		// Any difference is stale: a lower server version means the store was reset since.
+		const stale = requested
+			.filter(([tag, version]) => versions[tag] !== version)
+			.map(([tag]) => tag)
 		return Response.json({ stale, versions })
+	}
+
+	return async (request: Request) => {
+		if (!isPublic && (secret === undefined || secret.length < 32)) {
+			return refuse(500, 'payload-cache check route has no secret configured')
+		}
+		if (request.method.toUpperCase() === 'GET') {
+			return secret === undefined || (await hasSignedQuery(secret, request))
+				? answerAll()
+				: refuse(401, 'invalid signature')
+		}
+		const body = await request.text()
+		const signature = request.headers.get(SIGNATURE_HEADER)
+		return secret === undefined || (await verifyWebhook(secret, body, signature))
+			? answerTags(body)
+			: refuse(401, 'invalid signature')
 	}
 }

@@ -5,7 +5,7 @@ request and hands the batch to `transport`; if that can't run, it hands it to `f
 
 | Transport                                        | Import                                  | Use when                                                                                                                                              |
 | ------------------------------------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nextTransport()` (default)                      | `payload-cache` or `payload-cache/next` | Payload runs inside the Next.js app that serves the pages                                                                                             |
+| `nextTransport()` (default)                      | `payload-cache` or `payload-cache/next` | Payload runs inside the Next.js app that serves the pages, or in another service of the same Vercel project                                           |
 | `webhookTransport()` + `createRevalidateRoute()` | `payload-cache`, `payload-cache/next`   | Payload and the frontend are separate deployments; as a fallback for out-of-request writes                                                            |
 | `vercelTransport()`                              | `payload-cache/vercel`                  | Occasional writes from outside the app (scripts, jobs, a separate CMS with few edits); works from anywhere with an API token. Rate limited: see below |
 | `vercelEdgeCacheTransport()`                     | `payload-cache/vercel`                  | Purging the CDN (`createPublicApiRoute` answers) and ISR from inside a Vercel Function, with no token or REST rate limit                              |
@@ -31,6 +31,9 @@ Configure it with `nextTransport({ raceWindowMs: 3000 })`, or `0` to disable.
 Batches marked immediate use `updateTag` when called from a Server Action, so the action's response
 shows fresh data. Elsewhere they use `revalidateTag(tag, { expire: 0 })`. Disable `updateTag` with
 `nextTransport({ useUpdateTag: false })`.
+
+On Vercel it also reaches the other services of the same project; see
+[Several services in one project](vercel.md#several-services-in-one-project).
 
 When there's no request (a script, a seed, `instrumentation.ts`, a job run by `autoRun`),
 `revalidateTag` throws. The transport reports this and the [fallback](#fallbacks) runs. Writes

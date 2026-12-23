@@ -28,7 +28,7 @@ run), `--no-pack` (reuse the last tarball), `--only scenarios|q5`.
 1. `npm run pack:local` in `packages/payload-cache` and installs the tarball into a copy of the
    example under `$TMPDIR/payload-cache-e2e/<example>-p<version>/` (`E2E_APPS_DIR` overrides it)
    (checked byte for byte against the tarball; never a symlink). For Payload 4 it pins `payload` and
-   `@payloadcms/*` to 4.0.0-beta.12.
+   `@payloadcms/*` to 4.0.0-beta.15.
 2. Deletes the work copy's `.next` (cached data from an earlier run would describe the previous
    database), creates a fresh database, `payload run src/seed.ts`, `next build`, `next start` on a
    free port. For the website example it then checks `.next/prerender-manifest.json`: no
@@ -130,3 +130,29 @@ paced.
 window, per endpoint), and the transport's retries then waited out a 60 s `retry-after` until the
 function hit its 300 s limit. The transport now fails fast (`maxRetryWaitMs`, default 5 s) and hands
 the batch to the fallback. The docs recommend it for rare writes only: see docs/transports.md.
+
+### Two services in one project (2026-12-23)
+
+[Vercel Services](https://vercel.com/docs/services) (beta), Next.js 16.5.0, functions in iad1. `web`
+at `/` with a binding to `admin`; `admin` with `basePath: '/admin'` and a route that sends a batch
+through one transport. Not a Payload app: the route calls the packed library's transports directly.
+
+Each case primed four caches in `web` (an ISR page, a `"use cache: remote"` entry, a Runtime Cache
+entry, a CDN response with `Vercel-Cache-Tag`), checked they were stable, wrote once from `admin`
+with `raceWindowMs: 0`, and polled for 12 s. Times are from the write's answer to the first new
+version, for soft and hard tags: two production runs and one preview run for the first three rows.
+
+| Sent from `admin` with                                 | Result in `web`                                                                                |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `nextTransport()`                                      | all four caches fresh in 0.4–3.5 s                                                             |
+| `vercelEdgeCacheTransport()`                           | all four fresh in 0.4–2.8 s                                                                    |
+| `vercelRuntimeCacheTransport()`                        | all four fresh in 0.4–1.7 s                                                                    |
+| `webhookTransport()` to `VERCEL_URL`, no bypass header | 401 in production and preview; all four stayed stale                                           |
+| `webhookTransport()` to `VERCEL_URL`, bypass header    | all four fresh in 0.4–1.9 s (preview)                                                          |
+| `webhookTransport()` over a binding from `admin`       | not possible: the deploy fails with "declares a circular service binding: web -> admin -> web" |
+
+**Isolation.** A hard write in the preview expired the preview's four entries and none of
+production's, and the reverse, with each of the first three transports.
+
+**Remote client.** `createRemoteClient` with `${ADMIN_URL}/admin/cms-api` got its tags and ETag
+through the binding, and its second read reused the kept body.

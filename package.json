@@ -26,7 +26,6 @@
 		"check:dependencies": "bun audit --prod --audit-level=high --ignore=GHSA-qmhq-mh7j-xr7c --ignore=GHSA-77w5-j825-v4qm",
 		"build": "bun run --cwd packages/payload-cache build",
 		"pack:local": "bun run --cwd packages/payload-cache pack:local",
-		"release": "cd packages/payload-cache && npm publish --access public",
 		"release:dry": "cd packages/payload-cache && npm publish --access public --dry-run",
 		"setup:git": "git config blame.ignoreRevsFile .git-blame-ignore-revs",
 		"generate": "bun run build && bun run --cwd examples/website generate && bun run --cwd examples/without-cache-components generate && bun run --cwd examples/streaming generate && bun run --cwd examples/streaming-cms generate && bun run --cwd examples/streaming-web generate"

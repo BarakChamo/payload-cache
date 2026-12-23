@@ -3,6 +3,59 @@
 All notable changes to `payload-cache`. Versions follow [semver](https://semver.org): before 1.0,
 a minor version adds features or changes behavior, and a patch version only fixes bugs.
 
+## 0.8.1
+
+Fixes the version map added in 0.8.0. If you don't use `versionMap` or `createCheckRoute`, this
+release changes nothing for you.
+
+### Fixed
+
+- **`createCheckRoute` no longer becomes public when its secret is missing.** With `tagPrefix` set,
+  a `secret` that was undefined, empty or shorter than 32 characters (an unset environment variable)
+  turned signature checks off, and anyone could read the tracked tags and versions. The route now
+  answers 500, like `createRevalidateRoute`. It is public only when the `secret` option is left out,
+  so remove `secret: undefined` if you pass it on purpose.
+- **Clients no longer keep stale data after a version store loses its versions.** Counters restarted
+  from 1 after a restart or an expiry (one day after a tag's last write on Vercel), so a client that
+  held version 5 was told version 1 was fresh. Versions are now the time of the write in
+  milliseconds, and any difference counts as stale. Existing clients refetch each tag once after its
+  next write. **Read versions as 64-bit integers or doubles: they no longer fit in 32 bits.**
+- **Writes delivered by the fallback, or by its queued job, raise versions.** Edits from scripts,
+  seeds and other places outside a request updated the pages but were never reported to clients.
+- **`GET` on the check route lists every live tag on Vercel.** The Runtime Cache entry that lists
+  the tags expired a day after the last _new_ tag, even while its tags were still in use.
+- **A `POST` body of `null` or with a `tags` list answers 400.** `null` threw, and a list was
+  accepted as empty.
+
+### Changed
+
+- Docs: which transport to use when Payload and the frontend are
+  [two services of one Vercel project](docs/vercel.md#several-services-in-one-project). The default
+  one works.
+- Tested against Payload 4.0.0-beta.15 (was beta.12). No code change was needed.
+
+## 0.8.0
+
+Published to npm by hand, without provenance. 0.7.0 and 0.7.1 were tagged but never published, so
+their changes first shipped here.
+
+### Added
+
+- **Version map** (tagged as 0.7.0). `payloadCache({ versionMap: { collections, globals, store } })`
+  tracks a version per document, collection and global tag. Mobile apps and SPAs send the versions
+  they hold to `createCheckRoute` and learn which of their cached data is stale. Off by default.
+  Stores: `memoryVersionStore()` and `vercelRuntimeVersionStore()`. See
+  [Version map](docs/configuration.md#version-map).
+- **Public check route** ([#30](https://github.com/BarakChamo/payload-cache/pull/30)). Leave
+  `secret` out and set `tagPrefix` for clients that can't hold a secret. `cache: { maxAge }` lets
+  the CDN serve `GET` answers.
+
+### Fixed
+
+- Version map fixes tagged as 0.7.1 ([#29](https://github.com/BarakChamo/payload-cache/pull/29)): a
+  tag the server no longer knows is reported as stale, the Vercel store reads and writes tags in
+  parallel, and `maxTags` (default 256) caps the tags one request may check.
+
 ## 0.6.1
 
 ### Fixed

@@ -4,7 +4,7 @@ import { envFlag } from './env.js'
 import { isRecord } from './guards.js'
 import { resolveMaxAge } from './read-options.js'
 import type { InvalidationProfile, InvalidationReport, Transport } from './types.js'
-import type { VersionStore } from './version-store.js'
+import type { VersionMapOptions } from './version-store.js'
 
 /**
  * @description Caching for reads that do not go through `createCache` (plain `payload.find()` and friends,
@@ -199,14 +199,7 @@ export interface PayloadCacheOptions {
 	 * @description Track tag versions for client-side cache validation. Clients call a check endpoint
 	 * with their cached tag versions; the server responds with which are stale.
 	 */
-	versionMap?: {
-		/** @description Only these collections get version-tracked. */
-		collections?: string[]
-		/** @description Only these globals get version-tracked. */
-		globals?: string[]
-		/** @description Storage backend for the version counters. */
-		store: VersionStore
-	}
+	versionMap?: VersionMapOptions
 	/** @description Log every read/write tag decision. Also: env `PAYLOAD_CACHE_DEBUG=1`. */
 	debug?: boolean
 	/** @description Admin purge endpoint and dashboard panel. */

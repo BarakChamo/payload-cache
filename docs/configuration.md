@@ -221,33 +221,40 @@ transport whose sends expire its entries. Your transport must expire the same ta
 ## Version map
 
 The version map lets clients (mobile apps, SPAs, other services) check which of their locally
-cached data is stale without re-fetching every resource. The plugin tracks a monotonic version
-counter per cache tag: each invalidation increments the counter. A client sends its last-known
-versions; the server responds with which tags have moved.
+cached data is stale without re-fetching every resource. The plugin keeps a version per cache tag,
+and each invalidation raises it. A client sends its last-known versions; the server responds with
+which tags have changed.
 
 The feature is **opt-in**: without `versionMap` in the plugin options, nothing changes.
 
 ### Plugin option: `versionMap`
 
-| Key           | Type            | Default | Description                                                       |
-| ------------- | --------------- | ------- | ----------------------------------------------------------------- |
-| `collections` | `string[]`      | —       | Only these collections' tags are version-tracked.                 |
-| `globals`     | `string[]`      | —       | Only these globals' tags are version-tracked.                     |
-| `store`       | `VersionStore`  | —       | Storage backend for the version counters. Required.               |
+| Key           | Type           | Default | Description                                       |
+| ------------- | -------------- | ------- | ------------------------------------------------- |
+| `collections` | `string[]`     | —       | Only these collections' tags are version-tracked. |
+| `globals`     | `string[]`     | —       | Only these globals' tags are version-tracked.     |
+| `store`       | `VersionStore` | —       | Storage backend for the versions. Required.       |
 
 Only coarse tags (document `d:`, collection `c:`, global `g:`) of the listed collections and
 globals are tracked. Field-level, value, membership, existence, scope, signed-in, and custom tags
-are excluded, keeping the tracked set small.
+are excluded, keeping the tracked set small. Purging a whole collection or everything
+(`purgeCache`, the admin panel) sends only scope tags, so it doesn't raise any version.
 
 ```ts
-import { payloadCache, memoryVersionStore } from 'payload-cache'
+// lib/version-store.ts: one instance, imported by the plugin and the check route
+import { memoryVersionStore } from 'payload-cache'
 
+export const store = memoryVersionStore()
+```
+
+```ts
+// payload.config.ts
 payloadCache({
-  versionMap: {
-    collections: ['posts', 'categories'],
-    globals: ['header'],
-    store: memoryVersionStore(),
-  },
+	versionMap: {
+		collections: ['posts', 'categories'],
+		globals: ['header'],
+		store,
+	},
 })
 ```
 
@@ -256,86 +263,107 @@ On Vercel, use the Runtime Cache store for regional persistence across cold star
 ```ts
 import { vercelRuntimeVersionStore } from 'payload-cache/vercel/runtime-cache'
 
-payloadCache({
-  versionMap: {
-    collections: ['posts'],
-    store: vercelRuntimeVersionStore(),
-  },
-})
+export const store = vercelRuntimeVersionStore()
 ```
+
+Versions rise when the transport or the [fallback](transports.md#fallbacks) delivers a write's
+tags. A batch that neither delivers leaves them unchanged. With `fallback: 'job'` they rise when the
+job runs.
 
 ### Version stores
 
-| Store                                  | Import                               | Use when                                                               |
-| -------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
-| `memoryVersionStore()`                 | `payload-cache`                      | Self-hosted, single instance; versions reset on restart                |
-| `vercelRuntimeVersionStore(options?)`  | `payload-cache/vercel/runtime-cache` | On Vercel: regional, survives cold starts, sub-ms latency              |
+| Store                                 | Import                               | Use when                                                   |
+| ------------------------------------- | ------------------------------------ | ---------------------------------------------------------- |
+| `memoryVersionStore()`                | `payload-cache`                      | Self-hosted, single instance; versions are lost on restart |
+| `vercelRuntimeVersionStore(options?)` | `payload-cache/vercel/runtime-cache` | On Vercel: regional, survives cold starts                  |
 
 `vercelRuntimeVersionStore` options:
 
-| Option      | Type     | Default                       | Description                             |
-| ----------- | -------- | ----------------------------- | --------------------------------------- |
-| `namespace` | `string` | `'payload-cache-versions'`    | Runtime Cache namespace.                |
-| `ttl`       | `number` | `86400`                       | Entry lifetime in seconds.              |
+| Option      | Type     | Default                    | Description                                           |
+| ----------- | -------- | -------------------------- | ----------------------------------------------------- |
+| `namespace` | `string` | `'payload-cache-versions'` | Runtime Cache namespace.                              |
+| `ttl`       | `number` | `86400`                    | Seconds a tag's version is kept after its last write. |
 
-A custom store implements `VersionStore`: `increment(tags: string[])`, `get(tags: string[])` (returns `Map<string, number>`),
-and `getAll()` (returns `Map<string, number>`).
+**Versions are opaque numbers.** Store them as they come and send them back; don't count with them.
+The built-in stores use the time of the write in milliseconds, so read them as 64-bit integers or
+doubles: they don't fit in 32 bits.
+
+**When a store loses its data** (a restart, an expired `ttl`, another region), a client that holds a
+version for a tag is told it's stale and refetches once. A client that holds version `0`, because
+the tag had never been written, can't be told: "never written" and "forgotten" look the same. So
+clients should drop anything they have kept longer than the store's `ttl`. Raise `ttl` if they keep
+data for longer than a day.
+
+A custom store implements `VersionStore`: `increment(tags)`, `get(tags)` and `getAll()`, each
+returning a `Map<string, number>`. If it can lose data, it must not hand out an old version again
+afterwards. Versions based on the time of the write, as in the built-in stores, are enough.
 
 ### Check route: `createCheckRoute({ secret, store })`
 
 ```ts
 // app/api/payload-cache/check/route.ts
 import { createCheckRoute } from 'payload-cache/next'
-import { memoryVersionStore } from 'payload-cache'
 
-// Use the same store instance as the plugin
-const store = memoryVersionStore()
+import { store } from '@/lib/version-store'
 
 export const POST = createCheckRoute({
-  secret: process.env.PAYLOAD_CACHE_SECRET,
-  store,
+	secret: process.env.PAYLOAD_CACHE_SECRET,
+	store,
 })
 ```
 
-| Option      | Type                  | Default | Description                                                                     |
-| ----------- | --------------------- | ------- | ------------------------------------------------------------------------------- |
-| `secret`    | `string \| undefined` | —       | Shared secret for HMAC signing. Omit for public (unauthenticated) access.       |
-| `store`     | `VersionStore`        | —       | The same store instance passed to `payloadCache({ versionMap })`.               |
-| `tagPrefix` | `string`              | any     | Only accept tags with this prefix. **Required** when `secret` is omitted.       |
-| `maxTags`   | `number`              | `256`   | Maximum tags a single POST may check.                                           |
-| `cache`     | `{ maxAge?, staleWhileRevalidate? }` | — | CDN cache settings for GET responses. When set, GET carries `CDN-Cache-Control`. |
+| Option      | Type                                 | Default | Description                                                                                     |
+| ----------- | ------------------------------------ | ------- | ----------------------------------------------------------------------------------------------- |
+| `secret`    | `string`                             | —       | Shared secret for HMAC signing, at least 32 characters. Leave the option out for public access. |
+| `store`     | `VersionStore`                       | —       | The same store instance passed to `payloadCache({ versionMap })`.                               |
+| `tagPrefix` | `string`                             | any     | Only accept tags with this prefix. **Required** when `secret` is left out.                      |
+| `maxTags`   | `number`                             | `256`   | Maximum tags a single POST may check. Tags past the limit are left out of the answer.           |
+| `cache`     | `{ maxAge?, staleWhileRevalidate? }` | —       | CDN cache settings for GET responses. When set, GET carries `CDN-Cache-Control`.                |
 
-For mobile apps and browser clients that cannot hold a shared secret, omit `secret` and set
+If `secret` is present but undefined, empty or shorter than 32 characters (an unset environment
+variable), the route answers 500. It never falls back to public access.
+
+For mobile apps and browser clients that cannot hold a shared secret, leave `secret` out and set
 `tagPrefix`:
 
 ```ts
 // Public check route — no HMAC required
 export const POST = createCheckRoute({ store, tagPrefix: 'pc:' })
 export const GET = createCheckRoute({
-  store,
-  tagPrefix: 'pc:',
-  cache: { maxAge: 60 }, // Edge-cacheable for 60s
+	store,
+	tagPrefix: 'pc:',
+	cache: { maxAge: 60 }, // Edge-cacheable for 60s
 })
 ```
+
+Anyone can read a public route: it shows the tags of the tracked collections, which include
+document ids, and when each was last written.
 
 **POST** — check specific tags:
 
 ```json
 // Request body (HMAC-signed)
-{ "tags": { "pc:c:posts": 3, "pc:d:posts:1": 1 } }
+{ "tags": { "pc:c:posts": 1798761600000, "pc:d:posts:1": 1798761600000 } }
 
 // Response
-{ "stale": ["pc:d:posts:1"], "versions": { "pc:c:posts": 3, "pc:d:posts:1": 5 } }
+{
+	"stale": ["pc:d:posts:1"],
+	"versions": { "pc:c:posts": 1798761600000, "pc:d:posts:1": 1798765200000 }
+}
 ```
 
-**GET** — full version map for cold-start clients. Signature in query params: `?t=<timestamp>&sig=<hmac>`.
+A tag is stale when its version differs from the client's. A body with no `tags` object gets a 400.
+
+**GET** — full version map for cold-start clients. When the route has a secret, the signature goes
+in the query: `?t=<timestamp>&sig=<hmac>`.
 
 ```json
 // Response
-{ "versions": { "pc:c:posts": 3, "pc:d:posts:1": 5, "pc:g:header": 1 } }
+{ "versions": { "pc:c:posts": 1798761600000, "pc:d:posts:1": 1798765200000 } }
 ```
 
-Authentication uses the same HMAC-SHA256 scheme as `webhookTransport` (`signWebhook` / `verifyWebhook`).
+Authentication uses the same HMAC-SHA256 scheme as `webhookTransport` (`signWebhook` /
+`verifyWebhook`).
 
 ## Environment variables
 
