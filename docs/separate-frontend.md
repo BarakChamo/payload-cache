@@ -80,7 +80,7 @@ payloadCache({
 		vercelRuntimeCacheTransport(), // the route's ETag store
 		webhookTransport({
 			url: 'https://www.example.com/api/payload-cache',
-			secret: process.env.WEBHOOK_SECRET!,
+			secret: process.env.PAYLOAD_CACHE_SECRET!, // the same secret as the frontend's route
 		}),
 	),
 })

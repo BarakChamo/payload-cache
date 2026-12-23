@@ -102,8 +102,8 @@ const Posts: CollectionConfig = {
 - A collection slug adds that collection's `c:` tag, so any visible change to it invalidates.
 - A global slug adds its `g:` tag.
 - Any other string is a custom tag (`pc:x:<name>`).
-- Functions receive the document and return full tags. Build them with `getTags(payload)`, as in the
-  example.
+- Functions receive the document and return full tags. The example writes one by hand for the
+  default `pc` prefix; with your own prefix or namespace, build them with `getTags(payload)`.
 
 ## Purging
 

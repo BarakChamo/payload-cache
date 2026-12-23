@@ -18,6 +18,7 @@ Every feature beyond the plugin and `cms` is off until you turn it on.
 | Per-user data worth caching                             | `read.users` + `cms.as(user)` in `"use cache: remote"`                  | [Signed-in users](signed-in-users.md#cache-per-user-data)                    |
 | REST or GraphQL for signed-in callers                   | `read.users` + `createApiRoute`                                         | [Signed-in users](signed-in-users.md#rest-and-graphql-for-signed-in-callers) |
 | A separate frontend app without Payload                 | `createApiRoute` in the CMS + `createRemoteClient` in the frontend      | [A separate frontend](separate-frontend.md)                                  |
+| Mobile apps or SPAs that keep data locally              | `versionMap` + `createCheckRoute`                                       | [Version map](configuration.md#version-map)                                  |
 | Deploying on Vercel                                     | a fallback; the Runtime Cache store needs its transport                 | [Deploying on Vercel](vercel.md)                                             |
 
 ## Payload inside your Next.js app, with Cache Components
@@ -134,6 +135,20 @@ The Next.js site is another app (another project or team) and reads Payload over
 - **Details:** [A separate frontend](separate-frontend.md),
   [webhook transport](transports.md#webhook-separate-cms-and-frontend).
 
+## Mobile apps and SPAs that keep data locally
+
+For clients that keep Payload data on the device and need to learn what went stale without
+fetching everything again.
+
+- **Use:** `versionMap: { collections, globals, store }` in the plugin, with
+  `memoryVersionStore()` (from `payload-cache`) or `vercelRuntimeVersionStore()` (from
+  `payload-cache/vercel/runtime-cache`), and `createCheckRoute({ store, tagPrefix: 'pc:' })` from
+  `payload-cache/next`. Clients POST the versions they hold and get back the tags that changed.
+- **Wire by hand:** the route file, one store instance shared by the plugin and the route, and
+  client code that keeps the returned versions. Without a `secret` the route is public, so track
+  only public collections; server callers can pass a `secret` (32+ characters) instead.
+- **Details:** [Version map](configuration.md#version-map).
+
 ## Deploying on Vercel
 
 No Vercel-specific setup is needed to start. What to know:
@@ -195,15 +210,15 @@ Not offered, on purpose:
 
 ## Entry points
 
-| Import                               | Main exports                                                                                                              | Needs Payload installed                                |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `payload-cache`                      | `payloadCache`, `purgeCache`, `getTags`, `nextTransport`, `webhookTransport`, `combineTransports`, `waitForInvalidations` | Yes: it configures Payload                             |
-| `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `nextTransport`                         | For `createCache` and the API routes; not for the rest |
-| `payload-cache/remote`               | `createRemoteClient`, `coarseTags`                                                                                        | No                                                     |
-| `payload-cache/vercel`               | `vercelTransport`, `vercelEdgeCacheTransport`                                                                             | No                                                     |
-| `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport` (need `@vercel/functions`)                                            | No                                                     |
-| `payload-cache/testing`              | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy`                                                              | In practice: it tests the plugin                       |
-| `payload-cache/client`               | `CachePanel` (the plugin registers it)                                                                                    | It runs in the Payload admin                           |
+| Import                               | Main exports                                                                                                                                    | Needs Payload installed                                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `payload-cache`                      | `payloadCache`, `purgeCache`, `getTags`, `nextTransport`, `webhookTransport`, `combineTransports`, `waitForInvalidations`, `memoryVersionStore` | Yes: it configures Payload                             |
+| `payload-cache/next`                 | `createCache`, `createPublicApiRoute`, `createApiRoute`, `createRevalidateRoute`, `createCheckRoute`, `nextTransport`                           | For `createCache` and the API routes; not for the rest |
+| `payload-cache/remote`               | `createRemoteClient`, `coarseTags`                                                                                                              | No                                                     |
+| `payload-cache/vercel`               | `vercelTransport`, `vercelEdgeCacheTransport`                                                                                                   | No                                                     |
+| `payload-cache/vercel/runtime-cache` | `vercelRuntimeStore`, `vercelRuntimeCacheTransport`, `vercelRuntimeVersionStore` (need `@vercel/functions`)                                     | No                                                     |
+| `payload-cache/testing`              | `memoryTransport`, `waitForInvalidations`, `isInvalidatedBy`                                                                                    | In practice: it tests the plugin                       |
+| `payload-cache/client`               | `CachePanel` (the plugin registers it)                                                                                                          | It runs in the Payload admin                           |
 
 Every export: [Packages](packages.md). Every option: [Configuration](configuration.md).
 

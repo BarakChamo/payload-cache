@@ -137,6 +137,7 @@ bun run seed && bun run build && bun run start
 # in another terminal
 cd examples/streaming-web && cp .env.example .env    # the same PAYLOAD_CACHE_SECRET
 bun run build && bun run start
+# in a third terminal, from examples/streaming-web
 bun run smoke                                        # checks it over HTTP
 ```
 

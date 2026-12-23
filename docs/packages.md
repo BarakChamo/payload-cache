@@ -3,15 +3,15 @@
 `payload-cache` is one npm package with several entry points. Import only what you use. Each entry
 point is a separate module, so bundles stay small and optional dependencies stay optional.
 
-| Import                                                                    | Runs in                 | What it's for                                                        |
-| ------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------- |
-| [`payload-cache`](#payload-cache)                                         | Payload config, scripts | The plugin, purging, transports, tag helpers                         |
-| [`payload-cache/next`](#payload-cachenext)                                | Next.js server code     | The cached reader and the webhook receiver                           |
-| [`payload-cache/vercel`](#payload-cachevercel)                            | Anywhere                | Invalidating through the Vercel REST API                             |
-| [`payload-cache/vercel/runtime-cache`](#payload-cachevercelruntime-cache) | Vercel Functions        | Vercel Runtime Cache store and transport. Needs `@vercel/functions`. |
-| [`payload-cache/remote`](#payload-cacheremote)                            | A separate Next.js app  | Reading `createApiRoute` with ETags and cache tags. No Payload.      |
-| [`payload-cache/testing`](#payload-cachetesting)                          | Tests                   | An in-memory transport and assertions                                |
-| [`payload-cache/client`](#payload-cacheclient)                            | Payload admin           | The dashboard panel. The plugin registers it for you.                |
+| Import                                                                    | Runs in                 | What it's for                                                         |
+| ------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------- |
+| [`payload-cache`](#payload-cache)                                         | Payload config, scripts | The plugin, purging, transports, tag helpers                          |
+| [`payload-cache/next`](#payload-cachenext)                                | Next.js server code     | The cached reader and the webhook receiver                            |
+| [`payload-cache/vercel`](#payload-cachevercel)                            | Anywhere                | Invalidating through the Vercel REST API                              |
+| [`payload-cache/vercel/runtime-cache`](#payload-cachevercelruntime-cache) | Vercel Functions        | Vercel Runtime Cache stores and transport. Needs `@vercel/functions`. |
+| [`payload-cache/remote`](#payload-cacheremote)                            | A separate Next.js app  | Reading `createApiRoute` with ETags and cache tags. No Payload.       |
+| [`payload-cache/testing`](#payload-cachetesting)                          | Tests                   | An in-memory transport and assertions                                 |
+| [`payload-cache/client`](#payload-cacheclient)                            | Payload admin           | The dashboard panel. The plugin registers it for you.                 |
 
 ## `payload-cache`
 
@@ -25,6 +25,7 @@ point is a separate module, so bundles stay small and optional dependencies stay
 | `signWebhook`, `verifyWebhook`                                             | Sign and verify webhook bodies, for custom receivers.                                                                                                                                               |
 | `combineTransports(...transports)`                                         | Send every batch to several transports.                                                                                                                                                             |
 | `waitForInvalidations()`                                                   | Resolves when background invalidations have finished. Use it at the end of scripts.                                                                                                                 |
+| `memoryVersionStore()`                                                     | An in-memory `VersionStore` for `payloadCache({ versionMap })`. See [Version map](configuration.md#version-map).                                                                                    |
 | `createTagger`, `computeReadTags`, `computeWriteTags`, `getSchemaIndex`, … | The tag engine, for custom integrations.                                                                                                                                                            |
 
 ## `payload-cache/next`
@@ -35,11 +36,12 @@ point is a separate module, so bundles stay small and optional dependencies stay
 | `createRevalidateRoute({ secret, ... })`                                                    | A Route Handler that receives `webhookTransport` batches and calls `revalidateTag`.                                                                                                                                                                |
 | `createPublicApiRoute({ config })`                                                          | A Route Handler serving anonymous REST reads (and, with `graphql`, GraphQL queries over GET) of collections and globals with `read.http`, with CDN cache headers and tags. See [CDN caching for REST](without-the-reader.md#cdn-caching-for-rest). |
 | `createApiRoute({ config })`                                                                | A Route Handler serving REST reads (and GraphQL queries) to anonymous and signed-in callers with their own access, privately, with ETags and 304s. See [Signed-in users](signed-in-users.md#rest-and-graphql-for-signed-in-callers).               |
+| `createCheckRoute({ store, ... })`                                                          | A Route Handler that tells clients which of their tag versions are stale. See [Version map](configuration.md#check-route-createcheckroute-secret-store-).                                                                                          |
 | `nextTransport(options?)`                                                                   | Same as the root export.                                                                                                                                                                                                                           |
 | `PUBLIC_API_PARAMS`, `PUBLIC_API_CACHE_HEADER`, `CACHE_TAGS_HEADER`, `IF_NONE_MATCH_HEADER` | The routes' default query parameters and header names (`X-Payload-Cache`, `X-Payload-Cache-Tags`, `X-Payload-If-None-Match`).                                                                                                                      |
 
-`createCache` and the API routes load Payload on first use. `createRevalidateRoute` and
-`nextTransport` don't, so a frontend without Payload can use them.
+`createCache` and the API routes load Payload on first use. `createRevalidateRoute`,
+`createCheckRoute` and `nextTransport` don't, so a frontend without Payload can use them.
 
 ## `payload-cache/vercel`
 
@@ -57,12 +59,14 @@ point: `payload-cache/vercel` builds without the dependency.
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vercelRuntimeStore(options?)`          | A `CacheStore` for `createCache({ store })`, backed by the Vercel Runtime Cache. See [Key-value stores](reading.md#key-value-stores-runtime-cache). |
 | `vercelRuntimeCacheTransport(options?)` | Expires `vercelRuntimeStore` entries by tag from inside a Vercel Function.                                                                          |
+| `vercelRuntimeVersionStore(options?)`   | A `VersionStore` for the [version map](configuration.md#version-stores), backed by the Vercel Runtime Cache.                                        |
 
 ## `payload-cache/remote`
 
-| Export                        | Description                                                                                                                                  |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createRemoteClient({ url })` | `get(path, { token? })`: conditional requests to `createApiRoute`, kept bodies, cache tags. See [A separate frontend](separate-frontend.md). |
+| Export                        | Description                                                                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createRemoteClient({ url })` | `get(path, options?)` and `graphql(query, variables?, options?)`: conditional requests to `createApiRoute`, kept bodies, cache tags. See [A separate frontend](separate-frontend.md). |
+| `coarseTags(tags)`            | Reduces a tag set to collection-level tags, for your own tagging.                                                                                                                     |
 
 ## `payload-cache/testing`
 

@@ -5,6 +5,11 @@ Date: 2026-12-03. Next.js 16.5.0 (Turbopack builds), React 19.3.1, `@vercel/func
 `pc-spike-main` and `pc-spike-durable`, production deployments, function region `iad1`. All requests
 went through the `hnd1` (Tokyo) edge. Both projects have since been deleted.
 
+This is a record of what was measured on those dates, and it isn't updated. The recommendations
+under [Design implications](#design-implications) fed the [proposal](proposal.md); where they differ
+from what shipped, the current docs ([concepts](concepts.md), [configuration](configuration.md))
+describe the shipped behaviour.
+
 The spike source and raw outputs were removed from the repository after the plugin shipped. They
 remain in its history, under
 [`spikes/` at commit d45e0a7](https://github.com/BarakChamo/payload-cache/tree/d45e0a7/spikes):
@@ -471,7 +476,8 @@ Mapped to the proposal's open questions 1–6.
 
 **1. `"use cache"` in published packages.** It works when the package is bundled, which is the
 default, and with `transpilePackages`. A zero-directive `cms.cached.*` convenience is therefore
-feasible. The directive-in-user-code design remains the primary path and is validated.
+feasible. The directive-in-user-code design remains the primary path and is validated. (In the
+end `cms.cached.*` was not built.)
 
 - Document that `payload-cache` must **never** go in `serverExternalPackages`.
 - Add a startup self-check: call `cacheTag()` outside a scope at init.
@@ -534,7 +540,9 @@ tag.
   behaviour stays unverified.
 
 **5. Commit ordering and out-of-request writes.** Payload was not involved, so commit order against
-Payload was not tested. Q8 settles the detection logic:
+Payload was not tested here; the end-to-end tests settled it later (see the
+[proposal's answer](proposal.md#open-questions-to-settle-with-spikes)). Q8 settles the detection
+logic:
 
 - **Truly out-of-request** (jobs, scripts, `instrumentation`, timers not started from a request):
   `revalidateTag` throws an Error whose message contains `static generation store missing`. Catch

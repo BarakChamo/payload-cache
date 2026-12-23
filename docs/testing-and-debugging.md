@@ -36,9 +36,11 @@ Modes:
 - Every answer of `createPublicApiRoute` and `createApiRoute` says in `X-Payload-Cache` whether it
   may be cached: `cacheable`, `cacheable; per caller`, `not-modified; store` or
   `not-modified; revalidated` (a 304, without or after running the query), or `skipped; <reason>`.
-  See [Why a response wasn't cached](without-the-reader.md#why-a-response-wasnt-cached).
+  A cacheable answer with more tags than the CDN accepts adds `; collapsed to collection tags`, and
+  `; store unused: no transport expires it` means the store's transport is missing. See
+  [Why a response wasn't cached](without-the-reader.md#why-a-response-wasnt-cached).
 - `GET /api/payload-cache/status`, as an admin user, lists the tracked collections and globals, the
-  transport and each one's read modes.
+  transport, the prefix, namespace and `localeTags` setting, and each one's read modes.
 
 ## Common problems
 
@@ -120,7 +122,8 @@ MongoDB needs a replica set, which transactions require.
 What the suites cover:
 
 - **Unit** (`test/unit`): tag building, schema indexing, read and write tags, option resolution,
-  transports, the reader's backends.
+  transports, the reader's backends, the remote client, and the version map with its stores and
+  `createCheckRoute`.
 - **Invalidation oracle** (`test/integration/oracle.test.ts`): seeds a content graph, runs ~150
   reads through six read paths, then applies random writes and checks every read whose result
   changed was invalidated. The six paths are `cms` in `"use cache"`, `cms` on `unstable_cache`,
@@ -133,6 +136,9 @@ What the suites cover:
 - **Read caching** (`test/integration/read-caching.test.ts`): the opt-in `read` options. Defaults
   off, per-collection and plugin-wide settings, the public route's guards, the Local API mode's
   bypasses, the uncached-page notice, a disabled plugin, and all modes combined.
+- **Signed-in users** (`test/integration/signed-in.test.ts`): `createApiRoute` answering each
+  caller with their own access, privately, with ETags and 304s from a tagged store; writes expiring
+  signed-in answers; `cms.as(user)` reading with that user's access.
 - **End to end** ([`e2e/`](../e2e/README.md)): both blog examples under `next build && next start`,
   every page (`cms` and plain Local API) through edits, publish, unpublish, trash, restore, delete,
   global edits, preview and Server Actions, plus the public REST route, a page with no cache

@@ -2,18 +2,21 @@
 
 ## Drafts
 
-Draft saves and autosave never invalidate anything: they don't change what visitors see. Only the
+Draft saves and autosave don't change what visitors see, so they invalidate nothing public. Only the
 published version matters. The plugin compares the published version before and after each write, so
 these cases are handled automatically:
 
 | Action                         | What's invalidated                                                           |
 | ------------------------------ | ---------------------------------------------------------------------------- |
-| Save draft / autosave          | nothing                                                                      |
+| Save draft / autosave          | nothing public                                                               |
 | Publish a new document         | lists and queries it now matches (membership and value tags)                 |
 | Publish changes                | the document and the changed fields and values                               |
 | Unpublish                      | the document, lists and queries, **expired immediately** (hard)              |
 | Schedule publish               | invalidated when the job publishes; see [fallbacks](transports.md#fallbacks) |
 | Restore a version as published | like publishing changes                                                      |
+
+With [`read.users`](signed-in-users.md) on anywhere, a draft save still expires signed-in entries,
+since a signed-in reader may see drafts. Autosaves expire nothing.
 
 On Payload 4 with per-locale publishing, publishing or unpublishing one locale affects only that
 locale and the locales that fall back to it.

@@ -47,7 +47,9 @@ Work through these rules in order. Several can apply to one app.
    `vercelRuntimeCacheTransport()` with the same namespace to the plugin's transport.
 9. **Mobile/SPA clients need to know what's stale** without re-fetching everything:
    `versionMap: { collections: ['posts'], store: memoryVersionStore() }` +
-   `createCheckRoute({ secret, store })`. See [Version map](configuration.md#version-map).
+   `createCheckRoute({ store, tagPrefix: 'pc:' })` for clients that can't hold a secret, or
+   `createCheckRoute({ secret, store })` for server callers. See
+   [Version map](configuration.md#version-map).
 
 Never cache: the admin panel, Payload's own `/api`, drafts. Never build caching by role or whole
 pages per user; payload-cache doesn't support them.
@@ -437,7 +439,7 @@ The action's response already shows the new value.
 When a mobile app or SPA caches Payload data locally (in SQLite, AsyncStorage, or an HTTP cache the
 app controls), the version map lets it check what's stale without re-fetching everything.
 
-**Plugin side — opt in to tracking:**
+Turn on tracking in the plugin:
 
 ```ts
 import { payloadCache, memoryVersionStore } from 'payload-cache'
@@ -451,7 +453,7 @@ payloadCache({
 })
 ```
 
-**Mount the check route (public mode for mobile/browser clients):**
+Mount the check route, in public mode for mobile and browser clients:
 
 ```ts
 // app/api/payload-cache/check/route.ts
@@ -481,7 +483,30 @@ export const POST = createCheckRoute({
 })
 ```
 
-**Client side — check and re-fetch only what changed:**
+With a `secret`, every request must be signed with `signWebhook` from `payload-cache`; unsigned or
+older than five minutes answers 401. A `POST` sends the signature of its exact body in the
+`x-payload-cache-signature` header. A `GET` has no body, so it signs the timestamp and passes both
+in the query:
+
+```ts
+import { signWebhook } from 'payload-cache'
+
+const body = JSON.stringify({ tags })
+await fetch(url, {
+	method: 'POST',
+	headers: {
+		'content-type': 'application/json',
+		'x-payload-cache-signature': await signWebhook(secret, body),
+	},
+	body,
+})
+
+const t = String(Math.floor(Date.now() / 1000))
+const sig = (await signWebhook(secret, t, Number(t))).split('v1=')[1]
+await fetch(`${url}?t=${t}&sig=${sig}`) // the full version map
+```
+
+On the client, check and re-fetch only what changed:
 
 ```ts
 // No signing needed in public mode — just POST with the tags.
@@ -504,26 +529,26 @@ Best practices:
 - **List only collections clients actually cache.** Every listed collection adds tags to track;
   unlisted ones cost nothing. Don't track collections clients read per request.
 - **Check at coarse granularity first.** Send collection tags (`pc:c:posts`) before document tags.
-  If the collection tag is fresh, every document in it is too — skip the document-level check.
-  If it's stale, send the document tags to find exactly which ones changed.
+  If the collection tag is fresh, so is every document in it, and you can skip the document-level
+  check. If it's stale, send the document tags to find exactly which ones changed.
 - **Use `vercelRuntimeVersionStore()` on Vercel** for persistence across cold starts and instances.
-  `memoryVersionStore()` forgets every version on restart, so clients refetch what they hold — fine
-  for development, not for production with multiple instances.
+  `memoryVersionStore()` forgets every version on restart, so clients refetch what they hold. That's
+  fine for development, not for production with multiple instances.
 - **Share the store instance** between the plugin and the check route. Two separate
-  `memoryVersionStore()` calls create two separate maps — the route would never see the plugin's
+  `memoryVersionStore()` calls create two separate maps, and the route would never see the plugin's
   increments. Export one instance from a shared module.
 - **Use public mode for mobile and browser clients.** Don't ship `PAYLOAD_CACHE_SECRET` in a
-  client bundle — anyone can extract it. Leave `secret` out and set `tagPrefix` instead. The route
+  client bundle: anyone can extract it. Leave `secret` out and set `tagPrefix` instead. The route
   then shows anyone the tracked tags (they contain document ids) and when each was last written, so
   track only public collections. Don't pass an undefined `secret`: the route answers 500.
-- **Add `cache` on the GET route for slow networks.** `cache: { maxAge: 60 }` lets the Edge serve
-  the full version map without hitting the function — a single ~20ms CDN round-trip for a cold
-  start on 2G/3G.
+- **Add `cache` on the GET route for slow networks.** `cache: { maxAge: 60 }` lets the CDN serve
+  the full version map without running the function.
 - **Store client versions locally.** After each check, persist the returned `versions` object.
   Send it back on the next check. Versions are opaque: compare nothing yourself, and store them as
   64-bit integers or doubles, because they are millisecond timestamps.
-- **Drop client data older than the store's `ttl`** (1 day by default), or raise `ttl`. Past it the
-  server has forgotten the write, and a client holding version 0 for that tag looks fresh.
+- **Drop client data older than `vercelRuntimeVersionStore()`'s `ttl`** (1 day by default), or
+  raise `ttl`. Past it the server has forgotten the write, and a client holding version 0 for that
+  tag looks fresh.
 - **GET for cold starts.** A client with no stored versions can `GET /api/payload-cache/check`
   to receive the full version map, then POST diffs from there.
 
@@ -590,12 +615,12 @@ Best practices:
 - **`X-Payload-Cache` header** on every answer of `createPublicApiRoute` and `createApiRoute`:
   `cacheable`, `cacheable; per caller` (signed-in), `cacheable; collapsed to collection tags`,
   `not-modified; store` or `not-modified; revalidated` (a 304, without or after running the
-  query), or `skipped; <reason>`. `; store unused: no transport expires it` means
-  the store's transport is missing. Check with `curl -i <url>`, adding
+  query), or `skipped; <reason>`. `; store unused: no transport expires it` means the store's
+  transport is missing. Check with `curl -i <url>`, adding
   `-H 'Authorization: JWT <token>'` for a signed-in answer.
 - **Status endpoint.** `GET /api/payload-cache/status`, as an admin user, lists the tracked
-  collections and globals, the transport, the prefix and namespace, and each one's read modes
-  (`tag`, `http`, `localApi`, `users`).
+  collections and globals, the transport, the prefix, namespace and `localeTags` setting, and each
+  one's read modes (`tag`, `http`, `localApi`, `users`).
 - **Render markers.** Render `Date.now()` inside a cached component. The same value on reload means
   a cache hit; a new value after a relevant edit means it was invalidated.
 - **Response headers.** `x-nextjs-cache: HIT` locally; `x-vercel-cache: HIT` or `PRERENDER` on
