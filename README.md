@@ -294,8 +294,8 @@ with that version's CHANGELOG section as its notes. Prereleases such as `0.2.0-b
 
 Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers): npm trusts
 `release.yml` in this repository, run in the `npm` environment, so there is no token to manage.
-`npm trust list payload-cache` shows the setting; the workflow file explains how to recreate it. To
-publish by hand instead, run `npm run release` from the repository root (2FA, no provenance).
+`npm trust list payload-cache` shows the setting; the workflow file explains how to recreate it.
+Don't publish by hand: it skips these checks and the package gets no provenance.
 
 ## License
 
