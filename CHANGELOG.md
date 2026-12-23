@@ -29,6 +29,9 @@ release changes nothing for you.
 
 ### Changed
 
+- Docs: which transport to use when Payload and the frontend are
+  [two services of one Vercel project](docs/vercel.md#several-services-in-one-project). The default
+  one works.
 - Tested against Payload 4.0.0-beta.15 (was beta.12). No code change was needed.
 
 ## 0.8.0

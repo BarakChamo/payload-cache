@@ -59,6 +59,67 @@ edits are rare:
 payloadCache({ transport: vercelTransport({ projectId: 'my-frontend' }) })
 ```
 
+## Several services in one project
+
+[Vercel Services](https://vercel.com/docs/services) (beta) deploys several apps together in one
+project. With Payload in one Next.js service and the frontend in another, **keep the default
+transport**. The cache belongs to the project's environment, not to the service: `revalidateTag` in
+the Payload service expires the frontend's pages too.
+
+```json
+// vercel.json, next to the two app folders
+{
+	"services": {
+		"web": {
+			"root": "web/",
+			"framework": "nextjs",
+			"bindings": [{ "type": "service", "service": "admin", "format": "url", "env": "ADMIN_URL" }]
+		},
+		"admin": { "root": "admin/", "framework": "nextjs" }
+	},
+	"rewrites": [
+		{ "source": "/admin", "destination": { "service": "admin" } },
+		{ "source": "/admin/(.*)", "destination": { "service": "admin" } },
+		{ "source": "/(.*)", "destination": { "service": "web" } }
+	]
+}
+```
+
+```ts
+// admin: payload.config.ts. next.config sets basePath: '/admin'
+payloadCache({ fallback: vercelTransport() }) // nextTransport() is the default
+```
+
+```ts
+// web: lib/cms.ts. The path includes the other service's basePath
+export const cms = createRemoteClient({ url: `${process.env.ADMIN_URL}/admin/cms-api` })
+```
+
+What a write in `admin` reaches in `web`, measured on 2026-12-23:
+
+| Transport in `admin`                 | ISR pages | `"use cache: remote"` | Runtime Cache | CDN copies (`Vercel-Cache-Tag`) |
+| ------------------------------------ | --------- | --------------------- | ------------- | ------------------------------- |
+| `nextTransport()` (default)          | ✓         | ✓                     | ✓             | ✓                               |
+| `vercelEdgeCacheTransport()`         | ✓         | ✓                     | ✓             | ✓                               |
+| `vercelRuntimeCacheTransport()`      | ✓         | ✓                     | ✓             | ✓                               |
+| `webhookTransport()` to a public URL | ✓         | ✓                     | ✓             | ✓                               |
+| `webhookTransport()` over a binding  | —         | —                     | —             | —                               |
+
+- **You don't need a webhook.** If you use one anyway, `VERCEL_URL` is behind Deployment Protection,
+  in production too, and answers 401 without the automation bypass header.
+- **Bindings go one way.** When `web` binds to `admin`, Vercel refuses a binding back ("declares a
+  circular service binding"), so `admin` can't post to `web` privately.
+- **Previews and production stay apart.** A write in one expired nothing in the other.
+- **Bindings don't resolve during builds**, according to Vercel's docs. A page that reads
+  `ADMIN_URL` can't be prerendered by `next build`; it has to render on its first request.
+- ETags and `X-Payload-Cache-Tags` pass through a binding unchanged, so `createRemoteClient` works
+  as it does between projects.
+
+The test used two small Next.js services with this package's transports, not a full Payload admin,
+so check Payload's own `basePath` settings separately. Services is in beta: repeat the check if you
+depend on it. Details are in
+[`e2e/README.md`](../e2e/README.md#two-services-in-one-project-2026-12-23).
+
 ## Limits that matter
 
 - **128 tags per remote entry.** A `"use cache: remote"` entry whose tags total more than 128,

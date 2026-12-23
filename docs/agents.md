@@ -555,7 +555,8 @@ Best practices:
 - **Expecting `If-None-Match` to reach a function on Vercel.** Vercel removes it. Send
   `X-Payload-If-None-Match` (`payload-cache/remote` does).
 - **`vercelTransport()` as the main transport for editors.** The purge API allows about 5 calls per
-  minute per endpoint. Keep `nextTransport()` (same app) or `webhookTransport()` (separate apps).
+  minute per endpoint. Keep `nextTransport()` (same app, or two services of one Vercel project) or
+  `webhookTransport()` (separate projects).
 - **Several `cms.get` calls in one `"use cache: remote"` scope with exact tags.** Their tags add up,
   and above 128 Vercel does not store the entry. Use `tags: 'coarse'` or `maxTags` (see above).
 - **A plugin that adds collections after `payloadCache()` ran.** Those collections have no write

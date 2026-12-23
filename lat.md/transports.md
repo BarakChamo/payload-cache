@@ -43,7 +43,8 @@ Each transport targets one deployment shape;
 several.
 
 - [[packages/payload-cache/src/transports/next.ts#nextTransport]] (default): in-process
-  `revalidateTag`/`updateTag`, for Payload running inside the Next.js app. `outsideRequest:
+  `revalidateTag`/`updateTag`, for Payload running inside the Next.js app, or in another service of
+  the same Vercel project, whose services share one cache. `outsideRequest:
   'ignore'` reports success where there is no request scope (seeds, migrations), for an app with
   no cached pages of its own that combines it with another transport.
 - [[packages/payload-cache/src/transports/webhook.ts#webhookTransport]] +
